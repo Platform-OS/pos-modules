@@ -125,8 +125,12 @@ test.describe('Group conversations', () => {
       expect(inbox.match(/data-conversation-id="([^"]*)"/)?.[1]).toBe(String(direct.json.id));
       expect(await messageTexts(a.page, String(direct.json.id))).not.toContain(text);
 
-      // and it can't be left, unlike a group
+      // and it can't be left, and nobody can be added to it, unlike a group
       expect((await leaveGroup(a.page, String(direct.json.id))).status).toBe(422);
+      const addToDirect = await addToGroup(a.page, String(direct.json.id), [thirdUuid]);
+      expect(addToDirect.status).toBe(422);
+      expect(addToDirect.json.errors.conversation_id).toBeTruthy();
+      expect(await messageTexts(c.page, String(direct.json.id)), `${third.name} doesn't get into it`).toEqual([]);
     });
 
     for (const { context } of [a, b, c, d]) {
@@ -156,10 +160,21 @@ test.describe('Group conversations', () => {
       expect(await messageTexts(n.page, groupId)).toEqual([]);
     });
 
+    // the newcomer's own notifications, on a page of its own - the other ChannelClients below use n.page
+    const newcomerNotifications = new ChannelClient(await n.context.newPage());
+    await newcomerNotifications.startListening(await newcomerNotifications.ownNotificationsRoomId());
+    let joinedCount = 0;
+
     await test.step('a member who didn\'t start it adds someone, once', async () => {
       const added = await addToGroup(b.page, groupId, [newcomerUuid]);
       expect(added.status).toBe(200);
       expect(added.json.added_participant_uuids).toEqual([newcomerUuid]);
+
+      // the person added is told, with their unread count, which now includes the group
+      const joined = await newcomerNotifications.collectNotificationWith({ type: 'conversation_joined', conversation_id: groupId });
+      expect(joined, `${newcomer.name} is notified of being added`).not.toBeNull();
+      expect(joined.unread_conversations).toBeGreaterThanOrEqual(1);
+      joinedCount = joined.unread_conversations;
 
       const again = await addToGroup(b.page, groupId, [newcomerUuid, memberUuid]);
       expect(again.status).toBe(200);
@@ -180,6 +195,11 @@ test.describe('Group conversations', () => {
     await test.step('after leaving, they don\'t see it, can\'t open it and can\'t add anyone', async () => {
       expect((await leaveGroup(n.page, groupId)).status).toBe(200);
       expect((await leaveGroup(n.page, groupId)).status).toBe(404);
+
+      // they're told too, and the group, unread for them, no longer counts
+      const left = await newcomerNotifications.collectNotificationWith({ type: 'conversation_left', conversation_id: groupId });
+      expect(left, `${newcomer.name} is notified of leaving`).not.toBeNull();
+      expect(left.unread_conversations).toBe(joinedCount - 1);
 
       expect(await messageTexts(n.page, groupId)).toEqual([]);
       expect(await new ChannelClient(n.page, 'conversate').subscribe(groupId)).not.toBe('confirm_subscription');
