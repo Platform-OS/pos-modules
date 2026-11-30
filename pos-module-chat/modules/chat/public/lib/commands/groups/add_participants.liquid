@@ -39,19 +39,16 @@
           assign too_many = 'modules/chat/validation.group_too_large' | t: count: max
           function object = 'modules/core/helpers/register_error', contract: object, field_name: 'participant_ids', message: too_many
         elsif added.size > 0
-          graphql _ = 'modules/chat/conversations/set_participant_ids', id: conversation.id, participant_ids: participant_ids
-
-          # Someone who left can still be on the read list: a mark-read ping (or their own
-          # message's mark_unread) checked before they left and written after. Ignored while
-          # they're out, but when they're added again the group has to be unread for them.
-          # Normally nobody matches, so no query runs.
-          for added_id in added
-            if conversation.participant_read_ids contains added_id
-              # platformos-check-disable GraphqlInForLoop
-              graphql _ = 'modules/chat/conversations/remove_read_id', id: conversation.id, participant_id: added_id
-              # platformos-check-enable GraphqlInForLoop
-            endif
-          endfor
+          # The people added are taken off the read list too: someone who left can still be on
+          # it - a mark-read ping (or their own message's mark_unread) checked before they left
+          # and written after. Ignored while they're out, but when they're added again the group
+          # has to be unread for them. Both lists are written whole, which is safe under the lock.
+          assign read_ids = conversation.participant_read_ids
+          if read_ids == null
+            assign read_ids = []
+          endif
+          assign read_ids = read_ids | array_subtract: added
+          graphql _ = 'modules/chat/conversations/set_participant_ids', id: conversation.id, participant_ids: participant_ids, participant_read_ids: read_ids
         endif
       else
         # left the group meanwhile
