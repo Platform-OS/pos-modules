@@ -4,21 +4,25 @@
   it. A conversation between two people can't be left. A group everyone has left stays in the
   database, seen by nobody.
 
-  Takes the conversation lock like groups/add_participants, so an addition at the same time
-  doesn't bring them back. Publishes chat_participant_left.
+  Takes the group's lock (commands/groups/lock) like groups/add_participants, so an addition at
+  the same time doesn't bring them back. Publishes chat_participant_left.
 
   A live view of the group (its `conversate` room) they have open already keeps getting its
   messages until it's closed or reconnects - a subscription is only checked when it's opened.
   They can't send any more.
 
+  Returns { conversation_id, valid, errors, not_found } - `not_found` is true when the current
+  user doesn't take part in the conversation, for a 404.
+
   @param {object} object - { conversation_id }
   @param {object} current_profile - the profile leaving
 {% enddoc %}
 {% liquid
-  assign object = { "conversation_id": object.conversation_id, "errors": {}, "valid": true }
+  assign object = { "conversation_id": object.conversation_id, "errors": {}, "valid": true, "not_found": false }
 
   function conversation = 'modules/chat/queries/conversations/find_member', id: object.conversation_id, participant_id: current_profile.id
   if conversation == blank
+    assign object.not_found = true
     function object = 'modules/core/helpers/register_error', contract: object, field_name: 'conversation_id', key: 'modules/chat/validation.conversation_not_found'
   elsif conversation.kind != 'group'
     function object = 'modules/core/helpers/register_error', contract: object, field_name: 'conversation_id', key: 'modules/chat/validation.not_a_group'
@@ -28,9 +32,8 @@
   endif
 
   assign left = false
-  function _ = 'modules/chat/commands/conversations/ensure_lock'
   transaction timeout: 10
-    function _ = 'modules/chat/commands/conversations/lock'
+    function _ = 'modules/chat/commands/groups/lock', id: conversation.id
     # again, under the lock - of two requests leaving at the same time, the second finds them gone
     function conversation = 'modules/chat/queries/conversations/find_member', id: object.conversation_id, participant_id: current_profile.id
     if conversation

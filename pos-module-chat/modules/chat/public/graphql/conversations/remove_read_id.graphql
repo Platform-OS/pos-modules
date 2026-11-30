@@ -1,0 +1,15 @@
+# takes one profile off the conversation's read list - array_remove changes only that id, so a
+# mark_read / mark_unread of someone else at the same time isn't undone
+mutation remove_read_id($id: ID!, $participant_id: String!) {
+  record_update(
+    id: $id
+    record: {
+      properties: [
+        { name: "participant_read_ids", array_remove: $participant_id }
+      ]
+    }
+  ) {
+    id
+    participant_read_ids: property_array(name: "participant_read_ids")
+  }
+}

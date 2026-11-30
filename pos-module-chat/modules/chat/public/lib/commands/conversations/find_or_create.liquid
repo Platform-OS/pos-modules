@@ -14,8 +14,14 @@
 
       # platformOS has no unique index, so two requests at once (two tabs, a double click)
       # would both get here and both create it. Under the lock (see conversations/lock) the
-      # second one waits for the first, then finds its conversation.
-      function _ = 'modules/chat/commands/conversations/ensure_lock'
+      # second one waits for the first, then finds its conversation. The lock's row is made
+      # by a migration; when it's gone (e.g. after a data import) it's created here, outside
+      # the transaction - created inside, it wouldn't be seen by the others until committed,
+      # and each would lock a row of its own
+      graphql locks = 'modules/chat/conversation_lock/find'
+      if locks.locks.results.size == 0
+        graphql _ = 'modules/chat/conversation_lock/create'
+      endif
 
       transaction timeout: 10
         function _ = 'modules/chat/commands/conversations/lock'

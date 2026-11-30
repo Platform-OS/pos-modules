@@ -1,0 +1,17 @@
+{% doc %}
+  Takes the lock of one group conversation - call it first inside the {% transaction %} that
+  reads its participants again and changes them (groups/add_participants, groups/leave).
+  Updating the conversation's row holds its database lock until the transaction commits, so a
+  second change of the same group waits here and then reads what the first one wrote. Changes of
+  other groups, and creating conversations (conversations/lock), don't wait for it. Messages and
+  read state of this group (mark_read, mark_unread) wait only until the change commits.
+
+  @param {string} id - the conversation id, of a conversation that exists
+{% enddoc %}
+{% liquid
+  # a new value every time - an update that changes nothing takes no lock
+  assign token = '' | uuid
+  graphql _ = 'modules/chat/conversations/lock', id: id, token: token
+
+  return true
+%}
