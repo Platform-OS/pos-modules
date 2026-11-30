@@ -1,13 +1,12 @@
 <script>
-  /* namespace */
-  if(typeof window.pos !== 'object'){
-    window.pos = {};
-    window.pos.modules = {};
-    window.pos.translations = {};
-  }
+  /* namespace - each part on its own, a host may have its own window.pos without some of them */
+  window.pos ??= {};
+  window.pos.modules ??= {};
+  window.pos.modules.active ??= {};
+  window.pos.translations ??= {};
 
   if(typeof window.pos.csrfToken !== 'string'){
-    window.pos.csrfToken = '{{ context.authenticity_token }}';
+    window.pos.csrfToken = {% print context.authenticity_token | json %};
   }
 
   /* profile namespace */
@@ -15,20 +14,21 @@
     window.pos.profile = { id: {% print current_profile.id | json %} };
   }
 
-  /* translations used in module */
+  /* translations used in module - printed as JSON strings, so quotes, backslashes and line breaks in
+     them can't break this script (and </ as <\/, so neither can a closing script tag) */
   window.pos.translations = {
     ...window.pos.translations,
     chat: {
-      connectionError: '{{ 'modules/chat/error_connection' | t }}',
-      startFailed: '{{ 'modules/chat/error_start_conversation' | t }}',
-      loadMessagesFailed: '{{ 'modules/chat/error_load_messages' | t }}',
-      searchFailed: '{{ 'modules/chat/error_search' | t }}',
+      connectionError: {% print 'modules/chat/error_connection' | t | json | replace: '</', '<\/' %},
+      startFailed: {% print 'modules/chat/error_start_conversation' | t | json | replace: '</', '<\/' %},
+      loadMessagesFailed: {% print 'modules/chat/error_load_messages' | t | json | replace: '</', '<\/' %},
+      searchFailed: {% print 'modules/chat/error_search' | t | json | replace: '</', '<\/' %},
       fileTooLarge: {
-        single: '{{ 'modules/chat/error_file_too_large.single' | t }}',
-        multiple: '{{ 'modules/chat/error_file_too_large.multiple' | t }}'
+        single: {% print 'modules/chat/error_file_too_large.single' | t | json | replace: '</', '<\/' %},
+        multiple: {% print 'modules/chat/error_file_too_large.multiple' | t | json | replace: '</', '<\/' %}
       },
-      tooManyFiles: '{{ 'modules/chat/error_too_many_files' | t }}',
-      uploadFailed: '{{ 'modules/chat/error_upload_failed' | t }}'
+      tooManyFiles: {% print 'modules/chat/error_too_many_files' | t | json | replace: '</', '<\/' %},
+      uploadFailed: {% print 'modules/chat/error_upload_failed' | t | json | replace: '</', '<\/' %}
     }
   }
 </script>
@@ -42,28 +42,48 @@
       return;
     }
 
+    /* the notifications keep the sidebar up to date - started here too, for a layout without
+       modules/chat/notifications/init (only the first start does anything) */
     Promise.all([
       import('{{ 'modules/chat/js/pos-chat-consumer.js' | asset_url }}'),
-      import('{{ 'modules/chat/js/pos-chat.js' | asset_url }}')
+      import('{{ 'modules/chat/js/pos-chat.js' | asset_url }}'),
+      import('{{ 'modules/chat/js/pos-chat-notifications.js' | asset_url }}')
     ]).then(([consumer]) => {
       window.pos.modules.active.chat = new window.pos.modules.chat({
         inbox: inbox,
         consumer: consumer.default
       });
+      window.pos.modules.chat.notifications.start({ consumer: consumer.default });
     });
   });
 </script>
 
-<!-- message templates -->
-{% assign dummy_message = { "message": "", "created_at": null } %}
-<template id="pos-chat-template-message-received">
-  {% render 'modules/chat/message', message: dummy_message, authored: false, as_template: true %}
-</template>
-<template id="pos-chat-template-message-sent">
-  {% render 'modules/chat/message', message: dummy_message, authored: true, as_template: true %}
-</template>
-<!-- end message templates -->
+{% liquid
+  # the other person in the open conversation, for the header, the page title and the
+  # sidebar card of a conversation that isn't started yet
+  assign participants = current_conversation.participants
+  if participants
+    assign current_participants = participants | array_select: id: current_profile.id
+    assign other_participants = participants | array_subtract: current_participants
+    assign from_profile = other_participants | first
+    if from_profile
+      if from_profile.first_name
+        assign name = from_profile.first_name | append: ' ' | append: from_profile.last_name
+      else
+        assign name = from_profile.name
+      endif
+      assign conversation_name = name
+    endif
+  endif
 
+  # opened with to_uuid and not started yet (it's created with its first message), or started
+  # without a message yet - either way it isn't in the conversations list (only conversations
+  # with last_message_at are), so it gets a card of its own on top, shown as the open one
+  assign draft = false
+  if current_conversation and current_conversation.last_message_at == blank and from_profile
+    assign draft = true
+  endif
+%}
 
 <div
   id="pos-chat-inbox"
@@ -76,18 +96,23 @@
     {% render 'modules/chat/search' %}
 
     <ul class="pos-chat-conversations" id="pos-chat-conversations">
+      {% if draft %}
+        <li class="pos-chat-conversations-draft">
+          {% render 'modules/chat/conversation', id: null, current: true, name: name, image_src: from_profile.avatar.photo.versions.sm %}
+        </li>
+      {% endif %}
       {% if conversations.results.size > 0 %}
         {% render 'modules/chat/conversations', conversations: conversations, current: current_conversation, current_profile: current_profile %}
-      {% else %}
+      {% elsif draft == false %}
         <div class="pos-chat-conversations-blank-desktop">
           {% liquid
-            assign name = 'modules/chat/blank.title' | t
-            render 'modules/chat/conversation', id: 0, current: true, name: name
+            assign blank_title = 'modules/chat/blank.title' | t
+            render 'modules/chat/conversation', id: 0, current: true, name: blank_title
           %}
         </div>
       {% endif %}
     </ul>
-    {% if conversations.results.size == 0 %}
+    {% if conversations.results.size == 0 and draft == false %}
       <div class="pos-chat-conversations-blank-mobile">
         {% render 'modules/common-styling/icon', icon: 'messageBubblesDouble', class: null %}
         <h2 class="pos-heading-2">{{ 'modules/chat/blank.title' | t }}</h2>
@@ -104,20 +129,8 @@
           {% render 'modules/common-styling/icon', icon: 'dashLeft', class: null %}
         </a>
         {% liquid
-          assign participants = current_conversation.participants
-          if participants
-            assign current_participants = participants | array_select: id: current_profile.id
-            assign other_participants = participants | array_subtract: current_participants
-            assign from_profile = other_participants | first
-            if from_profile
-              if from_profile.first_name
-                assign name = from_profile.first_name | append: ' ' | append: from_profile.last_name
-              else
-                assign name = from_profile.name
-              endif
-              assign conversation_name = name
-              render 'modules/common-styling/user/avatar', size: 's', name: name, image_src: from_profile.avatar.photo.versions.sm, class: null
-            endif
+          if from_profile
+            render 'modules/common-styling/user/avatar', size: 's', name: name, image_src: from_profile.avatar.photo.versions.sm, class: null
           endif
         %}
         {{ name }}
@@ -131,32 +144,7 @@
         <ul class="pos-chat-messages" id="chat-messagesList">
           {% liquid
             assign list = current_conversation.messages | reverse
-            # 7 minutes, in seconds - a message only repeats the timestamp once the gap
-            # since the previous message grows past this
-            assign time_group_threshold = 420
-            assign previous_created_at = null
-
-            for message in list
-              if message.autor_id == current_profile.id
-                assign authored = true
-              else
-                assign authored = false
-              endif
-
-              assign show_time = true
-              if previous_created_at
-                assign current_epoch = message.created_at | to_time | date: '%s' | plus: 0
-                assign previous_epoch = previous_created_at | to_time | date: '%s' | plus: 0
-                assign gap_seconds = current_epoch | minus: previous_epoch
-
-                if gap_seconds < time_group_threshold
-                  assign show_time = false
-                endif
-              endif
-              assign previous_created_at = message.created_at
-
-              render 'modules/chat/message', message: message, authored: authored, show_time: show_time, timezone: current_profile.properties.timezone
-            endfor
+            render 'modules/chat/messages', messages: list, current_profile: current_profile
           %}
         </ul>
       </div>

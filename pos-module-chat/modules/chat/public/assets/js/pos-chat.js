@@ -11,6 +11,17 @@
 
 
 
+// a host may have its own window.pos without some of these
+window.pos ??= {};
+window.pos.modules ??= {};
+window.pos.modules.active ??= {};
+
+// what's already on window.pos.modules.chat (like pos-chat-notifications.js, which can load
+// first) is kept on the constructor below
+const loadedChatExtensions = window.pos.modules.chat;
+
+
+
 // purpose:		handles sending and receiving messages as well as the inbox page
 // ************************************************************************
 window.pos.modules.chat = function(userSettings = {}){
@@ -40,21 +51,15 @@ window.pos.modules.chat = function(userSettings = {}){
   module.settings.atBottom = true;
   // how close to the bottom, in pixels, still counts as being at the bottom (int)
   module.settings.atBottomThreshold = 80;
-  // html template for the single message
-  module.settings.messageTemplate = {
-    // whole html template for sent message (dom node)
-    sent: document.querySelector('#pos-chat-template-message-sent'),
-    // whole html template for received message (dom node)
-    received: document.querySelector('#pos-chat-template-message-received'),
-    // selector for date field in the template (string)
-    dateSelector: 'time',
-    // selector for the message text container (string)
-    messageSelector: '.pos-chat-message-text',
-    // selector for the image container (string)
-    imageSelector: '.pos-chat-message-image',
-    // selector for the file container (string)
-    fileSelector: '.pos-chat-message-file'
-  };
+  // the messages are rendered by the server only (message.liquid) - the inbox, the older ones
+  // (messagesUrl) and the live ones (broadcast as HTML by channels/conversate/receive)
+  // selector for the time element of a message (string)
+  module.settings.messageDateSelector = 'time';
+  // class of the messages written by the current user - a live message comes without it, as
+  // both participants get the same HTML, and it's added by its data-autor-id (string)
+  module.settings.authoredClass = 'pos-chat-message-authored';
+  // url the older messages are loaded from, rendered as in the inbox (string)
+  module.settings.messagesUrl = '/messages.frame';
   // the id of the currently logged user (string)
   module.settings.currentUserId = window.pos.profile.id;
   // the loading indicator when loading messages (dom node)
@@ -79,6 +84,21 @@ window.pos.modules.chat = function(userSettings = {}){
   module.settings.conversations.loading = false;
   // are there more pages of conversations (bool)
   module.settings.conversations.morePages = document.querySelector(module.settings.conversations.loadMoreButtonSelector) ? true : false;
+  // selector for the card of a conversation that isn't started yet, shown above the list (string)
+  module.settings.conversations.draftSelector = '.pos-chat-conversations-draft';
+  // what is shown instead of the list while there are no conversations (string)
+  module.settings.conversations.blankSelector = '.pos-chat-conversations-blank-mobile, .pos-chat-conversations-blank-desktop';
+  // how long (ms) to wait for more changes before reloading the list - a new message comes with a
+  // new number of unread conversations, and opening it marks it read right after (int)
+  module.settings.conversations.reloadDelay = 300;
+  // the reload waiting for more changes (timeout id)
+  module.settings.conversations.reloadTimeout = null;
+  // reloading the list right now, so it's never done twice at once (promise)
+  module.settings.conversations.reloading = null;
+  // something changed again while reloading, so it has to be reloaded once more (bool)
+  module.settings.conversations.reloadAgain = false;
+  // the number of unread conversations the list was last brought up to date with, null until known (int)
+  module.settings.conversations.unread = window.pos.modules.chat?.notifications?.unread_conversations ?? null;
 
   // stores all the search related stuff (object)
   module.settings.search = {};
@@ -88,6 +108,8 @@ window.pos.modules.chat = function(userSettings = {}){
   module.settings.search.results = document.querySelector('.pos-chat-search-results');
   // clearing the search results button (dom node)
   module.settings.search.clear = document.querySelector('.pos-chat-search-clear');
+  // aborts the search still running - a newer one, or clearing it, replaces its results (AbortController or null)
+  module.settings.search.controller = null;
 
   // stores all the upload related stuff (object)
   module.settings.upload = {};
@@ -139,7 +161,7 @@ window.pos.modules.chat = function(userSettings = {}){
   module.settings.upload.dragCounter = 0;
 
   // the message that will appear when the connection is lost
-  module.settings.lostConnection = pos.translations.connectionError;
+  module.settings.lostConnection = window.pos.translations?.chat?.connectionError;
 
   // the Action Cable consumer the channel is created on, from pos-chat-consumer.js (object)
   module.consumer = userSettings.consumer;
@@ -165,6 +187,34 @@ window.pos.modules.chat = function(userSettings = {}){
 
   // to enable debug mode (bool)
   module.settings.debug = (userSettings?.debug) ? userSettings.debug : false;
+  // how long (ms) a request to the server may take, its response read included, before it's given up (int)
+  module.settings.requestTimeout = userSettings.requestTimeout || 30000;
+
+
+
+  // purpose:		fetch() that gives up after module.settings.requestTimeout - each kind of request
+  //				    runs one at a time (older messages, the sidebar, starting a conversation, saving
+  //				    an upload the Send waits for), so one that never answers (a dropped connection,
+  //				    a stalled proxy) would otherwise block it until the page is reloaded
+  // arguments:	the url (string), fetch options (object, optional) - their signal aborts it sooner
+  // returns:		fetch's promise - rejects with a TimeoutError DOMException when it takes too long
+  //				    (reading the body too), with the signal's reason when that aborts it
+  // ------------------------------------------------------------------------
+  module.request = (url, options = {}) => {
+    const controller = new AbortController();
+    const signal = options.signal;
+
+    // not cleared when the response comes, as reading its body can stall too - aborting a
+    // request that has finished does nothing
+    setTimeout(() => controller.abort(new DOMException('The request timed out', 'TimeoutError')), module.settings.requestTimeout);
+
+    if(signal?.aborted){
+      controller.abort(signal.reason);
+    }
+    signal?.addEventListener('abort', () => controller.abort(signal.reason), { once: true });
+
+    return fetch(url, { ...options, signal: controller.signal });
+  };
 
 
 
@@ -284,6 +334,29 @@ window.pos.modules.chat = function(userSettings = {}){
             module.conversations.load();
           }
         }, 300);
+      }
+    });
+
+    // keep the list up to date: a new message in any conversation moves it to the top, and the
+    // number of unread conversations changes when one is read in another tab or on another device
+    // (pos-chat-notifications.js, loaded and started by the inbox too) - its onMessage runs in
+    // every tab, 'pos-chat:message' only in one of them
+    window.pos.modules.chat.notifications?.onMessage(detail => {
+      // a message in the open conversation comes over its own channel too, which updates its card
+      // (see the channel's received) - the list is only reloaded for the other conversations
+      if(module.settings.connected && module.conversationId && String(detail.conversation_id) === String(module.conversationId)){
+        return;
+      }
+
+      module.conversations.reload();
+    });
+    document.addEventListener('pos-chat:unread', event => {
+      const previous = module.settings.conversations.unread;
+      module.settings.conversations.unread = event.detail.unread_conversations;
+
+      // the first number known is the one read when the page loaded
+      if(previous !== null){
+        module.conversations.reload();
       }
     });
 
@@ -486,7 +559,7 @@ window.pos.modules.chat = function(userSettings = {}){
   // returns:		the message's created_at as a Date, or null if unavailable
   // ------------------------------------------------------------------------
   module.settings.dateOf = (li) => {
-    const time = li ? li.querySelector(module.settings.messageTemplate.dateSelector) : null;
+    const time = li ? li.querySelector(module.settings.messageDateSelector) : null;
     return (time && time.dateTime) ? new Date(time.dateTime) : null;
   };
 
@@ -504,84 +577,18 @@ window.pos.modules.chat = function(userSettings = {}){
   };
 
 
-  // purpose:		formats a byte size the same way message.liquid does server-side
-  //				    (KB below 1MB, MB at/above), for the file attachment size label
-  // arguments:	the size in bytes (number)
-  // returns:		the formatted size, e.g. '12.3 KB' / '1.4 MB' (string)
+  // purpose:		turns a message rendered by the server (message.liquid) into an element, marked
+  //				    as authored when the current user wrote it - live messages come without it
+  // arguments:	the message's HTML (string)
+  // returns:		the message's <li>, detached from any list (dom node), or null without one
   // ------------------------------------------------------------------------
-  module.settings.formatFileSize = (size) => {
-    if(size >= 1048576){
-      return `${(size / 1048576).toFixed(1)} MB`;
-    }
+  module.settings.messageFromHtml = (html) => {
+    const template = document.createElement('template');
+    template.innerHTML = html;
+    const li = template.content.querySelector('li');
 
-    return `${(size / 1024).toFixed(1)} KB`;
-  };
-
-
-  // purpose:		builds a fully-populated message <li> (text + attachments) from message
-  //				    data, shared by showMessage() (live receive) and loadPage() (pagination)
-  //				    so both stay in sync instead of duplicating/diverging this logic
-  // arguments:	the message data - message, media, status ('sent'/'received') (object)
-  // returns:		the message's <li> element, detached from any list (dom node)
-  // ------------------------------------------------------------------------
-  module.settings.buildMessageElement = (messageData) => {
-    const fragment = messageData.status === 'received' ? module.settings.messageTemplate.received.content.cloneNode(true) : module.settings.messageTemplate.sent.content.cloneNode(true);
-    const li = fragment.querySelector('li');
-
-    // the template always carries one image and one file placeholder (baked in via
-    // as_template) - keep them as clone sources for real attachments below, then strip
-    // them from the base <li> so a message without that kind of attachment doesn't show
-    // a leftover blank placeholder
-    const imageTemplate = li.querySelector(module.settings.messageTemplate.imageSelector);
-    const fileTemplate = li.querySelector(module.settings.messageTemplate.fileSelector);
-    imageTemplate?.remove();
-    fileTemplate?.remove();
-
-    // like the media placeholders, the template always carries the text div too (baked in
-    // via as_template) - message.liquid only renders it server-side when there's actually
-    // a message, so mirror that here rather than leaving an empty bubble for a media-only message
-    let textEl = li.querySelector(module.settings.messageTemplate.messageSelector);
-    if(messageData.message && messageData.message.trim().length){
-      textEl.innerHTML = encodeHtml(messageData.message).replace(/(\r\n|\r|\n)/g, '<br>');
-    } else {
-      textEl.remove();
-      textEl = null;
-    }
-
-    if(messageData.media && messageData.media.length){
-      messageData.media.forEach(item => {
-        let mediaElement;
-
-        if(item.type && item.type.startsWith('image/')){
-          mediaElement = imageTemplate.cloneNode(true);
-          const img = mediaElement.querySelector('img');
-          img.src = item.url;
-          // the image is sized by these (see the CSS), as in message.liquid - without them
-          // it takes its own size once loaded
-          if(item.width > 0 && item.height > 0){
-            img.width = item.width;
-            img.height = item.height;
-            mediaElement.style.setProperty('--pos-chat-image-ratio', `${item.width} / ${item.height}`);
-          } else {
-            img.removeAttribute('width');
-            img.removeAttribute('height');
-          }
-        } else {
-          mediaElement = fileTemplate.cloneNode(true);
-          mediaElement.querySelector('a').href = item.url;
-          mediaElement.querySelector('.pos-chat-message-file-name').textContent = item.name;
-          mediaElement.querySelector('small').textContent = `(${module.settings.formatFileSize(item.size)})`;
-        }
-
-        // attachments render before the text bubble, same order as message.liquid, and
-        // are inserted into the <li> itself (not appended to the fragment root) - falls
-        // back to appending at the end when there's no text bubble to insert before
-        if(textEl){
-          li.insertBefore(mediaElement, textEl);
-        } else {
-          li.appendChild(mediaElement);
-        }
-      });
+    if(li){
+      li.classList.toggle(module.settings.authoredClass, li.dataset.autorId === String(module.settings.currentUserId));
     }
 
     return li;
@@ -639,24 +646,33 @@ window.pos.modules.chat = function(userSettings = {}){
         authenticity_token: window.pos.csrfToken
       },
       {
+        // a message of either participant, rendered by the server: { html, preview }
         received: function(data){
-          module.showMessage(
-            Object.assign(data, {
-              status: (module.settings.currentUserId == data.autor_id) ? 'sent' : 'received'
-            })
-          );
+          const li = (typeof data?.html === 'string') ? module.settings.messageFromHtml(data.html) : null;
+          const createdAt = module.settings.dateOf(li);
+
+          if(!li || !createdAt){
+            pos.modules.debug(module.settings.debug, module.settings.id, 'Not a message, ignored', data);
+            return;
+          }
+
+          const authored = li.classList.contains(module.settings.authoredClass);
+
+          module.showMessage(li);
+
+          // a new message moves the conversation up the list and changes its card - done right here
+          // when it can be, the whole list is reloaded otherwise
+          if(!module.conversations.updateOpenCard({ preview: data.preview, created_at: createdAt, authored: authored })){
+            module.conversations.reload();
+          }
 
           // We're actively rendering this message on screen right now - tell the
           // server so it doesn't count as unread and trigger a push notification.
-          if(data.status === 'received'){
+          if(!authored){
             module.settings.unseen = true;
             module.markRead();
-          }
 
-          if(module.settings.debug){
-            if(data.status === 'received'){
-              pos.modules.debug(module.settings.debug, module.settings.id, 'Message received', data);
-            }
+            pos.modules.debug(module.settings.debug, module.settings.id, 'Message received', li.dataset.id);
           }
         },
 
@@ -736,7 +752,7 @@ window.pos.modules.chat = function(userSettings = {}){
 
     if(!module.settings.starting){
       module.settings.starting = (async () => {
-        const response = await fetch(module.settings.createConversationUrl, {
+        const response = await module.request(module.settings.createConversationUrl, {
           method: 'POST',
           credentials: 'same-origin',
           headers: {
@@ -840,8 +856,7 @@ window.pos.modules.chat = function(userSettings = {}){
   // ------------------------------------------------------------------------
   module.sendMessage = (message, media = null) => {
     let messageData = {
-      // stored as typed - escaping happens at render time (encodeHtml in buildMessageElement,
-      // and the same plain text + <br> in the server-rendered message.liquid partial), not here
+      // stored as typed - escaping happens when the server renders it (message.liquid), not here
       message: message,
       created_at: new Date()
     };
@@ -860,18 +875,14 @@ window.pos.modules.chat = function(userSettings = {}){
   };
 
 
-  // purpose:		appends a message to the chat box
-  // arguments:	all the message data that needs to be shown
-  //				    according to the template in messageTemplate (object)
+  // purpose:		adds a live message to the chat box
+  // arguments:	the message's <li>, rendered by the server (dom node, see messageFromHtml)
   // ------------------------------------------------------------------------
-  module.showMessage = (messageData) => {
-    // build the message's <li> (text + attachments)
-    const li = module.settings.buildMessageElement(messageData);
-
+  module.showMessage = (li) => {
     // Insert in chronological order (by created_at) rather than by arrival order, so a
     // burst of messages renders correctly even if channel delivery arrives out of order.
     // Falls back to appending at the end (the common case: the newest message).
-    const messageDate = new Date(messageData.created_at);
+    const messageDate = module.settings.dateOf(li);
     let insertBeforeLi = null;
     for(const existingLi of module.settings.messagesList.querySelectorAll(':scope > li')){
       const liDate = module.settings.dateOf(existingLi);
@@ -885,7 +896,7 @@ window.pos.modules.chat = function(userSettings = {}){
     // that precedes this one chronologically (not necessarily the previous sibling in the DOM,
     // though in the common append-at-the-end case it is the same thing)
     const previousLi = insertBeforeLi ? insertBeforeLi.previousElementSibling : module.settings.messagesList.lastElementChild;
-    const timeEl = li.querySelector(module.settings.messageTemplate.dateSelector);
+    const timeEl = li.querySelector(module.settings.messageDateSelector);
     module.settings.setMessageTime(timeEl, messageDate, module.settings.shouldShowTime(messageDate, module.settings.dateOf(previousLi)));
 
     if(insertBeforeLi){
@@ -894,7 +905,7 @@ window.pos.modules.chat = function(userSettings = {}){
       // this message now sits between the old previous message and insertBeforeLi, so
       // insertBeforeLi's own timestamp visibility (based on the gap to its predecessor) may
       // need to be rechecked - the gap to its new, closer predecessor can only have shrunk
-      const nextTimeEl = insertBeforeLi.querySelector(module.settings.messageTemplate.dateSelector);
+      const nextTimeEl = insertBeforeLi.querySelector(module.settings.messageDateSelector);
       const nextDate = module.settings.dateOf(insertBeforeLi);
       if(nextDate){
         module.settings.setMessageTime(nextTimeEl, nextDate, module.settings.shouldShowTime(nextDate, messageDate));
@@ -906,7 +917,7 @@ window.pos.modules.chat = function(userSettings = {}){
 
     scrollBottom('smooth');
 
-    pos.modules.debug(module.settings.debug, module.settings.id, 'Message shown on page', messageData);
+    pos.modules.debug(module.settings.debug, module.settings.id, 'Message shown on page', li.dataset.id);
   };
 
 
@@ -938,44 +949,36 @@ window.pos.modules.chat = function(userSettings = {}){
     // show the loading indicator at start
     module.settings.loadingIndicator.classList.add('active');
 
-    // get the data
-    module.settings.loadingPage = fetch(`/api/chat/messages.json?conversation_id=${module.conversationId}&before=${oldestId}&per_page=${perPage}`)
+    // get the messages, rendered as in the inbox
+    const params = new URLSearchParams({ conversation_id: module.conversationId, before: oldestId, per_page: perPage });
+    module.settings.loadingPage = module.request(`${module.settings.messagesUrl}?${params}`)
     .then(response => {
-      // parse it to JSON if valid
       if(response.ok){
-        return response.json();
+        return response.text();
       } else {
         return Promise.reject(response);
       }
     })
     .then((data) => {
-      // construct HTML elements for messages
-      let html = document.createDocumentFragment();
-      // tracks the chronologically previous message within this (older) batch, oldest first -
-      // the very first message of a batch has no known predecessor yet, so it always shows its time
-      let previousDate = null;
+      const template = document.createElement('template');
+      template.innerHTML = data;
+      const list = template.content.querySelector('ul[data-has-next-page]');
+      if(!list){
+        return Promise.reject(new Error('The response has no list of messages'));
+      }
 
-      Object.entries(data.results).reverse().forEach(([key, messageData]) => {
-        messageData = Object.assign(messageData, { status: (module.settings.currentUserId == messageData.autor_id) ? 'sent' : 'received'});
-
-        // build the message's <li> (text + attachments) - shared with showMessage()
-        const li = module.settings.buildMessageElement(messageData);
-        // the next batch is loaded from the oldest one's id
-        li.dataset.id = messageData.id;
-        const messageDate = new Date(messageData.created_at);
-        module.settings.setMessageTime(li.querySelector(module.settings.messageTemplate.dateSelector), messageDate, module.settings.shouldShowTime(messageDate, previousDate));
-
-        html.append(li);
-
-        previousDate = messageDate;
-      });
+      // oldest first - the server shows the time of the first one, and of each one that comes
+      // more than 7 minutes after the one before it
+      const html = document.createDocumentFragment();
+      html.append(...list.querySelectorAll(':scope > li'));
 
       // the message that used to be the oldest one visible now follows the newest message of
       // this freshly-loaded (older) batch instead of having no predecessor - recheck its timestamp
+      const previousDate = module.settings.dateOf(html.lastElementChild);
       const oldFirstLi = module.settings.messagesList.firstElementChild;
       const oldFirstDate = module.settings.dateOf(oldFirstLi);
       if(oldFirstDate && previousDate){
-        module.settings.setMessageTime(oldFirstLi.querySelector(module.settings.messageTemplate.dateSelector), oldFirstDate, module.settings.shouldShowTime(oldFirstDate, previousDate));
+        module.settings.setMessageTime(oldFirstLi.querySelector(module.settings.messageDateSelector), oldFirstDate, module.settings.shouldShowTime(oldFirstDate, previousDate));
       }
 
       // put the messages on top
@@ -987,7 +990,7 @@ window.pos.modules.chat = function(userSettings = {}){
       }
 
       // disable loading next pages if there is nothing left
-      if(!data.has_next_page){
+      if(list.dataset.hasNextPage !== 'true'){
         module.settings.morePages = false;
       }
 
@@ -1023,7 +1026,7 @@ window.pos.modules.chat = function(userSettings = {}){
     module.settings.messageInput.disabled = true;
     module.errorNotification = new window.pos.modules.toast(
       'error',
-      window.pos.translations.chat.connectionError
+      module.settings.lostConnection
     );
 
     pos.modules.debug(module.settings.debug, module.settings.id, 'Blocked the chat due to error');
@@ -1040,7 +1043,8 @@ window.pos.modules.chat = function(userSettings = {}){
   module.conversations.load = () => {
     // the 'load more' button carries the cursor of the next page
     const button = module.settings.conversations.container.querySelector(`${module.settings.conversations.loadMoreButtonSelector} button`);
-    if(!button || module.settings.conversations.loading){
+    // a reload replaces the button with a new one, with a new cursor
+    if(!button || module.settings.conversations.loading || module.settings.conversations.reloading){
       return;
     }
     module.settings.conversations.loading = true;
@@ -1051,7 +1055,7 @@ window.pos.modules.chat = function(userSettings = {}){
     const params = new URLSearchParams({ read: button.dataset.read, before: button.dataset.before });
 
     // get the data
-    fetch(`/conversations.frame?${params}`)
+    module.request(`/conversations.frame?${params}`)
     .then(response => {
       if(response.ok){
         return response.text();
@@ -1081,7 +1085,159 @@ window.pos.modules.chat = function(userSettings = {}){
     .finally(() => {
       module.settings.conversations.loading = false;
       pos.modules.debug(module.settings.debug, module.settings.id, 'Finished loading previous conversations');
+
+      // a change that came in meanwhile waited for this page
+      if(module.settings.conversations.reloadAgain){
+        module.conversations.reload();
+      }
     });
+  };
+
+
+  // purpose:   shows a new message of the open conversation on its card, without reloading the list:
+  //            its text and time, and moved to the top of the read conversations - the list shows
+  //            the unread ones first, then the read ones, each newest first (the same as
+  //            queries/conversations/search_by_participant sorts them), and the open conversation is
+  //            read while the tab is visible
+  // arguments: the new message - preview (the card's text, as broadcast), created_at (Date), authored (bool) (object)
+  // returns:   if it's done - when the list needs the server to tell where the card goes (the tab
+  //            is hidden, so the conversation is unread now; the card isn't loaded or is still a
+  //            draft; the read ones aren't loaded yet), nothing is changed and it has to be reloaded (bool)
+  // ------------------------------------------------------------------------
+  module.conversations.updateOpenCard = (data) => {
+    const container = module.settings.conversations.container;
+
+    if(!container || !module.conversationId || typeof data.preview !== 'string' || !data.created_at){
+      return false;
+    }
+    if(!data.authored && document.visibilityState !== 'visible'){
+      return false;
+    }
+
+    const items = [...container.querySelectorAll(':scope > li[data-conversation-id]')];
+    const item = items.find(li => li.dataset.conversationId === String(module.conversationId));
+    const lastMessage = item?.querySelector('.pos-chat-conversationCard-lastMessage');
+    const time = lastMessage?.querySelector('time');
+
+    if(!lastMessage || !lastMessage.querySelector('small') || !time){
+      return false;
+    }
+
+    // the first read conversation is where it goes - none shown while there are more to load means
+    // the read ones come later, on a page that isn't loaded yet
+    const firstRead = items.find(li => li !== item && !li.querySelector('.pos-chat-conversationCard-unread'));
+    if(!firstRead && module.settings.conversations.morePages){
+      return false;
+    }
+
+    lastMessage.querySelector('small').textContent = data.preview;
+
+    // a new element, as pos-time.js formats the dates added to the page ("now"), not changed ones
+    const newTime = time.cloneNode(true);
+    newTime.setAttribute('datetime', new Date(data.created_at).toISOString());
+    time.replaceWith(newTime);
+
+    item.querySelector('.pos-chat-conversationCard')?.classList.remove('pos-chat-conversationCard-unread');
+
+    if(firstRead){
+      container.insertBefore(item, firstRead);
+    } else {
+      // all the others are unread - after the last of them (before 'load more', if there's one)
+      items.filter(li => li !== item).at(-1)?.after(item);
+    }
+
+    pos.modules.debug(module.settings.debug, module.settings.id, "Updated the open conversation's card", data.preview);
+
+    return true;
+  };
+
+
+  // purpose:   brings the list up to date - shortly, so changes coming one after another are
+  //            loaded together. Loads it again from the top, as many conversations as are
+  //            shown (up to 50, then 'load more' brings back the rest), the way the server
+  //            renders it: sorted, with the unread ones marked and the last messages
+  // ------------------------------------------------------------------------
+  module.conversations.reload = () => {
+    clearTimeout(module.settings.conversations.reloadTimeout);
+    module.settings.conversations.reloadTimeout = setTimeout(module.conversations.reloadNow, module.settings.conversations.reloadDelay);
+  };
+
+
+  // purpose:   reloads the list right away, see module.conversations.reload
+  // returns:   resolves once done, a failed reload is only logged in debug mode (promise)
+  // ------------------------------------------------------------------------
+  module.conversations.reloadNow = () => {
+    const conversations = module.settings.conversations;
+
+    // one at a time, and not while a page is being added - it would be added to the new list
+    if(conversations.reloading || conversations.loading){
+      conversations.reloadAgain = true;
+      return conversations.reloading ?? Promise.resolve();
+    }
+    conversations.reloadAgain = false;
+
+    const container = conversations.container;
+    const shown = container.querySelectorAll(':scope > li[data-conversation-id]').length;
+    const params = new URLSearchParams({ per_page: Math.min(Math.max(shown, 30), 50) });
+    if(module.conversationId){
+      params.set('conversation_id', module.conversationId);
+    }
+
+    pos.modules.debug(module.settings.debug, module.settings.id, 'Reloading the conversations', params.toString());
+
+    conversations.reloading = module.request(`/conversations.frame?${params}`)
+    .then(response => {
+      if(response.ok){
+        return response.text();
+      } else {
+        return Promise.reject(response);
+      }
+    })
+    .then(html => {
+      const list = document.createElement('template');
+      list.innerHTML = html;
+
+      // nothing listed means nothing to show, and the page shows that already
+      if(!list.content.querySelector('li[data-conversation-id]')){
+        return;
+      }
+
+      // the open conversation isn't started yet, or it is now and has its own card
+      let draft = container.querySelector(conversations.draftSelector);
+      if(draft && module.conversationId && list.content.querySelector(`li[data-conversation-id="${CSS.escape(module.conversationId)}"]`)){
+        draft = null;
+      }
+
+      // where the user was - in the list, and on which card, if they went there with the keyboard
+      const scrollTop = container.scrollTop;
+      const focused = container.contains(document.activeElement) ? document.activeElement.closest('li[data-conversation-id]')?.dataset.conversationId : null;
+
+      container.replaceChildren(...(draft ? [draft] : []), list.content);
+      // the list replaces the one of a user who had no conversations yet
+      conversations.container.closest('.pos-chat-sidebar')?.querySelectorAll(conversations.blankSelector).forEach(blank => blank.remove());
+
+      container.scrollTop = scrollTop;
+      if(focused){
+        container.querySelector(`li[data-conversation-id="${CSS.escape(focused)}"] a`)?.focus({ preventScroll: true });
+      }
+
+      conversations.morePages = Boolean(container.querySelector(conversations.loadMoreButtonSelector));
+
+      pos.modules.debug(module.settings.debug, module.settings.id, 'Conversations reloaded');
+    })
+    .catch(error => {
+      // the list stays as it was, the next change brings it up to date
+      pos.modules.debug(module.settings.debug, module.settings.id, 'Reloading the conversations failed', error instanceof Response ? error.status : error);
+    })
+    .finally(() => {
+      conversations.reloading = null;
+
+      if(conversations.reloadAgain){
+        module.conversations.reloadNow();
+      }
+    });
+
+    return conversations.reloading;
   };
 
 
@@ -1099,8 +1255,12 @@ window.pos.modules.chat = function(userSettings = {}){
     // the input changed (or was cleared) while the request was in flight, a newer search owns the results
     const isStale = () => module.settings.search.input.value.trim() !== query;
 
+    // the one still running is no longer wanted - no need for the server to finish it
+    module.settings.search.controller?.abort();
+    const controller = module.settings.search.controller = new AbortController();
+
     // get the data
-    return fetch(`/search.frame?q=${encodeURIComponent(query)}`)
+    return module.request(`/search.frame?q=${encodeURIComponent(query)}`, { signal: controller.signal })
     .then(response => {
       if(response.ok){
         pos.modules.debug(module.settings.debug, module.settings.id, 'Query run successfull', response);
@@ -1124,7 +1284,14 @@ window.pos.modules.chat = function(userSettings = {}){
       pos.modules.debug(module.settings.debug, module.settings.id, 'Applied serach results HTML to the page', data);
     })
     .catch(error => {
-      // a network error, or a response that wasn't ok
+      // replaced by a newer search or cleared - not a failure (a timeout is)
+      if(controller.signal.aborted){
+        pos.modules.debug(module.settings.debug, module.settings.id, 'Search aborted', query);
+
+        return;
+      }
+
+      // a network error, a response that wasn't ok, or no answer in time
       pos.modules.debug(module.settings.debug, module.settings.id, 'Search failed', query, error instanceof Response ? error.status : error);
 
       if(isStale()){
@@ -1137,6 +1304,11 @@ window.pos.modules.chat = function(userSettings = {}){
       item.setAttribute('role', 'alert');
       item.textContent = window.pos.translations.chat.searchFailed;
       module.settings.search.results.replaceChildren(item);
+    })
+    .finally(() => {
+      if(module.settings.search.controller === controller){
+        module.settings.search.controller = null;
+      }
     });
   };
 
@@ -1144,6 +1316,7 @@ window.pos.modules.chat = function(userSettings = {}){
   // purpose:		clears search results
   // ------------------------------------------------------------------------
   module.search.clear = () => {
+    module.settings.search.controller?.abort();
     module.settings.search.input.value = '';
     module.settings.search.results.innerHTML = '';
   };
@@ -1260,7 +1433,7 @@ window.pos.modules.chat = function(userSettings = {}){
       // an attachment belongs to a conversation, so the first one starts a new conversation
       const conversationId = await module.startConversation();
 
-      response = await fetch(module.settings.upload.createUrl, {
+      response = await module.request(module.settings.upload.createUrl, {
         method: 'POST',
         credentials: 'same-origin',
         headers: {
@@ -1727,7 +1900,8 @@ window.pos.modules.chat = function(userSettings = {}){
         allowedFileTypes: element.dataset.allowedFileTypes,
         aspectRatio: element.dataset.aspectRatio,
         maxNumberOfFiles: element.dataset.maxNumberOfFiles,
-        maxFileSize: element.dataset.maxFileSize,
+        // the limit S3 enforces (content_length in schema/uploads.yml) - the uploader's partial has no attribute for it
+        maxFileSize: 10 * 1024 * 1024,
         showDashboard: element.dataset.showDashboard !== 'false'
       });
       pos.modules.active[module.settings.upload.uploaderId] = uploader;
@@ -1787,3 +1961,6 @@ window.pos.modules.chat = function(userSettings = {}){
   module.init();
 
 };
+
+
+Object.assign(window.pos.modules.chat, loadedChatExtensions);

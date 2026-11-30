@@ -5,10 +5,40 @@ All notable changes to **pos-module-mcp** are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.3.0] - 2026-11-24
 
 ### Added
 
+- **Per-agent tool switches** (`mcp_agent_setting`, `helpers/identity/agent_key`,
+  `queries/agents/*`, `commands/agents/*`). A person chooses which tools each of their
+  agents may use, stored against the person and the agent key rather than a token, so the
+  choice survives an OAuth refresh. Enforced on `tools/call`, on in-process `invoke` and
+  when an operator approves something proposed earlier; narrowed out of
+  `registry/for_agent` and of a `principal`-scoped `tools/list`, while an `open`
+  `tools/list` is left alone so its `public` cache hint stays honest. Restrictions
+  accumulate with `allowed_tools` and neither widens the other. An app builds a panel on
+  `queries/agents/for_user`, `commands/agents/set_tools` and `commands/agents/revoke`,
+  each scoped by the acting user. `tokens/find_by_id` now also selects `label`, which is
+  half of the agent key for a manual token.
+- **The approval gate as a switch** (`approval_enforced`, `approval_partial`,
+  `queries/approval/enforced`). An instance can stop enforcing the human-in-the-loop gate,
+  and an app can answer for itself so its admins flip it in their own screens instead of
+  editing a constant. The partial wins over the config key; only an explicit `false` turns
+  the gate off, and it is resolved per request rather than from the cached registry, so
+  turning it back on takes effect on the next call. The partial is given `tool_name`, the
+  tool being called, so an app can gate some tools and not others — an internal note goes
+  straight through while a reply to a customer still waits for a person. Both gate call
+  sites pass it (`commands/rpc/tools_call`, `commands/execute/invoke`), and a partial that
+  does not declare the parameter ignores it and keeps answering for every tool.
+- **Per-principal rate limit** (`defaults.rate_limit_per_principal_per_min`, 180; `0`
+  disables it). The rate limit on `tools/call` and provider `resources/read` became
+  per-token, so a person could raise their own limit by minting more tokens. Every call
+  is now also counted in one bucket per person (`principal:<id>`), across all of their
+  tokens and OAuth grants, checked after the per-token limit (`limits/check_call`). Over
+  it the call gets the same `-32004` (`resources/read`: `429 / -32002`) with
+  `Retry-After` and a ledger entry, but no violation: the person's other tokens can fill
+  that bucket, and they must not get the calling token auto-suspended. A per-token
+  refusal still counts as a violation for the calling token.
 - **App fields on the OAuth approval page** (`oauth_consent_partial`,
   `oauth_approved_partial`; docs/oauth.md). An app can show checkbox fields on the
   approval page (for example "Which vaults may this app use?") and act on the ticked
@@ -26,7 +56,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `initialize` (new `mcp_token.ui_apps`, `helpers/protocol/apps_client`). For any other
   client it is not listed and is an unknown tool. It is left out of
   `queries/registry/for_agent`, and `commands/execute/invoke` answers it as an unknown
-  tool. Visibility is enforced by the host and is not a security boundary. A malformed `ui` (another key, a URI outside `ui://`, an empty or unknown
+  tool. Visibility is enforced by the host and is not a security boundary. A malformed `ui` (another key, a URI outside `ui://`, an empty or unknown 
   visibility) excludes the tool. Provider `resources/read` content items keep their
   `_meta` when it is an object, so a card's `_meta.ui.csp` reaches the host. Tools without
   `ui` are served exactly as before.
@@ -154,6 +184,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   authorization endpoint read only the preferred method and refused it with "Only public
   clients … are supported". A document is now a public client when either field allows
   `none`; a document that does not allow `none` is still refused.
+- **Deleting the newest ledger entries is detected, and the docs no longer overclaim
+  tamper-evidence.** Nothing recorded where the chain ended, so deleting the newest
+  entries left a shorter chain that verified, and the next call continued from it with no
+  gap. `ledger/append` now records the end of chain (`head_seq`, `head_hash` on
+  `mcp_chain_lock`) in the same transaction as the entry and links the next entry to it;
+  `verify_chain` and `verify_chain_recent` report a ledger that ends before or differs
+  from it (new `queries/ledger/check_head`). This also catches the newest entry rewritten
+  with a recomputed hash. The hash is still unkeyed and the recorded end is on the
+  instance, so someone who can write both tables (instance admins, deploy rights, the
+  admin API, other app code) can still rewrite the ledger undetected on the instance;
+  `docs/security-model.md` §4.4–4.5 and §6, the README and the architecture docs now say
+  so. Against them, keep the end of chain shown on the console's Ledger tab (and as
+  `chain_head` in the ledger export) outside the instance and check it later with
+  **Check checkpoint** (`verify_chain` `checkpoint_seq` / `checkpoint_hash`).
+- **The operator console explains chain breaks correctly.** Every break that was not a
+  fork was reported as "edited / backdated", including a deleted entry. Verification now
+  returns a `kind` (`gap`, `linkage`, `integrity`, `truncated`, `head`, `checkpoint`,
+  `version`), and the console says which: entries deleted (with the missing seqs), the
+  preceding entry rewritten, an edited entry, the newest entries deleted, and so on.
 - **Abuse auto-suspend revokes only the token that misbehaved.** Violations (unknown or
   disallowed tools, invalid arguments, policy denials, rate-limit hits, duplicate or
   excess approval requests) were counted per person, and at the threshold the token that
@@ -486,6 +535,6 @@ Hardening from the pre-release security review:
   (`GET /mcp-admin/ledger-export.json`, honors active filters, capped with an explicit
   `capped` flag).
 
-[Unreleased]: https://example.com/compare/v0.2.0...HEAD
+[0.3.0]: https://example.com/compare/v0.2.0...v0.3.0
 [0.2.0]: https://example.com/compare/v0.1.0...v0.2.0
 [0.1.0]: https://example.com/releases/tag/v0.1.0

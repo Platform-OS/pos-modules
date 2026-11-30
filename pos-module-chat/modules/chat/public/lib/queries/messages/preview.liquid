@@ -1,0 +1,35 @@
+{% doc %}
+  A short, one-line summary of a message, for the inbox sidebar, the live notifications and
+  the push notifications: the text with its line breaks and runs of spaces made single spaces,
+  cut to `length` characters (with "…"). A message with attachments only has no text, so it's
+  summarized as "Sent an image" or "Sent an attachment" instead - only the first attachment's
+  type is checked (a single upload lookup).
+
+  The text is returned as typed - escape it when putting it into HTML.
+
+  @param {string} [message] - the message's text
+  @param {array} [media] - the message's media (ids of modules/chat/uploads records)
+  @param {number} [length] - the longest preview returned, 150 when not given
+  @param {string} [media_type] - the first attachment's type, when the caller has it already (a page of
+    the conversations list looks them all up at once) - otherwise it's looked up here
+{% enddoc %}
+{% liquid
+  assign length = length | default: 150
+
+  assign preview = message | default: '' | replace_regex: '\s+', ' ' | strip | truncate: length, '…'
+
+  if preview == blank and media.size > 0
+    if media_type == blank
+      assign first_media_id = media | first
+      function first_media = 'modules/chat/queries/uploads/find', id: first_media_id
+      assign media_type = first_media.metadata.type
+    endif
+    if media_type contains 'image/'
+      assign preview = 'modules/chat/sent_image' | t
+    else
+      assign preview = 'modules/chat/sent_attachment' | t
+    endif
+  endif
+
+  return preview
+%}

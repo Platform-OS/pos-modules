@@ -4,6 +4,86 @@ All notable changes to this project will be documented in this file. Dates are d
 
 ## Unreleased
 
+## v3.0.0
+
+* Breaking: messages are rendered only on the server, by `modules/chat/message`, so a message looks the same however it reaches the page. The inbox no longer builds messages in the browser from data:
+  * Older messages (scrolling to the top of a conversation) are loaded as HTML from `GET /messages.frame` (`conversation_id`, `before`, `per_page`), rendered the same way as the inbox renders the conversation (the new `modules/chat/messages` partial, also used by the inbox).
+  * A new message is broadcast to the conversation's `conversate` room as `{ html, preview }` - the message rendered by `modules/chat/message` and the sidebar card's text. The raw `message`, `autor_id`, `sender_name`, `created_at` and `media` fields are gone; the `<li>` carries `data-id` and `data-autor-id`, and its `<time datetime>` the time. The same HTML goes to both participants, so the inbox adds `pos-chat-message-authored` itself. For data about new messages, use the `notifications-<profile_id>` channel and the `pos-chat:message` event, which are unchanged.
+  * The `pos-chat-template-message-sent` / `pos-chat-template-message-received` templates, the `as_template` parameter of `modules/chat/message`, and `buildMessageElement` / `formatFileSize` in `pos-chat.js` are removed. An overwrite of `modules/chat/message` now changes live and older messages too.
+* Removed: `GET /api/chat/messages.json` and `GET /api/chat/conversations` (and the `modules/chat/json/*` partials) - the inbox doesn't use them any more. `POST /api/chat/conversations` stays.
+* Fix: messages shown live carry their `data-id`, like the ones the inbox renders.
+
+## v2.11.1
+
+* Fix: the inbox's requests to the server give up after 30 seconds (`requestTimeout` in the inbox's settings). Each kind runs one at a time, so a request that never got an answer (a dropped connection, a stalled proxy) kept older messages from loading, the sidebar from updating, or the Send button disabled until the page was reloaded. Older messages that time out show the usual error toast and can be tried again by scrolling up. A first message that times out stays in the input, the same as when starting the conversation fails.
+* Change: a people search still running is aborted when a newer one starts or the search is cleared, and the live notifications abort a read of the unread count when a newer one starts (on start the count is read once, and again when the socket connects). The newer one's results are the only ones used, as before, but the browser and the server no longer finish the older request.
+
+## v2.11.0
+
+* Change: a new message in the conversation open in the inbox (from either side) no longer reloads the whole sidebar. Its card is updated in place - the text, the time, and its place at the top of the read conversations - and the list is only reloaded for messages in the other conversations. When the server has to say where the card goes (the tab is hidden, so the conversation is unread now; the card isn't loaded yet or is still a draft), the list is reloaded as before.
+* Feature: the messages broadcast to a conversation's `conversate` room carry `preview` - the card's one-line text (see `queries/messages/preview`).
+
+## v2.10.2
+
+* Fix: the inbox's texts (`window.pos.translations.chat`) and the CSRF token are printed into the page's scripts as JSON strings. A translation with a line break stopped the inbox script from running, a backslash changed the text, and quotes or `<` / `>` / `&` came out as HTML entities (`&#39;`) where the text isn't shown as HTML. A `</script>` in a translation can't end the script either.
+
+## v2.10.1
+
+* Performance: the conversations list (the inbox sidebar, its live reloads and `GET /api/chat/conversations`) looks up the participants' profiles for the whole page in one query (the user module's `modules/user/profiles/search` GraphQL, with the same slugs as `profiles/find`), instead of one `profiles/find` per participant of each conversation (up to 100 for a page of 50). The attachment types for "Sent an image" previews are looked up the same way. A host that overrode the `queries/profiles/find` or `queries/profiles/search` Liquid query no longer changes the profiles in the list - an override of the `modules/user/profiles/search` GraphQL (like one adding an avatar) still does.
+
+## v2.10.0
+
+* Removed: the unused `modules/chat/queries/conversations/find` and `modules/chat/queries/conversations/search` queries (and `graphql/conversations/search_by_message`), and the unused `pos-chat-csrfToken.js`. Use `queries/conversations/find_by_participant` and `queries/conversations/search_by_participant` instead.
+* Fix: the inbox no longer fails to start when the host app has its own `window.pos` without `window.pos.modules` (or `translations`) - each part is created when missing.
+* Fix: `theme/simple/message_button` shows "Message" when given neither `label` nor `label_key` (it showed nothing).
+* Fix: the uploader's 10 MB limit is set explicitly, the same as the upload property's `content_length` - it was read from an attribute nothing rendered and only matched because 10 MB is the uploader's default.
+* Change: a message sent to a conversation the user isn't part of is logged as `not a participant, message dropped` (the log said it would be stored on the sender's side, which it never was), and both logs in `conversate/receive` use `type:`. The leftover commented-out e-mail notification there is removed.
+* Docs: the push notification is debounced by about 10 seconds (`delay: 0.16` minutes), not 1 or 10 minutes as CLAUDE.md said; `schema/uploads.yml` explains that `metadata` holds JSON in a string property.
+
+## v2.9.1
+
+* Fix: a message with attachments only, sent without a `message` (or with `null`), is stored. The `create` mutation required the text, so such a message was lost with a GraphQL error - the inbox always sends a text (empty for attachments only), so only other clients were affected.
+* Fix: the push notification's title is translatable (`modules/chat/push_title`, "New message from %{name}"). It's in the instance's default language, as it's sent from a background job.
+* Fix: the debounced push notification check skips a message that no longer exists, instead of searching every conversation's messages for it.
+
+## v2.9.0
+
+* Feature: the `message_created` live notification and the `pos-chat:message` event detail carry `sender_avatar_url` (the sender's picture as the inbox shows it, `null` when the host's profiles have no avatar), `preview` (the text on one line, cut to 150 characters, or "Sent an image" / "Sent an attachment" for a message with files only - ready for a toast) and `attachment_count`.
+* Change: the inbox sidebar and the push notification make their one-line summary of a message with the new `queries/messages/preview` (the same as the notification's `preview`). Line breaks in the sidebar's last-message preview and in the push notification's text are shown as spaces, and the push notification's text ends with "…" instead of "..." when cut.
+
+## v2.8.3
+
+* Fix: in the inbox sidebar, a long last-message preview no longer runs into the date next to it. The date is always shown in full on one line ("23 minutes ago" wrapped on narrow screens), the preview takes the rest of the row and is cut with an ellipsis, and the two keep a gap between them (it used a CSS variable that doesn't exist, so there was none).
+
+## v2.8.2
+
+* Performance: `modules/chat/notifications/init` no longer counts the unread conversations while the page is rendered, so it adds no database query to every page of the host app. The notifications client reads the number from `GET /api/chat/notifications.json` as soon as it starts, after the page has loaded, and fills the `[data-pos-chat-unread-conversations]` badges then.
+
+## v2.8.1
+
+* Fix: in the inbox sidebar, the highlight behind the open conversation no longer sticks out past the sidebar's border for a moment after the page loads. It took the card's new size with a transition when the card got narrower (the date in it is shortened after load), and now takes it at once - only its move between conversations on hover is animated.
+
+## v2.8.0
+
+* Feature: the inbox sidebar is kept up to date without reloading the page. A new message in any conversation (or one the user sends) moves it to the top with its new last message, a new conversation shows up, and a conversation read in another tab or on another device is no longer shown as unread. The inbox starts the live notifications itself for this, so it works without `modules/chat/notifications/init` in the layout too.
+* Fix: a message in the conversation open in the inbox no longer makes the number of unread conversations go up and back down a moment later (the badge flashed). The number counted with it is held back while the inbox marks the conversation read, and is shown after 5 seconds only if that doesn't happen.
+* Change: with the app open in several tabs, `pos-chat:message` is fired in only one of them (the one with the conversation open, otherwise the focused or visible one), so a toast or a sound isn't repeated in each tab. The tabs agree over a `BroadcastChannel`, which delays the event by about 0.2 s. `pos-chat:unread` and the badges are still updated in every tab. Code that has to run in every tab can use the new `window.pos.modules.chat.notifications.onMessage(callback)`.
+* Change: `conversations.frame` takes an optional `conversation_id`, shown as the open conversation, and each item of the list carries the conversation's id as `data-conversation-id`.
+
+## v2.7.0
+
+* Feature: live notifications for any page of the host app, not only the inbox. `{% render 'modules/chat/notifications/init' %}` in the layout starts them for users who can use the chat: the page gets a `pos-chat:message` event on `document` for each new message (sender, text, conversation and its inbox url, and `active` when the inbox on that page has it open), a `pos-chat:unread` event when the number of unread conversations changes, and every element with the `data-pos-chat-unread-conversations` attribute shows that number (hidden at 0). The current number is also `window.pos.modules.chat.notifications.unread_conversations`. See the README, Live notifications. The example app shows it as a badge on the Inbox link.
+* Feature: the notifications sent to the `notifications-<profile id>` room carry a `type` (`message_created`), the recipient's `unread_conversations` and `unread_at` (when it was counted, so a client can ignore an older count arriving late). Reading a conversation sends a `conversation_read` notification with the new number to the reader's own room, so the number goes down in their other tabs and devices too.
+* Feature: `GET /api/chat/notifications.json` returns the current user's `unread_conversations` and `unread_at`. The notifications client reads it every time it connects, as the WebSocket doesn't replay what was sent while it wasn't connected.
+* Change: an unread conversation in the inbox sidebar is shown with a ring around the avatar instead of a dot on the right.
+* Fix: a conversation without a message yet (started by attaching a file that was never sent) is no longer counted as unread by `queries/conversations/number_of_unread_by_participant` - it isn't listed, so it couldn't be opened and read either.
+* Change: `commands/messages/create` takes the optional `conversation` and `current_profile` and then marks the conversation unread for the others before publishing `chat_message_created`, so the event's consumers see it unread. The `conversate` channel passes them.
+* Upgrade: if your app overwrites `views/partials/channels/conversate/receive.liquid`, pass `conversation: conversation, current_profile: current_profile` to `modules/chat/commands/messages/create` and remove the `mark_unread` call after it - otherwise the number of unread conversations sent with a new message can be one too low until the next change.
+
+## v2.6.0
+
+* Feature: a conversation opened with `to_uuid` that isn't started yet (it is created with its first message), or has no message yet, is shown on top of the sidebar's conversations list, highlighted as the open one, instead of not being in the list at all.
+
 ## v2.5.0
 
 * Feature: the inbox sets the page title through `content_for 'meta_title'`, with the other person's name when a conversation is open ("Jane Doe - Inbox") and the new `modules/chat/inbox_title` translation otherwise. Layouts that read the slot, like the community module's, show it; others ignore it. The slot holds plain text, so a layout must escape it when printing it.

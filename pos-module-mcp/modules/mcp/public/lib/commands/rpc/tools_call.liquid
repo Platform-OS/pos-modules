@@ -60,16 +60,17 @@
     return out
   endif
 
-  # Step 2 (post-auth) — per-token rate limit (spec §12.4). Bounds blast radius per
-  # agent: each token (manual token or OAuth grant) has its own bucket, so one chatty
-  # agent cannot use up the budget of the person's other agents, and the rate-limit
-  # violation it earns counts against its own token only (limits/note_violation).
-  # Rejected calls are ledgered (accountable identity) and carry Retry-After (header
-  # and error.data.retryAfter, in seconds). The code is -32004, in the
+  # Step 2 (post-auth) — rate limits (spec §12.4, limits/check_call). Per token: each
+  # token (manual token or OAuth grant) has its own bucket, so one chatty agent cannot
+  # use up the budget of the person's other agents. Per principal: one bucket for all
+  # of the person's tokens, so minting more tokens does not raise their limit. Only a
+  # per-token refusal counts as a violation (limits/note_violation, the calling token
+  # only): the person's other tokens can fill the per-principal bucket. Rejected calls
+  # are ledgered (accountable identity) and carry Retry-After (header and
+  # error.data.retryAfter, in seconds). The code is -32004, in the
   # implementation-defined range: -32002 is "resource not found".
   function cfg = 'modules/mcp/helpers/config'
-  assign rl_scope = 'principal:' | append: auth.principal.id | append: ':token:' | append: auth.token_id
-  function rl = 'modules/mcp/commands/limits/check', scope: rl_scope, limit: cfg.defaults.rate_limit_per_min
+  function rl = 'modules/mcp/commands/limits/check_call', principal_id: auth.principal.id, token_id: auth.token_id
   unless rl.allowed
     assign rle = {
       "method": "tools/call",
@@ -85,7 +86,11 @@
     assign rle['request_id'] = '' | uuid
     assign rle['_start_ms'] = start_ms
     function _ = 'modules/mcp/commands/ledger/append', entry: rle
-    function _ = 'modules/mcp/commands/limits/note_violation', principal_id: auth.principal.id, token_id: auth.token_id
+    # Only the token's own limit counts as a violation: a per-principal refusal can be
+    # caused by the person's OTHER tokens, and must not get this one suspended.
+    if rl.scope == 'token'
+      function _ = 'modules/mcp/commands/limits/note_violation', principal_id: auth.principal.id, token_id: auth.token_id
+    endif
     assign hdrs_retry_after = rl.retry_after | append: ''
     assign hdrs = { "Retry-After": hdrs_retry_after }
     assign out['headers'] = hdrs
@@ -126,7 +131,7 @@
 
   # Step 4 — resolve the tool from the registry (explicit registration + valid
   # manifest + per-token allowed_tools narrowing). Unregistered → unknown tool.
-  function tool = 'modules/mcp/queries/registry/resolve_tool', name: tool_name, allowed_tools: auth.agent.allowed_tools
+  function tool = 'modules/mcp/queries/registry/resolve_tool', name: tool_name, allowed_tools: auth.agent.allowed_tools, user_id: auth.principal.user_id, client_id: auth.agent.client_id
   function apps = 'modules/mcp/helpers/protocol/apps_client', proto: proto, identity: auth
   if tool != blank and apps != true
     function tool_model_visible = 'modules/mcp/helpers/registry/model_visible', manifest: tool
@@ -221,7 +226,14 @@
   # outcome. An operator later approves in the console; execution happens then, as
   # THIS principal. Idempotency does not apply (there is no result yet — the handle
   # is the dedup).
-  if tool.requires_approval
+  #
+  # queries/approval/enforced resolves the switch: the app's approval partial
+  # first, then config.approval_enforced. The tool name goes with it, so an app
+  # can gate some tools and not others. Only an explicit false turns the gate
+  # off; the tool then falls through to Step 8 and runs like any other mutating
+  # tool. Read per request, so turning the gate back on takes effect at once.
+  function gate_enforced = 'modules/mcp/queries/approval/enforced', cfg: cfg, tool_name: tool_name
+  if tool.requires_approval and gate_enforced
     # Step 7a-guard — approval-queue flood control (§9.6, §12.4). Before recording a
     # new pending intent, bound how many NON-EXPIRED proposals this principal already
     # holds and reject exact duplicates (same tool AND same input_sha256 — full
