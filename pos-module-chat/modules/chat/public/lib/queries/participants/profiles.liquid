@@ -1,0 +1,27 @@
+{% doc %}
+  The profiles with the given ids, in one query - the same profiles, with the same slugs, as
+  modules/user/queries/profiles/find returns (from the user module's GraphQL, which a host
+  overwrites to add fields, like an avatar). For the participants of a conversation or of a
+  page of them, instead of a profiles/find for each - a group can have many.
+
+  Profiles that don't exist (any more) aren't returned, and the order isn't the one of the ids:
+  pick each one out with `array_select: id: <id>`.
+
+  @param {array} ids - profile ids
+{% enddoc %}
+{% liquid
+  assign ids = ids | array_compact | uniq
+  assign profiles = []
+  if ids.size == 0
+    return profiles
+  endif
+
+  graphql found = 'modules/user/profiles/search', ids: ids, limit: ids.size
+  for profile in found.records.results
+    function slug = 'modules/user/helpers/profiles/slugs/build', current_profile: profile, profile: null
+    assign profile.slug = slug
+    assign profiles << profile
+  endfor
+
+  return profiles
+%}

@@ -1,0 +1,40 @@
+---
+slug: api/chat/groups/participants
+method: delete
+---
+
+{% doc %}
+  Leave a group conversation (commands/groups/leave) - only the current user, nobody can remove
+  anyone else. A conversation between two people can't be left.
+
+  Responds with { id }, 404 when the current user doesn't take part in the conversation (any
+  more), or 422 with { errors } for a conversation between two people.
+
+  @param {string} conversation_id - the group's id
+{% enddoc %}
+
+{% liquid
+  function current_profile = 'modules/user/helpers/current_profile'
+
+  # platformos-check-disable ConvertIncludeToRender, UnreachableCode, DeprecatedTag, MetadataParamsCheck
+  include 'modules/user/helpers/can_do_or_unauthorized', requester: current_profile, do: 'chat.inbox', entity: null, access_callback: null, redirect_anonymous_to_login: null, forbidden_partial: null
+  # platformos-check-enable ConvertIncludeToRender, UnreachableCode, DeprecatedTag, MetadataParamsCheck
+
+  assign conversation_id = context.params.conversation_id
+  assign object = { "conversation_id": conversation_id }
+  function result = 'modules/chat/commands/groups/leave', object: object, current_profile: current_profile
+
+  if result.valid
+    assign res = { "id": result.conversation_id }
+    echo res
+  else
+    assign not_found = 'modules/chat/validation.conversation_not_found' | t
+    if result.errors.conversation_id contains not_found
+      response_status 404
+    else
+      response_status 422
+    endif
+    assign res = { "errors": result.errors }
+    echo res
+  endif
+%}

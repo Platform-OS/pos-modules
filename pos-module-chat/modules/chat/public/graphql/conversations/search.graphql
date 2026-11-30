@@ -2,6 +2,8 @@ query search(
   $id: ID
   $participant_ids: [String!]
   $participant_id: [String!]
+  # false for the conversations between two people only (a group has a kind) - see queries/conversations/find_by_participants
+  $kind_exists: Boolean
   $limit: Int = 20
   $page: Int = 1
   $include_messages: Boolean = false
@@ -16,6 +18,7 @@ query search(
       properties: [
         { name: "participant_ids", value_in: $participant_ids }
         { name: "participant_ids", array_contains: $participant_id }
+        { name: "kind", exists: $kind_exists }
       ]
     }
     sort: { updated_at: { order: DESC } }
@@ -26,6 +29,7 @@ query search(
     results {
       id
       created_at
+      kind: property(name: "kind")
       participant_ids: property_array(name: "participant_ids")
       participant_read_ids: property_array(name: "participant_read_ids")
       last_message_at: property(name: "last_message_at")

@@ -1,0 +1,48 @@
+{% doc %}
+  Takes the current user out of a group conversation - only themselves, nobody can remove
+  anyone else. From then on they don't see it, its messages or its files, and aren't notified of
+  it. A conversation between two people can't be left. A group everyone has left stays in the
+  database, seen by nobody.
+
+  Takes the conversation lock like groups/add_participants, so an addition at the same time
+  doesn't bring them back. Publishes chat_participant_left.
+
+  A live view of the group (its `conversate` room) they have open already keeps getting its
+  messages until it's closed or reconnects - a subscription is only checked when it's opened.
+  They can't send any more.
+
+  @param {object} object - { conversation_id }
+  @param {object} current_profile - the profile leaving
+{% enddoc %}
+{% liquid
+  assign object = { "conversation_id": object.conversation_id, "errors": {}, "valid": true }
+
+  function conversation = 'modules/chat/queries/conversations/find_member', id: object.conversation_id, participant_id: current_profile.id
+  if conversation == blank
+    function object = 'modules/core/helpers/register_error', contract: object, field_name: 'conversation_id', key: 'modules/chat/validation.conversation_not_found'
+  elsif conversation.kind != 'group'
+    function object = 'modules/core/helpers/register_error', contract: object, field_name: 'conversation_id', key: 'modules/chat/validation.not_a_group'
+  endif
+  if object.valid != true
+    return object
+  endif
+
+  assign left = false
+  function _ = 'modules/chat/commands/conversations/ensure_lock'
+  transaction timeout: 10
+    function _ = 'modules/chat/commands/conversations/lock'
+    # again, under the lock - of two requests leaving at the same time, the second finds them gone
+    function conversation = 'modules/chat/queries/conversations/find_member', id: object.conversation_id, participant_id: current_profile.id
+    if conversation
+      graphql _ = 'modules/chat/conversations/remove_participant', id: conversation.id, participant_id: current_profile.id
+      assign left = true
+    endif
+  endtransaction
+
+  if left
+    assign event_object = { "conversation_id": object.conversation_id, "participant_id": current_profile.id }
+    function _ = 'modules/core/commands/events/publish', type: 'chat_participant_left', object: event_object, delay: null, max_attempts: null
+  endif
+
+  return object
+%}

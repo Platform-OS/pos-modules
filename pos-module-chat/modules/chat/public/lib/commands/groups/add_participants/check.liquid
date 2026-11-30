@@ -1,0 +1,48 @@
+{% doc %}
+  Whether the current user may add these people to the group: they have to take part in it
+  themselves, and the people not in it yet have to pass commands/conversations/find_or_create/check
+  (who may contact whom - the same rule as for starting a conversation) and fit into
+  queries/groups/max_participants. Sets `new_participant_ids` - the ones not in the group yet.
+
+  @param {object} object - { conversation_id, participant_ids } as built by add_participants/build
+  @param {object} current_profile - the profile adding them
+{% enddoc %}
+{% liquid
+  assign c = { "errors": {}, "valid": true }
+  assign new_participant_ids = []
+
+  function conversation = 'modules/chat/queries/conversations/find_member', id: object.conversation_id, participant_id: current_profile.id
+  if conversation == blank
+    function c = 'modules/core/helpers/register_error', contract: c, field_name: 'conversation_id', key: 'modules/chat/validation.conversation_not_found'
+  elsif conversation.kind != 'group'
+    function c = 'modules/core/helpers/register_error', contract: c, field_name: 'conversation_id', key: 'modules/chat/validation.not_a_group'
+  endif
+
+  if object.participant_ids.size == 0
+    function c = 'modules/core/helpers/register_error', contract: c, field_name: 'participant_ids', key: 'modules/core/validation.blank'
+  endif
+
+  if c.valid
+    assign new_participant_ids = object.participant_ids | array_subtract: conversation.participant_ids
+
+    function max = 'modules/chat/queries/groups/max_participants'
+    assign size = conversation.participant_ids.size | plus: new_participant_ids.size
+    if size > max
+      assign too_many = 'modules/chat/validation.group_too_large' | t: count: max
+      function c = 'modules/core/helpers/register_error', contract: c, field_name: 'participant_ids', message: too_many
+    elsif new_participant_ids.size > 0
+      assign contact = { "participant_ids": new_participant_ids }
+      function contact = 'modules/chat/commands/conversations/find_or_create/check', object: contact, current_profile: current_profile
+      if contact.valid != true
+        assign c.errors = c.errors | hash_merge: contact.errors
+        assign c.valid = false
+      endif
+    endif
+  endif
+
+  assign object.new_participant_ids = new_participant_ids
+  assign object.valid = c.valid
+  assign object.errors = c.errors
+
+  return object
+%}

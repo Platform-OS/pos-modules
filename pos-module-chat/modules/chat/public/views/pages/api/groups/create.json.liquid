@@ -1,0 +1,45 @@
+---
+slug: api/chat/groups
+method: post
+---
+
+{% doc %}
+  Start a group conversation of the current user and the given people (commands/groups/create).
+  Each call creates a new group, even with the same people. Requires `chat.groups.create` on top
+  of `chat.inbox`. Like any conversation, it's listed (and its people notified) once it has a
+  message - send one over its `conversate` room.
+
+  Responds with { id }, or 422 with { errors }.
+
+  @param {array} participant_uuids - the uuids of the others' profiles
+{% enddoc %}
+
+{% liquid
+  function current_profile = 'modules/user/helpers/current_profile'
+
+  # platformos-check-disable ConvertIncludeToRender, UnreachableCode, DeprecatedTag, MetadataParamsCheck
+  include 'modules/user/helpers/can_do_or_unauthorized', requester: current_profile, do: 'chat.inbox', entity: null, access_callback: null, redirect_anonymous_to_login: null, forbidden_partial: null
+  include 'modules/user/helpers/can_do_or_unauthorized', requester: current_profile, do: 'chat.groups.create', entity: null, access_callback: null, redirect_anonymous_to_login: null, forbidden_partial: null
+  # platformos-check-enable ConvertIncludeToRender, UnreachableCode, DeprecatedTag, MetadataParamsCheck
+
+  assign participant_uuids = context.params.participant_uuids
+  function found = 'modules/chat/queries/participants/ids_by_uuids', uuids: participant_uuids
+  if found.valid != true
+    response_status 422
+    assign res = { "errors": found.errors }
+    echo res
+    break
+  endif
+
+  assign object = { "participant_ids": found.ids }
+  function group = 'modules/chat/commands/groups/create', object: object, current_profile: current_profile
+
+  if group.id
+    assign res = { "id": group.id }
+    echo res
+  else
+    response_status 422
+    assign res = { "errors": group.errors }
+    echo res
+  endif
+%}

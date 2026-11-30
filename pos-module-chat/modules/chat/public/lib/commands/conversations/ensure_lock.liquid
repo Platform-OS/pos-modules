@@ -1,0 +1,15 @@
+{% doc %}
+  Makes sure the modules/chat/conversation_lock row exists - call it before the
+  {% transaction %} that takes the lock (commands/conversations/lock). The row is made by a
+  migration; when it's gone (e.g. after a data import) it's created here, outside the
+  transaction - created inside, it wouldn't be seen by the others until committed, and each
+  would lock a row of its own.
+{% enddoc %}
+{% liquid
+  graphql locks = 'modules/chat/conversation_lock/find'
+  if locks.locks.results.size == 0
+    graphql _ = 'modules/chat/conversation_lock/create'
+  endif
+
+  return true
+%}

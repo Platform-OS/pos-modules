@@ -98,10 +98,39 @@ The table below outlines the [resourceful routes](https://documentation.platform
 | GET  | /inbox | `modules/chat/public/views/pages/inbox.liquid` | Renders a chat. `?to_uuid=<profile uuid>` opens the chat with that profile - the conversation is created when its first message is sent, so linking to it is safe | 
 | POST | /api/chat/conversations | `modules/chat/public/views/pages/api/conversations/create.json.liquid` | Starts the conversation with `to_uuid`, used by the chat itself | 
 | GET | /api/chat/notifications.json | `modules/chat/public/views/pages/api/notifications/show.json.liquid` | The current user's number of unread conversations, see [Live notifications](#live-notifications) | 
+| POST | /api/chat/groups | `modules/chat/public/views/pages/api/groups/create.json.liquid` | Starts a group conversation, see [Group conversations](#group-conversations) | 
+| POST | /api/chat/groups/participants | `modules/chat/public/views/pages/api/groups/participants/create.json.liquid` | Adds people to a group | 
+| DELETE | /api/chat/groups/participants | `modules/chat/public/views/pages/api/groups/participants/delete.json.liquid` | Leaves a group | 
 
 #### Who can be found and messaged
 
 The search in the inbox finds people by their name (not their email) and only lists people who can use the chat - those whose roles grant the `chat.inbox` permission. A conversation can only be started with someone who can use the chat. To add your own rules on who may contact whom, overwrite `modules/chat/public/lib/commands/conversations/find_or_create/check.liquid`: it gets the `participant_ids` of the conversation about to be started and the `current_profile`, and returns the object with `valid` and `errors` (see the default implementation).
+
+#### Group conversations
+
+Besides conversations between two people, the chat has group conversations of any number of people. For now only their back end is there - the endpoints below, the commands they call and the events - and no UI to start or manage them: the inbox opens a group (`/inbox?conversation_id=<id>`) and sends its messages like any conversation, but shows it like a conversation with one of its people. Every message, live notification and push notification goes to everyone in the group.
+
+Groups are opt-in: starting one requires the `chat.groups.create` permission, on top of `chat.inbox`. Grant it in your permissions overwrite, for example `"authenticated": ["chat.inbox", "chat.groups.create"]`.
+
+* A group has no name and no admins - it's told by its people. Each one started is a new group, even with the same people, and a group is never the conversation between two people (opening the chat with someone by `to_uuid` never opens a group).
+* Anyone in a group can add people to it. They see its whole history, and it's unread for them. Anyone can leave a group, but nobody can remove anyone else. A conversation between two people can't be left.
+* The people a group is started with, and the people added to it, have to pass the same rule as starting a conversation with someone (`commands/conversations/find_or_create/check`, see [Who can be found and messaged](#who-can-be-found-and-messaged)) - your overwrite of it applies to groups too.
+* A group has at most 50 people (its creator included). Set the `CHAT_GROUP_MAX_PARTICIPANTS` constant to change it - every message is delivered to each of them, so keep it small.
+* Like any conversation, a group is only listed once it has a message.
+
+All three endpoints take JSON (or form data) with the CSRF token (the `X-CSRF-Token` header), and name people by their profile's uuid, like `to_uuid`:
+
+| Request | Parameters | Response |
+|---|---|---|
+| `POST /api/chat/groups` | `participant_uuids` - the others' uuids | `{ "id": "12" }`; 403 without `chat.groups.create`; 422 with `{ "errors": { "participant_uuids": [...] } }` for an unknown uuid, nobody else or too many people, or with the errors of your `find_or_create/check` |
+| `POST /api/chat/groups/participants` | `conversation_id`, `participant_uuids` - the people to add | `{ "id": "12", "added_participant_uuids": [...] }` - the ones who weren't in it yet; 404 when the user isn't in the conversation; 422 for a conversation between two people and as above |
+| `DELETE /api/chat/groups/participants` | `conversation_id` | `{ "id": "12" }`; 404 when the user isn't in the conversation (any more); 422 for a conversation between two people |
+
+The same can be done from Liquid with `modules/chat/commands/groups/create` (`object: { participant_ids }`), `modules/chat/commands/groups/add_participants` (`object: { conversation_id, participant_ids }`) and `modules/chat/commands/groups/leave` (`object: { conversation_id }`) - each with the `current_profile` doing it, and profile ids instead of uuids.
+
+Adding people publishes the `chat_participants_added` event (`conversation_id`, `participant_ids` - the people added, `added_by_id`), leaving publishes `chat_participant_left` (`conversation_id`, `participant_id`) - add a consumer to react to them, for example to send an email. The people added, and the person who left, get a live notification of the `conversation_joined` / `conversation_left` type with their new number of unread conversations, so the badges and the inbox's list follow it (no `pos-chat:message` is fired).
+
+Someone who leaves a group while it's open in their inbox keeps getting its new messages there until they close it or the connection is lost - the live view is only authorized when it's opened. They can't send any more, and nothing else reaches them.
 
 #### Live notifications
 

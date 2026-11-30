@@ -82,18 +82,7 @@
     endif
   endfor
 
-  assign profiles = []
-  assign profile_ids = profile_ids | uniq
-  # the same profiles, with the same slugs, as modules/user/queries/profiles/find returns - from the
-  # user module's GraphQL, which a host overwrites to add fields (like an avatar)
-  if profile_ids.size > 0
-    graphql found = 'modules/user/profiles/search', ids: profile_ids, limit: profile_ids.size
-    for profile in found.records.results
-      function slug = 'modules/user/helpers/profiles/slugs/build', current_profile: profile, profile: null
-      assign profile.slug = slug
-      assign profiles << profile
-    endfor
-  endif
+  function profiles = 'modules/chat/queries/participants/profiles', ids: profile_ids
 
   assign uploads = []
   assign media_ids = media_ids | uniq

@@ -1,0 +1,20 @@
+{% doc %}
+  Starts a group conversation of the current user and the given people. A group isn't looked
+  up by who takes part in it - each call creates a new one, even with the same people, and it's
+  never the conversation between two people (see queries/conversations/find_by_participants).
+
+  Like any conversation it's only listed once it has a message (last_message_at).
+
+  @param {object} object - { participant_ids } - the profile ids of the others
+  @param {object} current_profile - the profile starting it, a participant too
+{% enddoc %}
+{% liquid
+  function object = 'modules/chat/commands/groups/create/build', object: object, current_profile: current_profile
+  function object = 'modules/chat/commands/groups/create/check', object: object, current_profile: current_profile
+
+  if object.valid
+    function object = 'modules/core/commands/execute', mutation_name: 'modules/chat/conversations/create_group', object: object, selection: 'record_create'
+  endif
+
+  return object
+%}

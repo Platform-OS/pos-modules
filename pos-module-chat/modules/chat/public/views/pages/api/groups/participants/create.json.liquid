@@ -1,0 +1,67 @@
+---
+slug: api/chat/groups/participants
+method: post
+---
+
+{% doc %}
+  Add people to a group conversation the current user takes part in (commands/groups/add_participants)
+  - anyone in a group can. The people already in it are skipped.
+
+  Responds with { id, added_participant_uuids } (the people who weren't in it yet), 404 when the
+  current user doesn't take part in the conversation, or 422 with { errors }.
+
+  @param {string} conversation_id - the group's id
+  @param {array} participant_uuids - the uuids of the profiles to add
+{% enddoc %}
+
+{% liquid
+  function current_profile = 'modules/user/helpers/current_profile'
+
+  # platformos-check-disable ConvertIncludeToRender, UnreachableCode, DeprecatedTag, MetadataParamsCheck
+  include 'modules/user/helpers/can_do_or_unauthorized', requester: current_profile, do: 'chat.inbox', entity: null, access_callback: null, redirect_anonymous_to_login: null, forbidden_partial: null
+  # platformos-check-enable ConvertIncludeToRender, UnreachableCode, DeprecatedTag, MetadataParamsCheck
+
+  # whether they take part in it first - someone else's group gets a 404, whatever else is wrong
+  assign conversation_id = context.params.conversation_id
+  assign participant_uuids = context.params.participant_uuids
+
+  function conversation = 'modules/chat/queries/conversations/find_member', id: conversation_id, participant_id: current_profile.id
+  if conversation == blank
+    response_status 404
+    assign res = { "errors": { "conversation_id": ["not found"] } }
+    echo res
+    break
+  endif
+
+  function found = 'modules/chat/queries/participants/ids_by_uuids', uuids: participant_uuids
+  if found.valid != true
+    response_status 422
+    assign res = { "errors": found.errors }
+    echo res
+    break
+  endif
+
+  assign object = { "conversation_id": conversation.id, "participant_ids": found.ids }
+  function result = 'modules/chat/commands/groups/add_participants', object: object, current_profile: current_profile
+
+  if result.valid
+    assign added_uuids = []
+    for profile in found.profiles
+      if result.added_participant_ids contains profile.id
+        assign added_uuids << profile.uuid
+      endif
+    endfor
+    assign res = { "id": conversation.id, "added_participant_uuids": added_uuids }
+    echo res
+  else
+    assign not_found = 'modules/chat/validation.conversation_not_found' | t
+    if result.errors.conversation_id contains not_found
+      # left it meanwhile
+      response_status 404
+    else
+      response_status 422
+    endif
+    assign res = { "errors": result.errors }
+    echo res
+  endif
+%}

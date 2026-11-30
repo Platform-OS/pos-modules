@@ -3,7 +3,11 @@ query oldest_by_participants($participant_ids: [String!]!) {
     per_page: 1
     filter: {
       table: { exact: "modules/chat/conversation" }
-      properties: [{ name: "participant_ids", value_in: $participant_ids }]
+      properties: [
+        { name: "participant_ids", value_in: $participant_ids }
+        # a conversation between two people - never a group, even one with the same participants
+        { name: "kind", exists: false }
+      ]
     }
     sort: { id: { order: ASC } }
   ) {

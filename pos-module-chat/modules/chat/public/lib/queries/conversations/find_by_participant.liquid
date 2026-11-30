@@ -1,3 +1,12 @@
+{% doc %}
+  The conversation (a group too), only when the given profile takes part in it - with the
+  participants' profiles and, when asked, the newest 30 messages. To only check that someone
+  takes part in it, queries/conversations/find_member is lighter.
+
+  @param {string} id - the conversation id
+  @param {string} participant_id - the profile that has to take part in it
+  @param {boolean} [include_messages] - to add the newest messages, with their attachments
+{% enddoc %}
 {% liquid
   if id == blank
     log 'Something went wrong. id is null', type: 'ERROR'
@@ -14,11 +23,11 @@
   assign conversation = r.conversations.results.first
 
   if conversation
+    # all of them in one query - a group can have many
+    function profiles = 'modules/chat/queries/participants/profiles', ids: conversation.participant_ids
     assign participants = []
-
-    # not participant_id - that's the parameter, the user the conversation is looked up for
     for conversation_participant_id in conversation.participant_ids
-      function profile = 'modules/user/queries/profiles/find', id: conversation_participant_id, user_id: null, uuid: null, first_name: null, last_name: null
+      assign profile = profiles | array_select: id: conversation_participant_id | first
       assign participants << profile
     endfor
 
