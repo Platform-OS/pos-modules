@@ -3,6 +3,7 @@
 All notable changes to this project will be documented in this file. Dates are displayed in UTC.
 
 ## Unreleased
+* Security fix: changing the account email kept `email_verified_at`, so the new, unproved address counted as verified. `user/email_update` now clears it when the address changes (its result carries `email_changed`), and with `USER_EMAIL_VERIFICATION_ENABLED` the email-change page sends a verification link to the new address. Saving the same address changes nothing
 * Security fix: Log out (`DELETE /sessions`) followed any `redirect_to` from the request, so a crafted form could send a user to another site after signing out (`https://…`, `//…`, `/\…`), and a value with a backslash answered 500. It now follows only a path on this site (new helper `modules/user/helpers/local_path`) and goes to `/` otherwise; a `redirect_to` returned by a `hook_user_logout` hook is still followed as before
 
 ## v5.3.1
