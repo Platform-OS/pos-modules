@@ -80,6 +80,27 @@
   function page_data = 'modules/support/helpers/queue_page', member: manager, params: params, layout: 'list'
   function contract = 'modules/tests/assertions/equal', contract: contract, given: page_data.group, expected: 'priority', field_name: 'a status filter: grouped by priority'
   function contract = 'modules/tests/assertions/equal', contract: contract, given: page_data.groups.waiting, expected: null, field_name: 'a status filter: no waiting split'
+  # Awaiting confirmation says what it waits for and when the ticket closes
+  function settings = 'modules/support/helpers/settings'
+  assign params = { "view": "awaiting_confirmation" }
+  function page_data = 'modules/support/helpers/queue_page', member: manager, params: params, layout: 'list'
+  assign days = settings.confirmation_wait_days | default: 7 | plus: 0
+  assign days_text = days | append: ' day'
+  assign explains = false
+  if page_data.view_help contains 'confirm the solution' and page_data.view_help contains days_text
+    assign explains = true
+  endif
+  function contract = 'modules/tests/assertions/true', contract: contract, value: explains, field_name: 'Awaiting confirmation explains itself with the waiting period', object: null
+  function statuses = 'modules/support/queries/statuses/all'
+  capture chip
+    render 'modules/support/badges/status', status: statuses.by_key.confirm
+  endcapture
+  assign chip_has_tip = false
+  if chip contains 'title="Awaiting confirmation from the customer'
+    assign chip_has_tip = true
+  endif
+  function contract = 'modules/tests/assertions/true', contract: contract, value: chip_has_tip, field_name: 'the Confirmation chip has a tooltip', object: null
+
   # the remembered grouping is still status
   function prefs = 'modules/core/commands/session/get', key: 'support_queue', clear: null
   function contract = 'modules/tests/assertions/equal', contract: contract, given: prefs.group, expected: 'status', field_name: 'the remembered grouping is kept'
