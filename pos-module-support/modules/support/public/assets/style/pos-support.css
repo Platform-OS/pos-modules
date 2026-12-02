@@ -2247,9 +2247,14 @@
     display: none;
   }
 
+  /* the list's columns follow the width of the table, not of the screen (the sidebar may be collapsed) */
+  .pos-support-queue .pos-support-table-wrap {
+    container-type: inline-size;
+  }
+
   .pos-support-queue .pos-support-table {
     table-layout: fixed;
-    min-width: 58rem;
+    min-width: 48rem;
   }
 
   .pos-support-queue .pos-support-table td {
@@ -2282,10 +2287,46 @@
   .pos-support-col-sla { inline-size: 6.75rem; }
   .pos-support-col-activity { inline-size: 6rem; }
 
-  /* the subject keeps room first: activity, then department, drop out on narrower screens */
-  @media (max-width: 80rem) {
-    .pos-support-col-activity,
-    .pos-support-queue .pos-support-table :is(th, td):nth-child(10) { display: none; }
+  /* The subject takes the room the other columns leave and keeps at least
+     about 10rem: activity, then department drop out, then the assignee shows
+     only the avatar. A dropped column keeps its slot at zero width instead of
+     display: none, so the header, the rows and the lane heads (colspan 10)
+     keep one set of ten columns; a hidden <col> used to leave a phantom
+     column that the header did not cover and that took the subject's room. */
+  @media (min-width: 48.0625rem) {
+    @container (max-width: 74rem) {
+      .pos-support-queue .pos-support-col-activity { inline-size: 0; }
+      .pos-support-queue .pos-support-table thead th:nth-child(10),
+      .pos-support-queue .pos-support-row > td:nth-child(10) {
+        padding-inline: 0;
+        overflow: hidden;
+        visibility: hidden;
+      }
+    }
+
+    @container (max-width: 64rem) {
+      .pos-support-queue .pos-support-col-department { inline-size: 0; }
+      .pos-support-queue .pos-support-table thead th:nth-child(6),
+      .pos-support-queue .pos-support-row > td:nth-child(6) {
+        padding-inline: 0;
+        overflow: hidden;
+        visibility: hidden;
+      }
+    }
+
+    @container (max-width: 58rem) {
+      .pos-support-queue .pos-support-col-requester { inline-size: 8.5rem; }
+      .pos-support-queue .pos-support-col-assignee { inline-size: 6rem; }
+      /* the name stays for screen readers and in the tooltip; the avatar shows who it is */
+      .pos-support-queue .pos-support-cell-assignee .pos-support-person-name {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip: rect(0, 0, 0, 0);
+        white-space: nowrap;
+      }
+    }
   }
 
   .pos-support-row {
