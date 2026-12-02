@@ -47,7 +47,7 @@ test.describe.serial('team page', () => {
     const { context, page } = await contextFor(browser, users.superadmin);
     await page.goto(desk('/support-desk/settings/team'));
     const tabs = page.getByRole('navigation', { name: 'Team lists' }).getByRole('link');
-    await expect(tabs).toHaveText([/^Members\s*\d+/, /^Access requests\s*\d+/, /^Open invitations\s*\d+/, /^Disabled\s*\d+/, /^Without account\s*\d+/]);
+    await expect(tabs).toHaveText([/^\s*Members\s*\d+/, /^\s*Access requests\s*\d+/, /^\s*Open invitations\s*\d+/, /^\s*Disabled\s*\d+/, /^\s*Without account\s*\d+/]);
     await expect(tabs.first()).toHaveAttribute('aria-current', 'page');
     await expect(page.locator('.pos-support-team-count-alert')).toHaveCount(1);
     await expect(tabs.nth(1)).toContainText('waiting for review');

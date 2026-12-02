@@ -539,10 +539,16 @@
 
   // A list row opened by a link to it (#sr-row-<id> after Save or Close)
   // takes the focus on its own link ([data-support-row-focus]), so keyboard
-  // users carry on from the row they edited.
+  // users carry on from the row they edited. The browser focuses a #fragment's
+  // target (falling back to the page) after this script runs, so the link is
+  // focused once the page has loaded.
   const linkedRow = window.location.hash && document.getElementById(decodeURIComponent(window.location.hash.slice(1)));
   const rowLink = linkedRow && !document.querySelector('[data-support-drawer]') && linkedRow.querySelector('[data-support-row-focus]');
-  if (rowLink) rowLink.focus({ preventScroll: true });
+  if (rowLink) {
+    const focusRow = () => setTimeout(() => rowLink.focus({ preventScroll: true }), 0);
+    if (document.readyState === 'complete') focusRow();
+    else window.addEventListener('load', focusRow, { once: true });
+  }
 
   // Side panel ([data-support-drawer], Settings → Saved replies): the server
   // renders it open for ?edit= or ?new=, with links back to the list. Here it

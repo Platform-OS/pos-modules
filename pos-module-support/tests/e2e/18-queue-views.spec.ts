@@ -64,14 +64,15 @@ test('U4. the sidebar groups Queues and Status; Active adds up; the status filte
   const rail = page.locator('.pos-support-rail');
   await expect(rail.locator('ul[aria-label="Queues"] a')).toHaveText([/Active/, /My tickets/, /Needs reply/, /Unassigned/]);
   await expect(rail.locator('ul[aria-label="Status"] a')).toHaveText([/Open/, /Waiting/, /Awaiting confirmation/, /Closed/]);
-  await expect(rail.locator('a[href^="/support-desk?view=all_open"]')).toHaveAttribute('title', 'Open and waiting tickets');
+  // department links carry the view too, so take Active from the Queues list
+  await expect(rail.locator('ul[aria-label="Queues"] a').first()).toHaveAttribute('title', 'Open and waiting tickets');
 
   // Active = Open + Waiting, in the header split and in the sidebar
   const split = (await page.locator('[data-support-count-split]').innerText()).match(/(\d+) open \+ (\d+) waiting/)!;
   const active = await countOf(page);
   expect(Number(split[1]) + Number(split[2])).toBe(active);
   // the sidebar's own counts add up the same way (they may come from stored totals, so not compared with the header)
-  const railCount = async (view: string) => Number((await rail.locator(`a[href^="/support-desk?view=${view}"] .pos-support-count`).innerText()).trim());
+  const railCount = async (view: string) => Number((await rail.locator(`a[href="/support-desk?view=${view}"] .pos-support-count`).innerText()).trim());
   expect(await railCount('all_open')).toBe((await railCount('open')) + (await railCount('waiting')));
 
   // a status view: the filter is named after it and offers only its statuses

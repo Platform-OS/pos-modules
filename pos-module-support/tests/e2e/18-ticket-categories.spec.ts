@@ -39,7 +39,9 @@ test('an agent sets a category in the sidebar; it is logged, filterable and show
   const t = await newTicket('Category sidebar');
   const { context, page } = await contextFor(browser, users.superadmin);
   await page.goto(desk(`/support-desk/tickets/${t.ticket.id}`));
-  await expect(page.locator('label[for="pos-support-side-category"]')).toHaveText('Category');
+  // the rich select points the label at its own button, so find the label by its text
+  await expect(page.locator('label', { hasText: /^Category$/ })).toHaveCount(1);
+  await expect(page.locator('#pos-support-side-category')).toHaveCount(1);
   await choose(page, '#pos-support-side-category', 'billing');
   await expect(page.locator('.pos-toast').last()).toContainText('Ticket updated.', { timeout: 30000 });
   await expect.poll(() => ticketField(t.ticket.id, 'ticket_category'), { timeout: 30000 }).toBe('billing');

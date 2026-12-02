@@ -33,7 +33,10 @@
   elsif edit.departments.size > 0 or edit.organizations > 0
     assign delete_blocked = 'modules/support/settings.delete_in_use_why'
   endif
-  assign day_markup = '<span data-support-sla-day>' | append: day_minutes | append: '</span>'
+  # the sentence is translated with a placeholder and split around it, so the
+  # number can sit in its own element (markup passed through t is escaped)
+  assign day_sentence = 'modules/support/settings.targets_day' | t: minutes: '__MINUTES__'
+  assign day_parts = day_sentence | split: '__MINUTES__'
 %}
 {% render 'modules/support/settings/nav', current: 'sla' %}
 <div class="pos-support-steps">
@@ -88,7 +91,7 @@
         <h2 class="pos-heading-3" id="sla-targets-title">{{ 'modules/support/settings.targets_title' | t }}</h2>
         <p class="pos-supplementary" id="sla-targets-help">
           {{ 'modules/support/settings.targets_blank' | t }}
-          <span data-support-sla-day-help="business" {% if day_minutes == 0 %}hidden{% endif %}>{{ 'modules/support/settings.targets_day' | t: minutes: day_markup }}</span>
+          <span data-support-sla-day-help="business" {% if day_minutes == 0 %}hidden{% endif %}>{{ day_parts[0] }}<span data-support-sla-day>{{ day_minutes }}</span>{{ day_parts[1] }}</span>
           <span data-support-sla-day-help="none" {% if day_minutes > 0 %}hidden{% endif %}>{{ 'modules/support/settings.targets_no_hours' | t }}</span>
         </p>
       </div>

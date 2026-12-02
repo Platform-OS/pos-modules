@@ -17,7 +17,7 @@ function createReply(label: string, body = 'Panel test text.'): { id: string; ti
   assign form = { "title": "${title}", "body": "${body}" }
   function r = 'modules/support/commands/settings_sections/save', section: 'saved_replies', params: form
   assign answer = { "id": r.id }
-  echo answer | json
+  echo answer | json | html_safe
 %}`);
   return { id: String(out.id), title };
 }
