@@ -1,5 +1,8 @@
-// Ticket composer (05 §3): reply/note switch, saved replies, attachments,
-// sending state, Ctrl/⌘+Enter and the unsaved-draft warning.
+// Ticket composer (05 §3): the email reply and internal note parts (add and
+// remove), the submit label that says what happens, Add CC, saved replies,
+// attachments, @mentions, the sending state, Ctrl/⌘+Enter and the
+// unsaved-draft warning. Without this script both parts show and an empty
+// one is skipped by the server.
 // Files are read in the browser and posted as base64 (decision-9: outbound
 // attachments, option A), capped at 10 MB in total.
 (function () {
@@ -8,28 +11,100 @@
 
   const MAX_BYTES = 10 * 1024 * 1024;
   const body = form.querySelector('textarea[name="body"]');
+  const note = form.querySelector('textarea[name="note"]');
   const replyOnly = form.querySelectorAll('[data-support-reply-only]');
   const send = form.querySelector('[data-support-send]');
   const sendLabel = form.querySelector('[data-support-send-label]');
+  const thenStatus = form.querySelector('select[name="then_status"]');
   let reading = Promise.resolve();
   let submitting = false;
 
-  const syncMode = () => {
-    const note = form.querySelector('input[name="mode"]:checked').value === 'note';
-    form.classList.toggle('pos-support-composer-note', note);
-    replyOnly.forEach((el) => { el.hidden = note; });
-    if (sendLabel && !submitting) sendLabel.textContent = note ? form.dataset.noteLabel : form.dataset.sendLabel;
+  // --- parts: each is open (its field is posted) or closed (an add button) ---
+  const parts = {};
+  form.querySelectorAll('[data-support-part]').forEach((el) => {
+    const name = el.dataset.supportPart;
+    parts[name] = {
+      el,
+      field: el.querySelector('textarea'),
+      add: form.querySelector(`[data-support-part-add="${name}"]`),
+      remove: el.querySelector('[data-support-part-remove]'),
+    };
+  });
+  const isOpen = (name) => Boolean(parts[name]) && !parts[name].el.hidden;
+
+  // "Then set status" starts on the server's choice for a reply; a note on its
+  // own keeps the status unless the agent picks one
+  const statusDefault = thenStatus ? thenStatus.value : '';
+  let statusPicked = false;
+  if (thenStatus) thenStatus.addEventListener('change', () => { statusPicked = true; });
+
+  const labelFor = () => {
+    const reply = isOpen('reply');
+    const withNote = isOpen('note');
+    if (reply && withNote) return form.dataset.labelBoth;
+    if (reply) return form.dataset.labelReply;
+    if (withNote) return form.dataset.labelNote;
+    return form.dataset.labelNone;
   };
-  form.querySelectorAll('input[name="mode"]').forEach((input) => input.addEventListener('change', syncMode));
-  syncMode();
+  const sync = () => {
+    const reply = isOpen('reply');
+    replyOnly.forEach((el) => { el.hidden = !reply; });
+    if (!submitting) {
+      if (sendLabel) sendLabel.textContent = labelFor();
+      send.disabled = !reply && !isOpen('note');
+    }
+    if (thenStatus && !statusPicked) thenStatus.value = reply ? statusDefault : '';
+  };
+  const setOpen = (name, open, focus) => {
+    const part = parts[name];
+    if (!part) return;
+    part.el.hidden = !open;
+    // a closed part keeps its text but is not posted
+    part.field.disabled = !open;
+    if (part.add) part.add.hidden = open;
+    sync();
+    if (focus) (open ? part.field : part.add).focus();
+  };
+  Object.entries(parts).forEach(([name, part]) => {
+    if (part.remove) {
+      part.remove.hidden = false;
+      part.remove.addEventListener('click', () => setOpen(name, false, true));
+    }
+    if (part.add) part.add.addEventListener('click', () => setOpen(name, true, true));
+  });
+  const nojs = form.querySelector('[data-support-nojs]');
+  if (nojs) nojs.hidden = true;
 
   // a draft kept across the reload after a department change
-  const draftKey = `pos-support-draft:${window.location.pathname}`;
-  try {
-    const draft = window.sessionStorage.getItem(draftKey);
-    if (draft && body.value.trim() === '') body.value = draft;
-    window.sessionStorage.removeItem(draftKey);
-  } catch (error) { /* storage unavailable */ }
+  ['body', 'note'].forEach((name) => {
+    const field = form.querySelector(`textarea[name="${name}"]`);
+    const key = `pos-support-draft:${name}:${window.location.pathname}`;
+    try {
+      const draft = window.sessionStorage.getItem(key);
+      if (field && draft && field.value.trim() === '') field.value = draft;
+      window.sessionStorage.removeItem(key);
+    } catch (error) { /* storage unavailable */ }
+  });
+  Object.entries(parts).forEach(([name, part]) => {
+    setOpen(name, part.el.dataset.supportOpen === 'true' || part.field.value.trim() !== '', false);
+  });
+
+  // --- Add CC: the row shows when the ticket has CCs or the agent asks for it ---
+  const ccRow = form.querySelector('[data-support-cc-row]');
+  const addCc = form.querySelector('[data-support-add-cc]');
+  if (ccRow && addCc) {
+    const cc = ccRow.querySelector('input');
+    if (cc && cc.value.trim() === '') {
+      ccRow.hidden = true;
+      addCc.hidden = false;
+      addCc.addEventListener('click', () => {
+        ccRow.hidden = false;
+        addCc.hidden = true;
+        addCc.setAttribute('aria-expanded', 'true');
+        cc.focus();
+      });
+    }
+  }
 
   const saved = form.querySelector('[data-support-saved]');
   if (saved) {
@@ -140,13 +215,11 @@
     });
   }
 
-  // one submission only; wait until the attachments are read
+  // one submission only; wait until the attachments are read. Files belong to
+  // the email: with the reply removed they are not posted.
   form.addEventListener('submit', async (event) => {
-    if (submitting) {
-      event.preventDefault();
-      return;
-    }
     event.preventDefault();
+    if (submitting || (!isOpen('reply') && !isOpen('note'))) return;
     submitting = true;
     send.setAttribute('aria-busy', 'true');
     send.disabled = true;
@@ -154,15 +227,15 @@
     await reading;
     // a file that cannot be read is never dropped silently: nothing is sent
     // until the agent chooses the files again or removes them
-    if (readFailed) {
+    if (readFailed && isOpen('reply')) {
       readFailed = false;
       submitting = false;
       send.removeAttribute('aria-busy');
-      send.disabled = false;
-      syncMode();
+      sync();
       refuseFiles(form.dataset.unreadable || 'A file could not be read. Choose it again.');
       return;
     }
+    if (!isOpen('reply')) holder.textContent = '';
     if (sendLabel) sendLabel.textContent = form.dataset.sending || sendLabel.textContent;
     window.removeEventListener('beforeunload', warn);
     HTMLFormElement.prototype.submit.call(form);
@@ -172,18 +245,17 @@
   // the colleagues who can see this ticket; choosing one writes their full
   // name, which is what the server matches (queries/notes/mentioned_ids).
   const mentions = form.querySelector('[data-support-mentions]');
-  if (mentions) {
+  if (mentions && note) {
     const options = Array.from(mentions.querySelectorAll('[role="option"]'));
     let shown = [];
     let active = -1;
     let start = -1;
-    body.setAttribute('aria-autocomplete', 'list');
-    body.setAttribute('aria-controls', mentions.id);
-    const isNote = () => form.querySelector('input[name="mode"]:checked').value === 'note';
+    note.setAttribute('aria-autocomplete', 'list');
+    note.setAttribute('aria-controls', mentions.id);
     const close = () => {
       mentions.hidden = true;
-      body.removeAttribute('aria-activedescendant');
-      body.setAttribute('aria-expanded', 'false');
+      note.removeAttribute('aria-activedescendant');
+      note.setAttribute('aria-expanded', 'false');
       shown = [];
       active = -1;
       start = -1;
@@ -192,23 +264,22 @@
       active = index;
       shown.forEach((option, i) => option.setAttribute('aria-selected', String(i === index)));
       if (shown[index]) {
-        body.setAttribute('aria-activedescendant', shown[index].id);
+        note.setAttribute('aria-activedescendant', shown[index].id);
         shown[index].scrollIntoView({ block: 'nearest' });
       }
     };
     const choose = (option) => {
       const name = option.dataset.name;
-      const before = body.value.slice(0, start);
-      const after = body.value.slice(body.selectionStart);
-      body.value = `${before}@${name} ${after.replace(/^\S*/, '')}`;
+      const before = note.value.slice(0, start);
+      const after = note.value.slice(note.selectionStart);
+      note.value = `${before}@${name} ${after.replace(/^\S*/, '')}`;
       const caret = before.length + name.length + 2;
-      body.setSelectionRange(caret, caret);
+      note.setSelectionRange(caret, caret);
       close();
-      body.focus();
+      note.focus();
     };
     const update = () => {
-      if (!isNote()) return close();
-      const upto = body.value.slice(0, body.selectionStart);
+      const upto = note.value.slice(0, note.selectionStart);
       const match = upto.match(/(?:^|\s)@([\p{L}\p{N}.'-]*(?: [\p{L}\p{N}.'-]*)?)$/u);
       if (!match) return close();
       const typed = match[1].toLowerCase();
@@ -221,12 +292,11 @@
       });
       if (shown.length === 0) return close();
       mentions.hidden = false;
-      body.setAttribute('aria-expanded', 'true');
+      note.setAttribute('aria-expanded', 'true');
       highlight(0);
     };
-    body.addEventListener('input', update);
-    body.addEventListener('blur', () => window.setTimeout(close, 150));
-    form.querySelectorAll('input[name="mode"]').forEach((input) => input.addEventListener('change', close));
+    note.addEventListener('input', update);
+    note.addEventListener('blur', () => window.setTimeout(close, 150));
     options.forEach((option) => {
       // mousedown keeps the focus in the textarea
       option.addEventListener('mousedown', (event) => {
@@ -234,7 +304,7 @@
         choose(option);
       });
     });
-    body.addEventListener('keydown', (event) => {
+    note.addEventListener('keydown', (event) => {
       if (mentions.hidden || shown.length === 0) return;
       if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
         event.preventDefault();
@@ -251,15 +321,19 @@
     });
   }
 
-  body.addEventListener('keydown', (event) => {
-    if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
-      event.preventDefault();
-      form.requestSubmit(send);
-    }
+  [body, note].forEach((field) => {
+    if (!field) return;
+    field.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
+        event.preventDefault();
+        form.requestSubmit(send);
+      }
+    });
   });
 
+  const unsent = () => [body, note].some((field) => field && !field.disabled && field.value.trim() !== '');
   const warn = (event) => {
-    if (body.value.trim() === '' || form.dataset.draftKept === 'true') return;
+    if (!unsent() || form.dataset.draftKept === 'true') return;
     event.preventDefault();
     event.returnValue = '';
   };

@@ -1,0 +1,22 @@
+{% doc %}
+  At least one part is needed; a reply must pass create_reply/check
+  (attachment size) before anything is stored.
+  @param {object} object - From respond/build
+{% enddoc %}
+{% liquid
+  assign c = { "errors": {}, "valid": true }
+  if object.has_reply == false and object.has_note == false
+    assign c.valid = false
+    assign c.errors.body = 'modules/support/tickets.errors.blank_body'
+  elsif object.has_reply
+    function reply = 'modules/support/commands/messages/create_reply/check', object: object.reply
+    assign object.reply = reply
+    unless reply.valid
+      assign c.valid = false
+      assign c.errors = reply.errors
+    endunless
+  endif
+  assign object.valid = c.valid
+  assign object.errors = c.errors
+  return object
+%}

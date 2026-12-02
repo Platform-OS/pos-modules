@@ -27,17 +27,24 @@ metadata:
   assign actor = { "type": "user" }
   assign actor.id = member.profile_id
   assign actor.member = member
-  function form = 'modules/support/helpers/text_params', params: context.params, names: 'body,mode,cc,then_status,return_to,seen_message_id,acknowledged'
-  function body_html = 'modules/support/helpers/text_to_html', text: form.body
+  # the composer posts an email reply (body), an internal note (note) or both;
+  # a blank part is left out. mode=note posts the body as a note (older forms)
+  function form = 'modules/support/helpers/text_params', params: context.params, names: 'body,note,mode,cc,then_status,return_to,seen_message_id,acknowledged'
+  assign reply_text = form.body
+  assign note_text = form.note
+  if form.mode == 'note' and note_text == blank
+    assign note_text = form.body
+    assign reply_text = ''
+  endif
+  function reply_html = 'modules/support/helpers/text_to_html', text: reply_text
+  function note_html = 'modules/support/helpers/text_to_html', text: note_text
   # a reply written before the customer's latest message needs the agent's
   # acknowledgement; the browser asks for it, the server enforces it
   assign unacknowledged = false
-  if form.mode != 'note' and form.acknowledged != '1'
+  if reply_html != blank and form.acknowledged != '1'
     function unacknowledged = 'modules/support/queries/messages/newer_customer_message', ticket_id: ticket.id, seen_message_id: form.seen_message_id
   endif
-  if form.mode == 'note'
-    function result = 'modules/support/commands/messages/create_note', ticket: ticket, body_html: body_html, mentioned_ids: null, actor: actor
-  elsif unacknowledged
+  if unacknowledged
     assign result = { "valid": false, "errors": { "body": "modules/support/ticket.newer_message_refused" } }
   else
     assign cc_emails = form.cc | split: ','
@@ -49,17 +56,25 @@ metadata:
         assign attachments << file
       endif
     endfor
-    function result = 'modules/support/commands/messages/create_reply', ticket: ticket, body_html: body_html, cc_emails: cc_emails, then_status_key: form.then_status, attachments: attachments, actor: actor
+    function result = 'modules/support/commands/messages/respond', ticket: ticket, reply_html: reply_html, note_html: note_html, cc_emails: cc_emails, then_status_key: form.then_status, attachments: attachments, actor: actor
   endif
 
   if result.valid
-    function _ = 'modules/user/helpers/flash', notice: 'modules/support/ticket.sent', error: null, info: null, force_clear: null
+    assign notice = 'modules/support/ticket.sent'
+    if result.reply and result.note
+      assign notice = 'modules/support/ticket.sent_and_saved'
+    elsif result.note
+      assign notice = 'modules/support/ticket.note_saved'
+    endif
+    function _ = 'modules/user/helpers/flash', notice: notice, error: null, info: null, force_clear: null
   else
     assign error = result.errors.body | default: result.errors.attachments | default: 'modules/support/ticket.not_sent'
     function _ = 'modules/user/helpers/flash', error: error, notice: null, info: null, force_clear: null
     # the text is put back in the composer after the redirect, not lost
-    assign kept_body = form.body | truncate: 20000, ''
+    assign kept_body = reply_text | truncate: 20000, ''
+    assign kept_note = note_text | truncate: 20000, ''
     session support_reply_draft = kept_body
+    session support_note_draft = kept_note
     session support_reply_draft_ticket = ticket.id
   endif
   function target = 'modules/support/helpers/ticket_url', ticket_id: ticket.id, return_to: form.return_to

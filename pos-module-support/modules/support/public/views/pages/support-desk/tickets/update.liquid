@@ -37,25 +37,14 @@ metadata:
 
   if wants_json
     response_headers '{"Content-Type": "application/json"}'
-    assign body = { "ok": false, "message": null, "reload": false, "priority_html": null, "status_html": null }
+    assign body = { "ok": false, "message": null, "reload": false }
     if result.valid
       assign body.ok = true
       assign body.message = 'modules/support/ticket.updated' | t
       # a ticket moved to another department may leave this agent's scope
       assign body.reload = result.department_changed
       function fresh = 'modules/support/queries/tickets/find', id: ticket.id, number: null, member: member
-      if fresh
-        function statuses = 'modules/support/queries/statuses/all'
-        assign status = statuses.by_id[fresh.status_id]
-        capture priority_html
-          render 'modules/support/badges/priority', priority: fresh.priority
-        endcapture
-        capture status_html
-          render 'modules/support/badges/status', status: status
-        endcapture
-        assign body.priority_html = priority_html | strip
-        assign body.status_html = status_html | strip
-      else
+      if fresh == blank
         assign body.reload = true
       endif
     else

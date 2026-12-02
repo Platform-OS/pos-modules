@@ -142,10 +142,9 @@ test.describe('queue and ticket', () => {
     const b = await newTicket('E2E merge target');
     const { context, page } = await contextFor(browser, users.superadmin);
     await page.goto(desk(`/support-desk/tickets/${a.ticket.id}`));
-    // properties save as soon as a choice changes, without reloading (the badge
-    // is swapped in place); tags need Save
+    // properties save as soon as a choice changes, without reloading; tags need Save
     await page.check('input[name=priority][value=p0]');
-    await expect(page.locator('.pos-support-ticket-title .pos-support-priority')).toHaveText('P0');
+    await expect(page.locator('.pos-toast').last()).toContainText('Ticket updated.');
     await page.fill('#pos-support-side-tags', 'billing, E2E');
     await page.click('form:has(#pos-support-side-tags) button[type=submit]');
     await expect(page.locator('.pos-toast').last()).toContainText('Ticket updated.');

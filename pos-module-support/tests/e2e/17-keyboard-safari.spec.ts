@@ -48,12 +48,10 @@ test('K2. ticket page: Tab reaches the property dropdowns, the reply / note choi
   const seen = await tabWalk(page, 80);
   const has = (pattern: RegExp) => seen.some((s) => pattern.test(s));
   expect(seen.filter((s) => s.startsWith('combobox#')).length, 'property and composer dropdowns').toBeGreaterThanOrEqual(3);
-  expect(has(/^input:radio:mode/), 'Reply / Internal note').toBe(true);
+  expect(has(/^button:Remove email reply/), 'remove the email reply').toBe(true);
+  expect(has(/^button:Add an internal note/), 'add an internal note').toBe(true);
   expect(has(/^input:file/), 'Attachments').toBe(true);
   expect(has(/^button:Send/), 'Send').toBe(true);
-  // a radio group is one stop, as in other browsers: never two stops in a row
-  const doubled = seen.some((s, i) => s === 'input:radio:mode' && seen[i + 1] === 'input:radio:mode');
-  expect(doubled, 'Reply / Internal note is a single Tab stop').toBe(false);
 });
 
 test('K3. a dropdown reached by Tab opens with the arrow key and takes a choice from the keyboard', async ({ page }) => {

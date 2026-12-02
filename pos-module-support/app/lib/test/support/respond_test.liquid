@@ -1,0 +1,44 @@
+{% doc %}
+  commands/messages/respond: the composer's reply, note or both in one submit.
+  @param {object} contract - The test contract object
+{% enddoc %}
+{% liquid
+  function f = 'support_test_helpers/ticket_fixture', label: 'respond'
+  function statuses = 'modules/support/queries/statuses/all'
+
+  # neither part: refused, nothing stored
+  function none = 'modules/support/commands/messages/respond', ticket: f.ticket, reply_html: '', note_html: '<p> </p>', cc_emails: null, then_status_key: null, attachments: null, actor: f.actor
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: none.valid, expected: false, field_name: 'no reply and no note refused'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: none.errors.body, expected: 'modules/support/tickets.errors.blank_body', field_name: 'blank message error'
+  graphql before = 'modules/support/messages/search', ticket_id: f.ticket.id, limit: 50
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: before.records.total_entries, expected: 0, field_name: 'nothing stored when refused'
+
+  # a note on its own applies the status choice and is not tied to a reply
+  function only_note = 'modules/support/commands/messages/respond', ticket: f.ticket, reply_html: '', note_html: '<p>team only</p>', cc_emails: null, then_status_key: 'pending', attachments: null, actor: f.actor
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: only_note.valid, expected: true, field_name: 'note only valid'
+  function contract = 'modules/tests/assertions/blank', contract: contract, object: only_note, field_name: 'reply'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: only_note.note.visibility, expected: 'internal', field_name: 'note only is internal'
+  function contract = 'modules/tests/assertions/blank', contract: contract, object: only_note.note, field_name: 'sent_with_id'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: only_note.ticket.status_id, expected: statuses.by_key.pending.id, field_name: 'note only sets the chosen status'
+
+  # both: the reply first, then the note pointing at it
+  function both = 'modules/support/commands/messages/respond', ticket: only_note.ticket, reply_html: '<p>customer answer</p>', note_html: '<p>context for the team</p>', cc_emails: null, then_status_key: null, attachments: null, actor: f.actor
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: both.valid, expected: true, field_name: 'reply and note valid'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: both.reply.visibility, expected: 'public', field_name: 'reply is public'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: both.note.visibility, expected: 'internal', field_name: 'note is internal'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: both.note.sent_with_id, expected: both.reply.id, field_name: 'note sent with the reply'
+  graphql stored = 'modules/support/messages/search', id: both.note.id, limit: 1
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: stored.records.results.first.sent_with_id, expected: both.reply.id, field_name: 'sent_with_id stored'
+  graphql all = 'modules/support/messages/search', ticket_id: f.ticket.id, visibility: 'public', limit: 50
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: all.records.total_entries, expected: 1, field_name: 'one email reply stored'
+  assign note_in_reply = false
+  if both.reply.body_html contains 'context for the team'
+    assign note_in_reply = true
+  endif
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: note_in_reply, expected: false, field_name: 'note text not in the reply'
+
+  # a blank note next to a reply is left out
+  function reply_only = 'modules/support/commands/messages/respond', ticket: both.ticket, reply_html: '<p>second answer</p>', note_html: '', cc_emails: null, then_status_key: null, attachments: null, actor: f.actor
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: reply_only.valid, expected: true, field_name: 'reply only valid'
+  function contract = 'modules/tests/assertions/blank', contract: contract, object: reply_only, field_name: 'note'
+%}

@@ -96,18 +96,18 @@ test('Q6. a note offers colleagues after "@" and writes the chosen full name; st
   const page = admin.page;
   await page.goto(desk(`/support-desk/tickets/${ticket.id}`));
   await expect(page.locator('#pos-support-then option', { hasText: 'customer sees' }).first()).toBeAttached();
-  await page.click('input[name="mode"][value="note"] >> xpath=..');
+  await page.getByRole('button', { name: /Add an internal note/ }).click();
+  await expect(page.locator('#pos-support-note')).toBeFocused();
   const first = page.locator('[data-support-mentions] [role="option"]').first();
   const name = await first.getAttribute('data-name');
   expect(name).toBeTruthy();
-  await page.click('#pos-support-body');
   await page.keyboard.type(`Please check @${name!.slice(0, 2)}`);
   await expect(page.locator('[data-support-mentions]')).toBeVisible();
   await page.keyboard.press('Enter');
   await expect(page.locator('[data-support-mentions]')).toBeHidden();
-  await expect(page.locator('#pos-support-body')).toHaveValue(new RegExp(`@${name!.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} $`));
+  await expect(page.locator('#pos-support-note')).toHaveValue(new RegExp(`@${name!.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} $`));
   // the draft is not sent: leave without the unsaved-reply warning
-  await page.fill('#pos-support-body', '');
+  await page.fill('#pos-support-note', '');
   await admin.context.close();
 });
 

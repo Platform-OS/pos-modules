@@ -1,0 +1,32 @@
+{% doc %}
+  The ticket composer's one submit (05 §3): an email reply, an internal
+  note, or both. The reply is validated before anything is stored, so a
+  refused reply never leaves its note behind; then the reply is created
+  (and emailed once, by create_reply), then the note, which points at the
+  reply with sent_with_id so the timeline shows them as sent together. A
+  note on its own applies the "then set status" choice itself.
+  Build/Check/Execute: respond/build, check, execute.
+  Returns { valid, errors, reply, note, ticket }.
+  @param {object} ticket - Ticket loaded through queries/tickets/find
+  @param {string} [reply_html] - Email reply HTML; blank leaves the reply out
+  @param {string} [note_html] - Internal note HTML; blank leaves the note out
+  @param {string[]} [cc_emails] - Extra recipients of the reply
+  @param {string} [then_status_key] - Status after sending
+  @param {object[]} [attachments] - Files of the reply: [{ filename, content_type, content_base64 }]
+  @param {object} actor - { type, id, member }
+{% enddoc %}
+{% liquid
+  assign result = { "valid": false, "errors": {}, "reply": null, "note": null, "ticket": null }
+  function object = 'modules/support/commands/messages/respond/build', ticket: ticket, reply_html: reply_html, note_html: note_html, cc_emails: cc_emails, then_status_key: then_status_key, attachments: attachments, actor: actor
+  function object = 'modules/support/commands/messages/respond/check', object: object
+  unless object.valid
+    assign result.errors = object.errors
+    return result
+  endunless
+  function done = 'modules/support/commands/messages/respond/execute', object: object
+  assign result.valid = true
+  assign result.reply = done.reply
+  assign result.note = done.note
+  assign result.ticket = done.ticket
+  return result
+%}
