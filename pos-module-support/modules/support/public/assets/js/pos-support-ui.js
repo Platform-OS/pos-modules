@@ -485,6 +485,74 @@
     });
   }
 
+  // A list row opened by a link to it (#sr-row-<id> after Save or Close)
+  // takes the focus on its own link ([data-support-row-focus]), so keyboard
+  // users carry on from the row they edited.
+  const linkedRow = window.location.hash && document.getElementById(decodeURIComponent(window.location.hash.slice(1)));
+  const rowLink = linkedRow && !document.querySelector('[data-support-drawer]') && linkedRow.querySelector('[data-support-row-focus]');
+  if (rowLink) rowLink.focus({ preventScroll: true });
+
+  // Side panel ([data-support-drawer], Settings → Saved replies): the server
+  // renders it open for ?edit= or ?new=, with links back to the list. Here it
+  // becomes modal (the rest of the page inert), Title takes the focus, and
+  // Escape, Cancel, × or a click beside it close it in place: the URL goes
+  // back to the list's, the row loses its "Editing" mark and the focus
+  // returns to the link that opened it. Unsaved changes are confirmed first,
+  // also when leaving the page.
+  const drawer = document.querySelector('[data-support-drawer]');
+  if (drawer) {
+    const dialog = drawer.querySelector('[role="dialog"]');
+    const form = drawer.querySelector('[data-support-drawer-form]');
+    const snapshot = () => (form ? new URLSearchParams(new FormData(form)).toString() : '');
+    const initial = snapshot();
+    // the last Save or Delete submit: once its handlers have run, a submit
+    // that was not stopped (validation, the delete confirmation) is leaving
+    let sent = null;
+    const dirty = () => !(sent && !sent.defaultPrevented) && snapshot() !== initial;
+    // out of the content, so everything else can be made inert
+    document.body.append(drawer);
+    const others = Array.from(document.body.children).filter((el) => el !== drawer && !el.inert);
+    others.forEach((el) => { el.inert = true; });
+    dialog.setAttribute('aria-modal', 'true');
+    const first = drawer.querySelector('input:not([type="hidden"]), textarea');
+    if (first) first.focus();
+    const close = () => {
+      if (dirty() && !window.confirm(drawer.dataset.unsaved)) return;
+      others.forEach((el) => { el.inert = false; });
+      drawer.remove();
+      document.querySelectorAll('[data-support-drawer-row][aria-current]').forEach((row) => {
+        row.removeAttribute('aria-current');
+        row.classList.remove('pos-support-row-editing');
+        row.querySelectorAll('[data-support-drawer-badge]').forEach((badge) => badge.remove());
+      });
+      try { window.history.replaceState(window.history.state, '', drawer.dataset.closeUrl); } catch (e) { /* the list stays usable */ }
+      // the row may be filtered out of the list: then the link that opens a new one
+      const back = document.getElementById(drawer.dataset.returnFocus) || document.getElementById(drawer.dataset.returnFocusFallback);
+      if (back) {
+        back.focus({ preventScroll: true });
+        back.scrollIntoView({ block: 'nearest' });
+      }
+    };
+    drawer.addEventListener('click', (event) => {
+      if (!event.target.closest('[data-support-drawer-close]')) return;
+      event.preventDefault();
+      close();
+    });
+    document.addEventListener('keydown', (event) => {
+      if (event.key !== 'Escape' || event.defaultPrevented || !drawer.isConnected) return;
+      // an open dropdown list closes first (pos-support-select.js)
+      if (document.querySelector('.pos-support-richselect-pop')) return;
+      event.preventDefault();
+      close();
+    });
+    drawer.addEventListener('submit', (event) => { sent = event; });
+    window.addEventListener('beforeunload', (event) => {
+      if (!drawer.isConnected || !dirty()) return;
+      event.preventDefault();
+      event.returnValue = '';
+    });
+  }
+
   const toggle = document.querySelector('[data-support-nav-toggle]');
   if (!toggle) return;
   const rail = document.getElementById('pos-support-rail');

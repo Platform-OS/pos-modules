@@ -1,0 +1,69 @@
+{% doc %}
+  Settings → Saved replies: the editor in a side panel over the list, for a
+  new reply or the one in ?edit=. Rendered by the server, so it works without
+  JavaScript (Cancel and × are links back to the list); pos-support-ui.js
+  ([data-support-drawer]) makes it modal, focuses Title, closes it on Escape,
+  returns the focus to the Edit link and warns about unsaved changes.
+  @param {object} [edit] - The saved reply being edited; null for a new one
+  @param {array} departments - Departments for the Department field
+  @param {string} [q] - Search text of the list, kept when the panel closes or saves
+  @param {string} [department] - Department filter of the list, kept likewise
+{% enddoc %}
+{% liquid
+  if edit
+    assign row_anchor = 'sr-row-' | append: edit.id
+    assign return_focus = 'sr-edit-' | append: edit.id
+    assign heading = 'modules/support/settings.saved_replies.edit_title' | t
+  else
+    assign row_anchor = null
+    assign return_focus = 'sr-new'
+    assign heading = 'modules/support/settings.saved_replies.new' | t
+  endif
+  function close_url = 'modules/support/helpers/saved_replies_url', q: q, department: department, extra: null, anchor: row_anchor
+  function body_text = 'modules/support/helpers/html_to_plain_text', html: edit.body_html
+%}
+<div class="pos-support-drawer-layer" data-support-drawer data-close-url="{{ close_url }}" data-return-focus="{{ return_focus }}" data-return-focus-fallback="sr-new"data-unsaved="{{ 'modules/support/settings.saved_replies.unsaved' | t }}">
+  <a class="pos-support-drawer-backdrop" href="{{ close_url }}" tabindex="-1" aria-hidden="true" data-support-drawer-close></a>
+  <section class="pos-support-drawer" role="dialog" aria-labelledby="sr-drawer-title">
+    <header class="pos-support-drawer-head">
+      <div class="pos-support-drawer-titles">
+        <h2 id="sr-drawer-title" class="pos-heading-3">{{ heading }}</h2>
+        {% if edit %}<p class="pos-supplementary">{{ edit.title }}</p>{% endif %}
+      </div>
+      <a class="pos-button pos-button-ghost pos-button-icon pos-support-drawer-close" href="{{ close_url }}" aria-label="{{ 'modules/support/settings.saved_replies.close' | t }}" data-support-drawer-close>{% render 'modules/support/icon', name: 'x', size: null %}</a>
+    </header>
+    <form id="sr-form" action="/support-desk/settings/save" method="post" class="pos-form pos-support-settings-form pos-support-drawer-form" data-support-drawer-form>
+      <input type="hidden" name="authenticity_token" value="{{ context.authenticity_token }}">
+      <input type="hidden" name="section" value="saved_replies">
+      <input type="hidden" name="return_q" value="{{ q }}">
+      <input type="hidden" name="return_department" value="{{ department }}">
+      {% if edit %}<input type="hidden" name="id" value="{{ edit.id }}">{% endif %}
+      <div class="pos-support-drawer-body">
+        <fieldset><label for="sr-title">{{ 'modules/support/settings.title_field' | t }}</label><input id="sr-title" name="title" value="{{ edit.title }}" maxlength="80" required></fieldset>
+        <fieldset><label for="sr-body">{{ 'modules/support/settings.body' | t }}</label><textarea id="sr-body" name="body" rows="10" required aria-describedby="sr-help">{{ body_text }}</textarea><p id="sr-help" class="pos-supplementary">{{ 'modules/support/settings.variables_help' | t }}</p></fieldset>
+        <fieldset>
+          <label for="sr-dept">{{ 'modules/support/queue.department' | t }}</label>
+          <select id="sr-dept" name="department_id"><option value="">{{ 'modules/support/settings.all_departments' | t }}</option>{% for d in departments %}<option value="{{ d.id }}" {% if d.id == edit.department_id %}selected{% endif %}>{{ d.name }}</option>{% endfor %}</select>
+          <div hidden data-support-options-for="sr-dept">{% for d in departments %}<span data-value="{{ d.id }}">{% render 'modules/support/badges/department', department: d, variant: null %} {{ d.name }}</span>{% endfor %}</div>
+        </fieldset>
+      </div>
+      <div class="pos-support-drawer-foot">
+        {% if edit %}<button type="submit" form="sr-delete" class="pos-button pos-button-danger" data-support-confirm="{{ 'modules/support/settings.delete_saved_reply_confirm' | t }}">{{ 'modules/support/settings.delete' | t }}</button>{% endif %}
+        <div class="pos-support-drawer-foot-end">
+          <a class="pos-button" href="{{ close_url }}" data-support-drawer-close>{{ 'modules/support/settings.saved_replies.cancel' | t }}</a>
+          <button type="submit" class="pos-button pos-button-primary">{{ 'modules/support/settings.save' | t }}</button>
+        </div>
+      </div>
+    </form>
+    {% if edit %}
+      <form id="sr-delete" action="/support-desk/settings/save" method="post" hidden>
+        <input type="hidden" name="authenticity_token" value="{{ context.authenticity_token }}">
+        <input type="hidden" name="section" value="saved_replies">
+        <input type="hidden" name="return_q" value="{{ q }}">
+        <input type="hidden" name="return_department" value="{{ department }}">
+        <input type="hidden" name="id" value="{{ edit.id }}">
+        <input type="hidden" name="delete" value="true">
+      </form>
+    {% endif %}
+  </section>
+</div>

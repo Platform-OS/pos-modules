@@ -1,0 +1,35 @@
+{% doc %}
+  A link to Settings → Saved replies that keeps the list's search and
+  department filter, so opening, closing or saving a reply comes back to the
+  same list. Returns a path.
+  @param {string} [q] - Search text of the list
+  @param {string} [department] - Department filter of the list (blank, 'shared' or an id)
+  @param {string} [extra] - One more query pair, e.g. "edit=<id>", "new=1" or "saved=<id>"
+  @param {string} [anchor] - Element id to jump to, without the #
+{% enddoc %}
+{% liquid
+  assign parts = []
+  if extra != blank
+    assign parts << extra
+  endif
+  assign query = q | append: '' | strip
+  if query != blank
+    assign encoded = query | url_encode
+    assign part = 'q=' | append: encoded
+    assign parts << part
+  endif
+  if department != blank
+    assign encoded = department | url_encode
+    assign part = 'department=' | append: encoded
+    assign parts << part
+  endif
+  assign url = '/support-desk/settings/saved-replies'
+  if parts.size > 0
+    assign joined = parts | join: '&'
+    assign url = url | append: '?' | append: joined
+  endif
+  if anchor != blank
+    assign url = url | append: '#' | append: anchor
+  endif
+  return url
+%}

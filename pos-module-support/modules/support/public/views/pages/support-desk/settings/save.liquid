@@ -43,5 +43,21 @@ metadata:
     assign target_section = 'statuses'
   endif
   assign target = '/support-desk/settings/' | append: target_section
+  if section == 'saved_replies'
+    # back to the same filtered list: the saved row highlighted and in view,
+    # or the editor again when the form was refused
+    assign back = null
+    assign anchor = null
+    if result.valid and context.params.delete != 'true'
+      assign back = 'saved=' | append: result.id
+      assign anchor = 'sr-row-' | append: result.id
+    elsif result.valid != true and context.params.id != blank
+      assign encoded_id = context.params.id | url_encode
+      assign back = 'edit=' | append: encoded_id
+    elsif result.valid != true
+      assign back = 'new=1'
+    endif
+    function target = 'modules/support/helpers/saved_replies_url', q: context.params.return_q, department: context.params.return_department, extra: back, anchor: anchor
+  endif
   redirect_to target
 %}
