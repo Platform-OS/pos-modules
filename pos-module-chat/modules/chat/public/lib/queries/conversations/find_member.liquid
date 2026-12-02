@@ -1,0 +1,18 @@
+{% doc %}
+  The conversation, only when the given profile takes part in it (null otherwise) - just the
+  conversation itself (kind, participant_ids, participant_read_ids, last_message_at), without
+  the participants' profiles or the messages, which queries/conversations/find_by_participant
+  adds.
+
+  @param {string} id - the conversation id
+  @param {string} participant_id - the profile that has to take part in it
+{% enddoc %}
+{% liquid
+  if id == blank or participant_id == blank
+    return null
+  endif
+
+  graphql r = 'modules/chat/conversations/find_member', id: id, participant_id: participant_id
+
+  return r.conversations.results.first
+%}

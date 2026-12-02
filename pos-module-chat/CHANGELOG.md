@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file. Dates are d
 
 ## Unreleased
 
+* Feature: group conversations - the back end, without a UI yet. `POST /api/chat/groups` starts one (`participant_uuids`), `POST /api/chat/groups/participants` adds people to one (anyone in it can, they see its whole history), `DELETE /api/chat/groups/participants` leaves one. Starting one requires the new `chat.groups.create` permission, so nothing changes until you grant it. A group has no name or admins, at most 50 people (the `CHAT_GROUP_MAX_PARTICIPANTS` constant), and its people have to pass `commands/conversations/find_or_create/check` like anyone a conversation is started with. See the README, Group conversations.
+* Feature: the `chat_participants_added` and `chat_participant_left` events, and the `conversation_joined` / `conversation_left` live notifications carrying the new unread counters.
+* Change: a conversation has a `kind` property - `group` for a group, not set for a conversation between two people (the existing ones need no migration). `queries/conversations/find_by_participants` and starting a conversation by `to_uuid` only find conversations without it, so a group with the same two people is never taken for their conversation.
+* Performance: the participants' profiles of a conversation are looked up in one query (the new `queries/participants/profiles`) instead of one `profiles/find` each - in `queries/conversations/find_by_participant`, `find_by_participants`, `commands/conversations/find_or_create/check` and the `broadcast_new_message` and `send_push_notification` consumers. A host that overrode the `queries/profiles/find` Liquid query no longer changes these profiles - an override of the `modules/user/profiles/search` GraphQL still does, as in the conversations list since v2.10.1.
+* Performance: sending a message, marking a conversation read, opening its live view and attaching a file only check that the user takes part in the conversation (the new `queries/conversations/find_member`), without loading the participants' profiles each time.
+* Change: the conversations list's GraphQL returns the last message's `autor_id`, and the conversation's `kind`.
+
 ## v3.0.0
 
 * Breaking: messages are rendered only on the server, by `modules/chat/message`, so a message looks the same however it reaches the page. The inbox no longer builds messages in the browser from data:

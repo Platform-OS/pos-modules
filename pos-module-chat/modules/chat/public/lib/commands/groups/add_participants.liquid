@@ -1,0 +1,68 @@
+{% doc %}
+  Adds people to a group conversation the current user takes part in - anyone in a group can
+  add people. They see its whole history, and it's unread for them. The people already in it are
+  skipped, so adding someone twice changes nothing.
+
+  Every change of a group's participants (this and groups/leave) takes the group's own lock
+  (commands/groups/lock) and reads the participants again under it, so two changes of the same
+  group at the same time can't overwrite each other, and the group can't grow past
+  queries/groups/max_participants. Publishes chat_participants_added with the people added.
+
+  Returns the object with `valid`, `errors`, `added_participant_ids` and `not_found` - true when
+  the current user doesn't take part in the conversation (or left it meanwhile), for a 404.
+
+  @param {object} object - { conversation_id, participant_ids } - the profile ids to add
+  @param {object} current_profile - the profile adding them, a participant of the group
+  @param {object} [conversation] - the group as queries/conversations/find_member returns it for
+    current_profile, when the caller has looked it up already (saves the check doing it again)
+{% enddoc %}
+{% liquid
+  function object = 'modules/chat/commands/groups/add_participants/build', object: object
+  function object = 'modules/chat/commands/groups/add_participants/check', object: object, current_profile: current_profile, conversation: conversation
+  if object.valid != true
+    return object
+  endif
+
+  assign added = []
+  if object.new_participant_ids.size > 0
+    function max = 'modules/chat/queries/groups/max_participants'
+
+    transaction timeout: 10
+      function _ = 'modules/chat/commands/groups/lock', id: object.conversation_id
+      # again, under the lock - someone may have been added or left since the check
+      function conversation = 'modules/chat/queries/conversations/find_member', id: object.conversation_id, participant_id: current_profile.id
+      if conversation
+        assign added = object.new_participant_ids | array_subtract: conversation.participant_ids
+        assign participant_ids = conversation.participant_ids | concat: added
+        if participant_ids.size > max
+          assign added = []
+          assign too_many = 'modules/chat/validation.group_too_large' | t: count: max
+          function object = 'modules/core/helpers/register_error', contract: object, field_name: 'participant_ids', message: too_many
+        elsif added.size > 0
+          # The people added are taken off the read list too: someone who left can still be on
+          # it - a mark-read ping (or their own message's mark_unread) checked before they left
+          # and written after. Ignored while they're out, but when they're added again the group
+          # has to be unread for them. Both lists are written whole, which is safe under the lock.
+          assign read_ids = conversation.participant_read_ids
+          if read_ids == null
+            assign read_ids = []
+          endif
+          assign read_ids = read_ids | array_subtract: added
+          graphql _ = 'modules/chat/conversations/set_participant_ids', id: conversation.id, participant_ids: participant_ids, participant_read_ids: read_ids
+        endif
+      else
+        # left the group meanwhile
+        assign object.not_found = true
+        function object = 'modules/core/helpers/register_error', contract: object, field_name: 'conversation_id', key: 'modules/chat/validation.conversation_not_found'
+      endif
+    endtransaction
+  endif
+
+  assign object.added_participant_ids = added
+  if added.size > 0
+    assign event_object = { "conversation_id": object.conversation_id, "participant_ids": added, "added_by_id": current_profile.id }
+    function _ = 'modules/core/commands/events/publish', type: 'chat_participants_added', object: event_object, delay: null, max_attempts: null
+  endif
+
+  return object
+%}

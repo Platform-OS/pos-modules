@@ -1,0 +1,38 @@
+{% doc %}
+  Whether the current user may start a group with these people: at least one other person, at
+  most queries/groups/max_participants people, and every other one has to pass
+  commands/conversations/find_or_create/check - the rule on who may contact whom, the same as
+  for a conversation between two people, so a host's overwrite of it applies to groups too.
+
+  @param {object} object - { participant_ids, participant_read_ids } as built by groups/create/build
+  @param {object} current_profile - the profile starting the group
+{% enddoc %}
+{% liquid
+  assign c = { "errors": {}, "valid": true }
+
+  assign me = [current_profile.id]
+  assign others = object.participant_ids | array_subtract: me
+  if others.size == 0
+    function c = 'modules/core/helpers/register_error', contract: c, field_name: 'participant_ids', key: 'modules/chat/validation.group_without_participants'
+  endif
+
+  function max = 'modules/chat/queries/groups/max_participants'
+  if object.participant_ids.size > max
+    assign too_many = 'modules/chat/validation.group_too_large' | t: count: max
+    function c = 'modules/core/helpers/register_error', contract: c, field_name: 'participant_ids', message: too_many
+  endif
+
+  if c.valid
+    assign contact = { "participant_ids": object.participant_ids }
+    function contact = 'modules/chat/commands/conversations/find_or_create/check', object: contact, current_profile: current_profile
+    if contact.valid != true
+      assign c.errors = c.errors | hash_merge: contact.errors
+      assign c.valid = false
+    endif
+  endif
+
+  assign object.valid = c.valid
+  assign object.errors = c.errors
+
+  return object
+%}

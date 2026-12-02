@@ -1,18 +1,26 @@
+{% doc %}
+  The conversation between exactly these people - never a group, even one with the same
+  participants (groups aren't told apart by who takes part in them).
+
+  @param {array} participant_ids - the profile ids, sorted
+  @param {boolean} [include_messages] - to add the newest messages, with their attachments
+{% enddoc %}
 {% liquid
   if participant_ids == blank or participant_ids.size < 2
     log 'Something went wrong. Not enough participants', type: 'ERROR'
     return null
   endif
 
-  graphql r = 'modules/chat/conversations/search', limit: 1, participant_ids: participant_ids, include_messages: include_messages, messages_limit: 30
+  graphql r = 'modules/chat/conversations/search', limit: 1, participant_ids: participant_ids, kind_exists: false, include_messages: include_messages, messages_limit: 30
 
   assign conversation = r.conversations.results.first
 
   if conversation
+    # all of them in one query - a group can have many
+    function profiles = 'modules/chat/queries/participants/profiles', ids: conversation.participant_ids
     assign participants = []
-
-    for participant_id in conversation.participant_ids
-      function profile = 'modules/user/queries/profiles/find', id: participant_id, user_id: null, uuid: null, first_name: null, last_name: null
+    for conversation_participant_id in conversation.participant_ids
+      assign profile = profiles | array_select: id: conversation_participant_id | first
       assign participants << profile
     endfor
 

@@ -57,6 +57,22 @@ export class ChannelClient {
     }, { message, timeoutMs });
   }
 
+  // Wait for the buffered payload whose fields have these values (compared as text, as ids can
+  // come as numbers), or null on timeout - for notifications that carry no message, like
+  // { type: 'conversation_joined', conversation_id: '12' }.
+  async collectNotificationWith(fields: Record<string, string>, timeoutMs = 10_000): Promise<any> {
+    return this.page.evaluate(async ({ fields, timeoutMs }) => {
+      const start = Date.now();
+      while (Date.now() - start < timeoutMs) {
+        const buffer: any[] = (window as any).__notif?.received ?? [];
+        const notification = buffer.find((payload) => Object.entries(fields).every(([key, value]) => String(payload?.[key]) === value));
+        if (notification) return notification;
+        await new Promise((r) => setTimeout(r, 200));
+      }
+      return null;
+    }, { fields, timeoutMs });
+  }
+
   private async ensureInbox(): Promise<void> {
     if (!this.page.url().endsWith('/inbox')) {
       await this.page.goto('/inbox');

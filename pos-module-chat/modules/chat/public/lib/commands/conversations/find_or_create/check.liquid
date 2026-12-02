@@ -1,6 +1,8 @@
 {% doc %}
   Decides whether the current user may start a new conversation with the given people,
-  before it's created - a conversation that already exists is opened regardless. By
+  before it's created - a conversation that already exists is opened regardless. Groups
+  use it too: when one is started (with all of its people) and when people are added to
+  one (with only the people added - see commands/groups). By
   default every other participant has to be able to use the chat (have `chat.inbox`), as
   they couldn't read it otherwise. Overwrite this file to add the rules of your app on
   who may contact whom (see "Overwriting a module file" in the platformOS docs); the
@@ -12,12 +14,15 @@
 {% liquid
   assign c = { "errors": {}, "valid": true }
 
+  # all of them in one query - a group can have many
+  function profiles = 'modules/chat/queries/participants/profiles', ids: object.participant_ids
+
   for participant_id in object.participant_ids
     if participant_id == current_profile.id
       continue
     endif
 
-    function participant = 'modules/user/queries/profiles/find', id: participant_id, user_id: null, uuid: null, first_name: null, last_name: null
+    assign participant = profiles | array_select: id: participant_id | first
     function can_use_chat = 'modules/chat/queries/participants/can_use_chat', profile: participant
     unless can_use_chat
       function c = 'modules/core/helpers/register_error', contract: c, field_name: 'to_id', key: 'modules/chat/validation.recipient_cannot_chat'

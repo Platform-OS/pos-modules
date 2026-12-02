@@ -1,0 +1,30 @@
+{% comment %}
+  Consumer for the `chat_participants_added` event (commands/groups/add_participants).
+
+  Tells each person added to a group, over their own `notifications-<profile id>` room, that
+  they take part in it now: `type: "conversation_joined"` with the `conversation_id` and their
+  unread counters (queries/notifications/unread) - a group with messages is unread for them, so
+  the badge goes up, and the inbox reloads its list when the count changes. Skips anyone who
+  can't use the chat, like broadcast_new_message.
+{% endcomment %}
+{% background conversation_id: event.conversation_id, participant_ids: event.participant_ids, max_attempts: 5 %}
+  {% liquid
+    function recipients = 'modules/chat/queries/participants/profiles', ids: participant_ids
+
+    for recipient in recipients
+      function can_use_chat = 'modules/chat/queries/participants/can_use_chat', profile: recipient
+      if can_use_chat
+        function unread = 'modules/chat/queries/notifications/unread', participant_id: recipient.id
+        assign payload = { "type": "conversation_joined", "conversation_id": conversation_id }
+        assign payload = payload | hash_merge: unread
+
+        assign notification_room = 'notifications-' | append: recipient.id
+        # platformos-check-disable GraphqlInForLoop
+        graphql _notification = 'modules/chat/notifications/broadcast', room_id: notification_room, payload: payload
+        # platformos-check-enable GraphqlInForLoop
+      endif
+    endfor
+  %}
+{% endbackground %}
+
+{% return 'scheduled' %}

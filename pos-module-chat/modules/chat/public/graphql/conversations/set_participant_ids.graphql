@@ -1,0 +1,19 @@
+# both lists at once - only called under the group's lock (commands/groups/lock), which every
+# change of a group's participants takes, after reading them under it: nothing else changes the
+# row meanwhile (mark_read / mark_unread wait for the lock too), so nothing is overwritten
+mutation set_participant_ids($id: ID!, $participant_ids: [String!]!, $participant_read_ids: [String!]!) {
+  record_update(
+    id: $id
+    record: {
+      properties: [
+        { name: "participant_ids", value_array: $participant_ids }
+        { name: "participant_read_ids", value_array: $participant_read_ids }
+      ]
+    }
+  ) {
+    id
+    kind: property(name: "kind")
+    participant_ids: property_array(name: "participant_ids")
+    participant_read_ids: property_array(name: "participant_read_ids")
+  }
+}
