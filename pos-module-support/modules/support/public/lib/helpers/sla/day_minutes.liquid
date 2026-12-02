@@ -1,0 +1,33 @@
+{% doc %}
+  Minutes in one working day of a policy's business hours, for the editor's
+  plain-language hints: the most common opening-window length across the
+  week (ties go to the longer one), so Mon-Fri 09:00-17:00 with a short
+  Saturday is still 480. 0 when no day is open: helpers/sla/add_minutes
+  then counts business targets around the clock.
+  @param {object} hours - { days: { mon: ["09:00","17:00"], … } }
+{% enddoc %}
+{% liquid
+  assign counts = {}
+  assign best = 0
+  assign best_count = 0
+  for pair in hours.days
+    assign window = pair[1]
+    if window.size == 2
+      assign open_parts = window[0] | split: ':'
+      assign close_parts = window[1] | split: ':'
+      assign open_at = open_parts[0] | times: 60 | plus: open_parts[1]
+      assign close_at = close_parts[0] | times: 60 | plus: close_parts[1]
+      assign length = close_at | minus: open_at
+      if length > 0
+        assign key = length | append: ''
+        assign seen = counts[key] | default: 0 | plus: 1
+        assign counts[key] = seen
+        if seen > best_count or seen == best_count and length > best
+          assign best = length
+          assign best_count = seen
+        endif
+      endif
+    endif
+  endfor
+  return best
+%}

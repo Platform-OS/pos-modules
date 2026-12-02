@@ -1,0 +1,32 @@
+{% doc %}
+  Deletes an SLA policy that nothing uses. The default policy is refused
+  (departments without a policy fall back to it), and so is a policy still
+  chosen by a department or an organization: deleting it would silently move
+  their tickets to the default targets, so the admin reassigns them first.
+  Returns { valid, error, notice }.
+  @param {string} id - The policy
+{% enddoc %}
+{% liquid
+  assign result = { "valid": false, "error": null, "notice": "modules/support/settings.policy_deleted" }
+  if id == blank
+    assign result.error = 'modules/support/settings.errors.not_found'
+    return result
+  endif
+  function overview = 'modules/support/queries/sla/overview'
+  assign policy = overview.by_id[id]
+  if policy == blank
+    assign result.error = 'modules/support/settings.errors.not_found'
+    return result
+  endif
+  if policy.is_default
+    assign result.error = 'modules/support/settings.errors.policy_default'
+    return result
+  endif
+  if policy.departments.size > 0 or policy.organizations > 0
+    assign result.error = 'modules/support/settings.errors.policy_in_use'
+    return result
+  endif
+  graphql d = 'modules/support/sla_policies/delete', id: policy.id
+  assign result.valid = true
+  return result
+%}

@@ -109,8 +109,11 @@
       }
       pop.style.left = '';
       pop.style.top = '';
-      if (sheet) document.body.append(backdrop);
-      document.body.append(pop);
+      // inside a modal <dialog> the rest of the page is inert and drawn below
+      // it, so the list goes into the dialog (position: fixed still places it)
+      const host = (anchor.closest && anchor.closest('dialog[open]')) || document.body;
+      if (sheet) host.append(backdrop);
+      host.append(pop);
       place();
       document.addEventListener('pointerdown', onOutside, true);
       document.addEventListener('scroll', onScroll, true);

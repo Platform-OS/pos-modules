@@ -1,11 +1,32 @@
 {% doc %}
   Saves an SLA policy: targets in minutes per priority (blank = none) with
   calendar or business hours, and business hours (time zone, a window per
-  weekday, holidays). Returns { valid, error, notice }.
-  @param {object} params - id?, name, p0_first … p3_resolution, p0_hours …, tz, mon_open, mon_close …, holidays
+  weekday, holidays). op=create and op=delete go to commands/sla_policies.
+  Returns { valid, error, notice, id }.
+  @param {object} params - op?, id?, name, p0_first … p3_resolution, p0_hours …, tz, mon_open, mon_close …, holidays
 {% enddoc %}
 {% liquid
-  assign result = { "valid": false, "error": null, "notice": "modules/support/settings.saved" }
+  case params.op
+    when 'create'
+      function result = 'modules/support/commands/sla_policies/create', params: params
+      return result
+    when 'delete'
+      function result = 'modules/support/commands/sla_policies/delete', id: params.id
+      return result
+  endcase
+
+  assign result = { "valid": false, "error": null, "notice": "modules/support/settings.saved", "id": null }
+  # an edit must name a policy that still exists (a blank id would create one)
+  if params.id != blank
+    assign ids = []
+    assign ids << params.id
+    graphql existing = 'modules/support/sla_policies/search', ids: ids, limit: 1
+    if existing.records.results.size == 0
+      assign result.error = 'modules/support/settings.errors.not_found'
+      return result
+    endif
+    assign result.id = params.id
+  endif
   assign name = params.name | strip
   if name == blank
     assign result.error = 'modules/support/settings.errors.label'
@@ -132,6 +153,7 @@
     assign values.is_default = false
     function props = 'modules/support/helpers/props', values: values
     graphql r = 'modules/support/records/create_one', table: 'modules/support/sla_policy', properties: props
+    assign result.id = r.record.id
   endif
   assign result.valid = true
   return result

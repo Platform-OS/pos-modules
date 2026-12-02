@@ -43,5 +43,17 @@ metadata:
     assign target_section = 'statuses'
   endif
   assign target = '/support-desk/settings/' | append: target_section
+  # SLA policies: a saved or new policy opens in its editor; a refused edit or
+  # delete goes back to it; a refused new policy reopens the dialog
+  if section == 'sla'
+    if result.valid and context.params.op != 'delete' and result.id != blank
+      assign target = '/support-desk/settings/sla/' | append: result.id
+    elsif result.valid == false and context.params.op == 'create'
+      assign target = '/support-desk/settings/sla?new=1'
+    elsif result.valid == false and context.params.id != blank and result.error != 'modules/support/settings.errors.not_found'
+      assign posted_id = context.params.id | url_encode
+      assign target = '/support-desk/settings/sla/' | append: posted_id
+    endif
+  endif
   redirect_to target
 %}

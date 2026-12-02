@@ -1,0 +1,45 @@
+{% doc %}
+  A target in plain words for the SLA policy editor ("= 3 working days",
+  "= 2 hours 30 min"). Business targets count working days of day_minutes
+  each; calendar targets, or business ones with no opening hours (counted
+  around the clock, see helpers/sla/add_minutes), count 24-hour days.
+  pos-support-sla.js recomputes the same text as the fields change.
+  @param {number} minutes - The target, blank for none
+  @param {string} mode - business | calendar
+  @param {number} [day_minutes] - From helpers/sla/day_minutes; 0 or blank: no opening hours
+{% enddoc %}
+{% liquid
+  if minutes == blank
+    assign text = 'modules/support/settings.sla_hint.none' | t
+    return text
+  endif
+  assign total = minutes | plus: 0
+  assign day = day_minutes | default: 0 | plus: 0
+  assign day_key = 'modules/support/settings.sla_hint.working_days'
+  if mode == 'calendar' or day < 1
+    assign day = 1440
+    assign day_key = 'modules/support/settings.sla_hint.days'
+  endif
+
+  assign parts = []
+  assign rest = total
+  if total >= day
+    assign days = total | divided_by: day
+    assign rest = total | modulo: day
+    assign part = day_key | t: count: days
+    assign parts << part
+  endif
+  assign hours = rest | divided_by: 60
+  assign rest = rest | modulo: 60
+  if hours > 0
+    assign part = 'modules/support/settings.sla_hint.hours' | t: count: hours
+    assign parts << part
+  endif
+  if rest > 0
+    assign part = 'modules/support/settings.sla_hint.minutes' | t: count: rest
+    assign parts << part
+  endif
+  assign joined = parts | join: ' '
+  assign text = 'modules/support/settings.sla_hint.equals' | t: text: joined
+  return text
+%}

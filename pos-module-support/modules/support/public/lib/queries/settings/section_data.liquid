@@ -31,11 +31,12 @@
       assign data.statuses = statuses.list
       assign data.edit = statuses.by_id[edit_id]
     when 'sla'
-      for item in data.policies
-        if item.id == edit_id or edit_id == blank and item.is_default
-          assign data.edit = item
-        endif
-      endfor
+      # the list, or one policy's editor (edit_id) with where it is used
+      function overview = 'modules/support/queries/sla/overview'
+      assign data.overview = overview
+      if edit_id != blank
+        assign data.edit = overview.by_id[edit_id]
+      endif
     when 'saved_replies'
       graphql replies = 'modules/support/saved_replies/search', limit: 100
       assign data.saved_replies = replies.records.results

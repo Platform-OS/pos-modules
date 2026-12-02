@@ -1,0 +1,188 @@
+{% doc %}
+  Settings → SLA and hours → one policy: name, targets with a plain-language
+  hint under each, business hours and holidays, where the policy is used,
+  Duplicate and Delete. pos-support-sla.js keeps the hints current and shows
+  "Unsaved changes"; without it the hints show the saved values.
+  @param {object} data - From queries/settings/section_data (section sla, edit_id)
+{% enddoc %}
+{% liquid
+  assign edit = data.edit
+  assign priorities = "p0,p1,p2,p3" | split: ','
+  assign kinds = "first,next,resolution" | split: ','
+  assign days = "mon,tue,wed,thu,fri,sat,sun" | split: ','
+  assign hours = edit.business_hours
+  function day_minutes = 'modules/support/helpers/sla/day_minutes', hours: hours
+
+  assign names = edit.departments | map: 'name' | join: ', '
+  if edit.is_default and names == blank
+    assign used_line = 'modules/support/settings.used_by_fallback_only' | t
+  elsif edit.is_default
+    assign used_line = 'modules/support/settings.used_by_default' | t_escape: names: names
+  elsif names != blank
+    assign used_line = 'modules/support/settings.used_by_list' | t_escape: names: names
+  else
+    assign used_line = 'modules/support/settings.used_by_none' | t
+  endif
+  assign in_use = false
+  if edit.departments.size > 0 or edit.organizations > 0 or edit.is_default
+    assign in_use = true
+  endif
+  assign delete_blocked = null
+  if edit.is_default
+    assign delete_blocked = 'modules/support/settings.delete_default_why'
+  elsif edit.departments.size > 0 or edit.organizations > 0
+    assign delete_blocked = 'modules/support/settings.delete_in_use_why'
+  endif
+  assign day_markup = '<span data-support-sla-day>' | append: day_minutes | append: '</span>'
+%}
+{% render 'modules/support/settings/nav', current: 'sla' %}
+<div class="pos-support-steps">
+  <nav class="pos-support-crumbs" aria-label="{{ 'modules/support/settings.sla_policies' | t }}">
+    <a href="/support-desk/settings/sla">{% render 'modules/support/icon', name: 'arrow-left', size: 'sm' %}{{ 'modules/support/settings.all_policies' | t }}</a>
+  </nav>
+  <div class="pos-support-page-head pos-support-sla-head">
+    <div>
+      <h1 class="pos-heading-2">{{ edit.name }}{% if edit.is_default %} <span class="pos-tag">{{ 'modules/support/settings.default_badge' | t }}</span>{% endif %}</h1>
+      <p class="pos-supplementary">
+        {{ used_line }}
+        {% if edit.organizations > 0 %}{{ 'modules/support/settings.used_by_organizations' | t: count: edit.organizations }}{% endif %}
+        {% if in_use %}{{ 'modules/support/settings.changes_apply' | t }}{% endif %}
+        <a href="/support-desk/settings/departments">{{ 'modules/support/settings.manage_in_departments' | t }}</a>
+      </p>
+    </div>
+    <div class="pos-support-actions">
+      <a class="pos-button" href="/support-desk/settings/sla?new=1&amp;from={{ edit.id }}#sla-new">{{ 'modules/support/settings.duplicate' | t }}</a>
+      {% if delete_blocked %}
+        <button type="button" class="pos-button pos-button-danger" aria-disabled="true" aria-describedby="sla-delete-why">{{ 'modules/support/settings.delete' | t }}</button>
+      {% else %}
+        <form action="/support-desk/settings/save" method="post">
+          <input type="hidden" name="authenticity_token" value="{{ context.authenticity_token }}">
+          <input type="hidden" name="section" value="sla">
+          <input type="hidden" name="op" value="delete">
+          <input type="hidden" name="id" value="{{ edit.id }}">
+          <button type="submit" class="pos-button pos-button-danger" data-support-confirm="{{ 'modules/support/settings.delete_policy_confirm' | t }}">{{ 'modules/support/settings.delete' | t }}</button>
+        </form>
+      {% endif %}
+    </div>
+  </div>
+  {% if delete_blocked %}<p class="pos-supplementary pos-support-sla-delete-why" id="sla-delete-why">{{ delete_blocked | t }}</p>{% endif %}
+
+  <form action="/support-desk/settings/save" method="post" class="pos-form" data-support-sla-editor
+    data-hint-none="{{ 'modules/support/settings.sla_hint.none' | t }}"
+    data-hint-equals="{{ 'modules/support/settings.sla_hint.equals' | t: text: '{t}' }}"
+    data-hint-minutes="{{ 'modules/support/settings.sla_hint.minutes' | t: count: 999999 }}"
+    data-hint-hours-one="{{ 'modules/support/settings.sla_hint.hours.one' | t: count: 999999 }}"
+    data-hint-hours-other="{{ 'modules/support/settings.sla_hint.hours.other' | t: count: 999999 }}"
+    data-hint-working-days-one="{{ 'modules/support/settings.sla_hint.working_days.one' | t: count: 999999 }}"
+    data-hint-working-days-other="{{ 'modules/support/settings.sla_hint.working_days.other' | t: count: 999999 }}"
+    data-hint-days-one="{{ 'modules/support/settings.sla_hint.days.one' | t: count: 999999 }}"
+    data-hint-days-other="{{ 'modules/support/settings.sla_hint.days.other' | t: count: 999999 }}">
+    <input type="hidden" name="authenticity_token" value="{{ context.authenticity_token }}">
+    <input type="hidden" name="section" value="sla">
+    <input type="hidden" name="id" value="{{ edit.id }}">
+    <section class="pos-card pos-support-step">
+      <fieldset class="pos-support-settings-form"><label for="sla-name">{{ 'modules/support/settings.name' | t }}</label><input id="sla-name" name="name" value="{{ edit.name }}" maxlength="80" required></fieldset>
+    </section>
+    <section class="pos-card pos-support-step" aria-labelledby="sla-targets-title">
+      <div>
+        <h2 class="pos-heading-3" id="sla-targets-title">{{ 'modules/support/settings.targets_title' | t }}</h2>
+        <p class="pos-supplementary" id="sla-targets-help">
+          {{ 'modules/support/settings.targets_blank' | t }}
+          <span data-support-sla-day-help="business" {% if day_minutes == 0 %}hidden{% endif %}>{{ 'modules/support/settings.targets_day' | t: minutes: day_markup }}</span>
+          <span data-support-sla-day-help="none" {% if day_minutes > 0 %}hidden{% endif %}>{{ 'modules/support/settings.targets_no_hours' | t }}</span>
+        </p>
+      </div>
+      <div class="pos-support-table-wrap">
+        <table class="pos-support-table pos-support-matrix pos-support-sla-matrix">
+          <caption class="pos-support-sr-only">{{ 'modules/support/settings.targets' | t }}</caption>
+          <thead><tr><th scope="col">{{ 'modules/support/queue.priority' | t }}</th>{% for k in kinds %}<th scope="col">{{ 'modules/support/settings.target_' | append: k | t }}</th>{% endfor %}<th scope="col">{{ 'modules/support/settings.clock' | t }}</th></tr></thead>
+          <tbody>
+            {% for p in priorities %}
+              {% assign target = edit.targets[p] %}
+              {% assign mode = target.hours | default: 'business' %}
+              {% assign p_label = p | upcase %}
+              <tr>
+                <th scope="row">{{ p_label }}</th>
+                {% for k in kinds %}
+                  {% assign field = p | append: '_' | append: k %}
+                  {% assign kind_label = 'modules/support/settings.target_' | append: k | t %}
+                  {% function hint = 'modules/support/helpers/sla/duration_hint', minutes: target[k], mode: mode, day_minutes: day_minutes %}
+                  <td>
+                    <label class="pos-support-sr-only" for="{{ field }}">{{ 'modules/support/settings.target_label' | t: priority: p_label, kind: kind_label }}</label>
+                    <span class="pos-support-sla-input"><input id="{{ field }}" type="number" min="1" max="525600" step="1" inputmode="numeric" name="{{ field }}" value="{{ target[k] }}" placeholder="—" aria-describedby="{{ field }}-hint" data-support-sla-target="{{ p }}"><span class="pos-support-sla-unit" aria-hidden="true">{{ 'modules/support/settings.min_unit' | t }}</span></span>
+                    <span class="pos-support-sla-hint" id="{{ field }}-hint">{{ hint }}</span>
+                  </td>
+                {% endfor %}
+                {% assign mode_field = p | append: '_hours' %}
+                <td><label class="pos-support-sr-only" for="{{ mode_field }}">{{ p | upcase }} {{ 'modules/support/settings.clock' | t }}</label>
+                  <select id="{{ mode_field }}" name="{{ mode_field }}" data-support-sla-mode="{{ p }}"><option value="business" {% if mode != 'calendar' %}selected{% endif %}>{{ 'modules/support/settings.business' | t }}</option><option value="calendar" {% if mode == 'calendar' %}selected{% endif %}>{{ 'modules/support/settings.calendar' | t }}</option></select></td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+    <section class="pos-card pos-support-step">
+      <h2 class="pos-heading-3">{{ 'modules/support/settings.business_hours' | t }}</h2>
+      <fieldset class="pos-support-settings-form"><label for="sla-tz">{{ 'modules/support/settings.time_zone' | t }}</label><input id="sla-tz" name="tz" value="{{ hours.tz | default: 'UTC' }}" placeholder="America/Chicago"></fieldset>
+      <div class="pos-support-table-wrap">
+        <table class="pos-support-table pos-support-matrix">
+          <thead><tr><th scope="col">{{ 'modules/support/settings.day' | t }}</th><th scope="col">{{ 'modules/support/settings.opens' | t }}</th><th scope="col">{{ 'modules/support/settings.closes' | t }}</th></tr></thead>
+          <tbody>
+            {% for day in days %}
+              {% assign window = hours.days[day] %}
+              <tr>
+                <th scope="row">{{ 'modules/support/settings.days.' | append: day | t }}</th>
+                <td><input type="time" name="{{ day }}_open" value="{{ window[0] }}" data-support-sla-open="{{ day }}" aria-label="{{ 'modules/support/settings.days.' | append: day | t }} {{ 'modules/support/settings.opens' | t }}"></td>
+                <td><input type="time" name="{{ day }}_close" value="{{ window[1] }}" data-support-sla-close="{{ day }}" aria-label="{{ 'modules/support/settings.days.' | append: day | t }} {{ 'modules/support/settings.closes' | t }}"></td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+    {%- comment -%}
+      Holidays one at a time: the list with a Remove button per day and an
+      Add form. The buttons send the whole form (the policy saves as one), so
+      it works without JavaScript; the current list travels in one hidden field.
+    {%- endcomment -%}
+    <section class="pos-card pos-support-step" aria-labelledby="sla-holidays-title">
+      <h2 class="pos-heading-3" id="sla-holidays-title">{{ 'modules/support/settings.holidays_title' | t }}</h2>
+      <p class="pos-supplementary">{{ 'modules/support/settings.holidays_help' | t }}</p>
+      <input type="hidden" name="holidays" value="{{ hours.holidays | join: ',' }}">
+      {% if hours.holidays.size > 0 %}
+        <div class="pos-support-table-wrap">
+          <table class="pos-support-table">
+            <thead><tr><th scope="col">{{ 'modules/support/settings.holiday_date' | t }}</th><th scope="col">{{ 'modules/support/settings.holiday_name' | t }}</th><th scope="col"><span class="pos-support-sr-only">{{ 'modules/support/settings.holiday_remove' | t }}</span></th></tr></thead>
+            <tbody>
+              {% for day in hours.holidays %}
+                {% assign holiday_label = hours.holiday_names[day] %}
+                <tr>
+                  <td>{{ day | to_date | strftime: '%a, %b %-d, %Y' }}</td>
+                  <td>
+                    <label class="pos-support-sr-only" for="holiday-name-{{ day }}">{{ 'modules/support/settings.holiday_name' | t }} {{ day }}</label>
+                    <input id="holiday-name-{{ day }}" name="holiday_name_{{ day }}" value="{{ holiday_label }}" maxlength="60">
+                  </td>
+                  <td><button type="submit" class="pos-button pos-button-small pos-button-ghost" name="remove_holiday" value="{{ day }}" formnovalidate aria-label="{{ 'modules/support/settings.holiday_remove' | t }} {{ day }}">{{ 'modules/support/settings.holiday_remove' | t }}</button></td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      {% else %}
+        <p class="pos-supplementary">{{ 'modules/support/settings.holidays_none' | t }}</p>
+      {% endif %}
+      <div class="pos-support-inline-form">
+        <fieldset><label for="sla-add-holiday">{{ 'modules/support/settings.holiday_date' | t }}</label><input id="sla-add-holiday" type="date" name="add_holiday"></fieldset>
+        <fieldset><label for="sla-add-holiday-name">{{ 'modules/support/settings.holiday_name' | t }}</label><input id="sla-add-holiday-name" name="add_holiday_name" maxlength="60" placeholder="{{ 'modules/support/settings.holiday_name_example' | t }}"></fieldset>
+        <button type="submit" class="pos-button" name="add" value="holiday">{% render 'modules/support/icon', name: 'plus', size: 'sm' %}{{ 'modules/support/settings.holiday_add' | t }}</button>
+      </div>
+    </section>
+    <div class="pos-support-form-actions pos-support-sla-save">
+      <span class="pos-support-sla-dirty" data-support-sla-dirty role="status"><span hidden>{% render 'modules/support/icon', name: 'circle-dot', size: 'sm' %}{{ 'modules/support/settings.unsaved_changes' | t }}</span></span>
+      <a class="pos-button" href="/support-desk/settings/sla">{{ 'modules/support/settings.cancel' | t }}</a>
+      <button type="submit" class="pos-button pos-button-primary">{{ 'modules/support/settings.save_policy' | t }}</button>
+    </div>
+  </form>
+</div>
+<script defer src="{{ 'modules/support/js/pos-support-sla.js' | asset_url }}"></script>

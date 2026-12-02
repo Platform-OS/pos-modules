@@ -1,0 +1,56 @@
+{% doc %}
+  Creates an SLA policy from the "New policy" dialog: a copy of an existing
+  policy (its targets and business hours) or a blank one (no targets, the
+  default policy's business hours, so business-hours targets added later
+  count working time). Never the default. Returns { valid, error, notice, id }.
+  @param {object} params - name, start (copy | blank), copy_id
+{% enddoc %}
+{% liquid
+  assign result = { "valid": false, "error": null, "notice": "modules/support/settings.policy_created", "id": null }
+  assign name = params.name | strip
+  if name == blank
+    assign result.error = 'modules/support/settings.errors.label'
+    return result
+  endif
+
+  assign source_id = null
+  if params.start == 'copy'
+    assign source_id = params.copy_id | strip
+    if source_id == blank
+      assign result.error = 'modules/support/settings.errors.policy_source'
+      return result
+    endif
+  elsif params.start != 'blank'
+    assign result.error = 'modules/support/settings.errors.policy_source'
+    return result
+  endif
+
+  function overview = 'modules/support/queries/sla/overview'
+  if source_id
+    assign source = overview.by_id[source_id]
+  else
+    assign source = overview.by_id[overview.default_id]
+  endif
+  if source == blank
+    assign result.error = 'modules/support/settings.errors.not_found'
+    return result
+  endif
+
+  assign targets = source.targets
+  if source_id == null
+    assign targets = {}
+    assign priorities = "p0,p1,p2,p3" | split: ','
+    for priority in priorities
+      assign targets[priority] = { "first": null, "next": null, "resolution": null, "hours": "business" }
+    endfor
+  endif
+  assign values = { "is_default": false }
+  assign values.name = name | truncate: 80, ''
+  assign values.targets = targets | json
+  assign values.business_hours = source.business_hours | json
+  function props = 'modules/support/helpers/props', values: values
+  graphql r = 'modules/support/records/create_one', table: 'modules/support/sla_policy', properties: props
+  assign result.id = r.record.id
+  assign result.valid = true
+  return result
+%}
