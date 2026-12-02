@@ -19,11 +19,21 @@
   assign url = settings.base_url | append: '/support-desk/join/verify?token=' | append: user.token | append: '&email=' | append: encoded_email
   function brand = 'modules/support/helpers/branding'
   assign heading = 'modules/support/join.email_heading' | t: brand: brand.app_name
-  assign body = 'modules/support/join.email_body' | t
+  assign body = 'modules/support/join.email_body' | t: brand: brand.app_name
   assign label = 'modules/support/join.email_button' | t
+  assign steps = []
+  assign step_keys = 'confirm,request,decide,notify' | split: ','
+  for key in step_keys
+    assign step_key = 'modules/support/join.email_steps.' | append: key
+    assign step = step_key | t
+    assign steps << step
+  endfor
+  assign expiry = 'modules/support/join.email_expiry' | t
+  assign reason = 'modules/support/join.email_reason' | t: brand: brand.app_name
   capture html
-    render 'modules/support/emails/team', brand: brand, heading: heading, body: body, link: url, link_label: label
+    render 'modules/support/emails/team', brand: brand, heading: heading, body: body, link: url, link_label: label, steps: steps, expiry: expiry, reason: reason
   endcapture
-  function _ = 'modules/support/commands/email/send_simple', to_email: address, to_name: null, subject: heading, html: html, text: url
+  function text = 'modules/support/helpers/team/email_text', brand: brand, heading: heading, body: body, steps: steps, link: url, link_label: label, expiry: expiry, reason: reason
+  function _ = 'modules/support/commands/email/send_simple', to_email: address, to_name: null, subject: heading, html: html, text: text
   return true
 %}

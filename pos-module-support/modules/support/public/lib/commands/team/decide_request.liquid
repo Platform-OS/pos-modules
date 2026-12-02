@@ -69,10 +69,12 @@
       assign link = settings.base_url | append: '/support-desk'
       assign label = 'modules/support/team.emails.open_desk' | t
     endif
+    assign reason = 'modules/support/team.emails.decided_reason' | t: brand: brand.app_name
     capture html
-      render 'modules/support/emails/team', brand: brand, heading: heading, body: body, link: link, link_label: label
+      render 'modules/support/emails/team', brand: brand, heading: heading, body: body, link: link, link_label: label, steps: null, expiry: null, reason: reason
     endcapture
-    function _ = 'modules/support/commands/email/send_simple', to_email: profile.email, to_name: profile.name, subject: heading, html: html, text: heading
+    function text = 'modules/support/helpers/team/email_text', brand: brand, heading: heading, body: body, steps: null, link: link, link_label: label, expiry: null, reason: reason
+    function _ = 'modules/support/commands/email/send_simple', to_email: profile.email, to_name: profile.name, subject: heading, html: html, text: text
   endif
   assign result.valid = true
   return result

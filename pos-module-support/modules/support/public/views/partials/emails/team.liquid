@@ -1,17 +1,103 @@
 {% doc %}
-  Team email (invite, added, access requested, access decided). Inline CSS.
+  The branded frame of account and team emails (join confirmation, password
+  reset, invite, access requested, access decided): brand bar (logo, or the
+  initial in the brand colour, and the app name), heading, body, optional
+  "What happens next" steps, button with a plain fallback link, expiry, and
+  a footer saying why the person got it. Table layout and inline CSS only, so
+  Gmail and Outlook render it; helpers/team/email_text builds the text part.
   @param {object} brand - From helpers/branding
   @param {string} heading - Heading line
   @param {string} body - Paragraph
   @param {string} [link] - Button URL
   @param {string} [link_label] - Button text
+  @param {string[]} [steps] - "What happens next" steps
+  @param {string} [expiry] - How long the link works
+  @param {string} [reason] - Why the person got it; a generic line when none
 {% enddoc %}
+{% liquid
+  assign accent = '#1f6feb'
+  if brand.theme_color != blank
+    function shift = 'modules/support/helpers/brand_shift', hex: brand.theme_color
+    if shift.brand != blank
+      assign accent = shift.brand
+    endif
+  endif
+  assign logo = null
+  if brand.logo_url contains 'http'
+    assign logo = brand.logo_url
+  endif
+  if reason == blank
+    assign reason = 'modules/support/emails.default_reason' | t: brand: brand.app_name
+  endif
+  assign font = 'Arial,Helvetica,sans-serif'
+%}
 <!DOCTYPE html>
 <html lang="en">
-  <body style="margin:0;padding:16px;font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.5;color:#1f2328;">
-    <p style="margin:0 0 4px;color:#6b7280;font-size:12px;">{{ brand.app_name }}</p>
-    <h1 style="margin:0 0 8px;font-size:18px;">{{ heading }}</h1>
-    <p style="margin:0 0 16px;">{{ body }}</p>
-    {% if link %}<p style="margin:0;"><a href="{{ link }}" style="display:inline-block;padding:8px 14px;border-radius:6px;background:{{ brand.theme_color | default: '#1f6feb' }};color:#ffffff;text-decoration:none;">{{ link_label }}</a></p>{% endif %}
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="light">
+    <meta name="supported-color-schemes" content="light">
+    <title>{{ heading }}</title>
+  </head>
+  <body style="margin:0;padding:0;background-color:#f3f4f6;">
+    <div style="display:none;max-height:0;overflow:hidden;mso-hide:all;">{{ body }}</div>
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#f3f4f6;">
+      <tr>
+        <td align="center" style="padding:24px 12px;">
+          <table role="presentation" width="560" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:560px;background-color:#ffffff;border:1px solid #e5e7eb;border-top:4px solid {{ accent }};border-radius:8px;">
+            <tr>
+              <td style="padding:20px 32px;border-bottom:1px solid #e5e7eb;font-family:{{ font }};">
+                <table role="presentation" cellpadding="0" cellspacing="0" border="0">
+                  <tr>
+                    {% if logo %}
+                      {% # the logo's proportions are unknown: a fixed width would stretch it in Outlook %}
+                      {% # platformos-check-disable ImgWidthAndHeight %}
+                      <td style="vertical-align:middle;"><img src="{{ logo }}" alt="{{ brand.app_name }}" height="28" style="display:block;height:28px;width:auto;max-width:180px;border:0;"></td>
+                      {% # platformos-check-enable ImgWidthAndHeight %}
+                    {% else %}
+                      <td width="32" height="32" align="center" style="width:32px;height:32px;background-color:{{ accent }};border-radius:6px;color:#ffffff;font-family:{{ font }};font-size:16px;font-weight:bold;line-height:32px;">{{ brand.initial }}</td>
+                      <td style="padding-left:10px;vertical-align:middle;font-family:{{ font }};font-size:15px;font-weight:bold;color:#1f2328;">{{ brand.app_name }}</td>
+                    {% endif %}
+                  </tr>
+                </table>
+              </td>
+            </tr>
+            <tr>
+              <td style="padding:28px 32px 8px;font-family:{{ font }};font-size:15px;line-height:1.6;color:#1f2328;">
+                <h1 style="margin:0 0 12px;font-family:{{ font }};font-size:22px;line-height:1.3;color:#1f2328;">{{ heading }}</h1>
+                <p style="margin:0 0 20px;">{{ body }}</p>
+                {% if steps.size > 0 %}
+                  <h2 style="margin:0 0 8px;font-family:{{ font }};font-size:15px;line-height:1.4;color:#1f2328;">{{ 'modules/support/emails.next_steps' | t }}</h2>
+                  <ol style="margin:0 0 24px;padding-left:22px;">
+                    {% for step in steps %}<li style="margin:0 0 4px;">{{ step }}</li>{% endfor %}
+                  </ol>
+                {% endif %}
+              </td>
+            </tr>
+            {% if link != blank %}
+              <tr>
+                <td style="padding:0 32px 24px;font-family:{{ font }};">
+                  <table role="presentation" cellpadding="0" cellspacing="0" border="0">
+                    <tr>
+                      <td align="center" bgcolor="{{ accent }}" style="border-radius:6px;background-color:{{ accent }};">
+                        <a href="{{ link }}" style="display:inline-block;padding:12px 22px;font-family:{{ font }};font-size:15px;font-weight:bold;line-height:1.2;color:#ffffff;text-decoration:none;border-radius:6px;">{{ link_label }}</a>
+                      </td>
+                    </tr>
+                  </table>
+                  {% if expiry != blank %}<p style="margin:16px 0 0;font-family:{{ font }};font-size:14px;line-height:1.5;color:#4b5563;">{{ expiry }}</p>{% endif %}
+                  <p style="margin:16px 0 0;font-family:{{ font }};font-size:13px;line-height:1.5;color:#4b5563;">{{ 'modules/support/emails.link_fallback' | t }}<br><a href="{{ link }}" style="color:{{ accent }};word-break:break-all;">{{ link }}</a></p>
+                </td>
+              </tr>
+            {% endif %}
+          </table>
+          <table role="presentation" width="560" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:560px;">
+            <tr>
+              <td style="padding:16px 32px 0;font-family:{{ font }};font-size:12px;line-height:1.5;color:#4b5563;text-align:center;">{{ reason }}</td>
+            </tr>
+          </table>
+        </td>
+      </tr>
+    </table>
   </body>
 </html>

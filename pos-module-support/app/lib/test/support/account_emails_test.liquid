@@ -1,0 +1,70 @@
+{% doc %}
+  @param {object} contract - The test contract object
+{% enddoc %}
+{% liquid
+  # UX review: account emails share the branded frame, with steps, a fallback link, the expiry and why it was sent
+  function brand = 'modules/support/helpers/branding'
+  assign brand = brand | hash_merge: app_name: 'Harbor <b>City</b>', initial: 'H', logo_url: null
+  assign steps = 'First step,Second step' | split: ','
+  assign link = 'https://desk.example.com/support-desk/join/verify?token=abc&email=a%40example.com'
+  capture out
+    render 'modules/support/emails/team', brand: brand, heading: 'Confirm <script>x</script>', body: 'Body text', link: link, link_label: 'Confirm my email', steps: steps, expiry: 'Works for 24 hours.', reason: 'Because you signed up.'
+  endcapture
+
+  assign ok = out | matches: '<table role="presentation"'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: ok, expected: true, field_name: 'table layout for Gmail and Outlook'
+  assign ok = out | matches: '<script>'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: ok, expected: false, field_name: 'heading is escaped'
+  assign ok = out | matches: 'Harbor &lt;b&gt;City'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: ok, expected: true, field_name: 'brand name in the bar, escaped'
+  assign next_label = 'modules/support/emails.next_steps' | t
+  assign ok = false
+  if out contains next_label and out contains '<li style="margin:0 0 4px;">Second step</li>'
+    assign ok = true
+  endif
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: ok, expected: true, field_name: 'what happens next lists the steps'
+  assign ok = out | matches: 'word-break:break-all;">https://desk\.example\.com/support-desk/join/verify\?token=abc&amp;email='
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: ok, expected: true, field_name: 'the link is also printed as plain fallback text'
+  assign ok = false
+  if out contains 'Works for 24 hours.' and out contains 'Because you signed up.'
+    assign ok = true
+  endif
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: ok, expected: true, field_name: 'expiry and the reason footer are shown'
+
+  # no link: no button, no fallback; no reason: the generic footer
+  capture plain
+    render 'modules/support/emails/team', brand: brand, heading: 'Declined', body: 'Ask an admin.', link: null, link_label: null, steps: null, expiry: null, reason: null
+  endcapture
+  assign ok = plain | matches: 'word-break:break-all|<a href='
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: ok, expected: false, field_name: 'no button or fallback link without a link'
+  assign ok = plain | matches: next_label
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: ok, expected: false, field_name: 'no steps heading without steps'
+  assign ok = plain | matches: 'getting this email from Harbor'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: ok, expected: true, field_name: 'generic reason when none is given'
+
+  # the text part carries the same content, unescaped
+  function text = 'modules/support/helpers/team/email_text', brand: brand, heading: 'Confirm', body: 'Body text', steps: steps, link: link, link_label: 'Confirm my email', expiry: 'Works for 24 hours.', reason: 'Because you signed up.'
+  assign ok = false
+  if text contains '1. First step' and text contains '2. Second step' and text contains link and text contains 'Works for 24 hours.' and text contains 'Because you signed up.'
+    assign ok = true
+  endif
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: ok, expected: true, field_name: 'text part has steps, raw link, expiry and reason'
+  assign ok = text | matches: '&amp;'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: ok, expected: false, field_name: 'text part is not HTML-escaped'
+
+  # the no-access and request-sent pages say which account is signed in
+  capture signout
+    render 'modules/support/auth/sign_out_form', email: 'joan<x>@example.com'
+  endcapture
+  assign signed_in_as = 'modules/support/shell.signed_in_as' | t
+  assign ok = false
+  if signout contains signed_in_as and signout contains '<strong>joan&lt;x&gt;@example.com</strong>'
+    assign ok = true
+  endif
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: ok, expected: true, field_name: 'sign out says which address is signed in'
+  capture signout
+    render 'modules/support/auth/sign_out_form', email: null
+  endcapture
+  assign ok = signout | matches: signed_in_as
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: ok, expected: false, field_name: 'no address, no signed-in line'
+%}
