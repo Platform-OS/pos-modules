@@ -21,6 +21,18 @@ metadata:
   if context.params.remove_id != blank
     function result = 'modules/support/commands/blocklist/remove', id: context.params.remove_id
     assign notice = 'modules/support/blocklist.removed'
+    # back to the page and search the row was on
+    assign back_page = context.params.page | to_positive_integer: 1
+    assign back_q = context.params.q | strip
+    assign separator = '?'
+    if back_page > 1
+      assign target = target | append: '?page=' | append: back_page
+      assign separator = '&'
+    endif
+    if back_q != blank
+      assign encoded_q = back_q | url_encode
+      assign target = target | append: separator | append: 'q=' | append: encoded_q
+    endif
   else
     assign confirm = false
     if context.params.confirm_free_mail == '1'

@@ -1,14 +1,27 @@
 {% doc %}
   Settings → Blocklist (D-27): blocked addresses and domains with hits and
-  unblock; adding a free-mail domain asks for confirmation first.
-  @param {object[]} rows - blocked_sender records
-  @param {number} total - Number of rows
+  unblock, 25 per page with a search; adding a free-mail domain asks for
+  confirmation first.
+  @param {object} list - From queries/blocklist/all
   @param {string} [confirm_pattern] - Free-mail domain waiting for confirmation
   @param {string} [reason] - Reason typed before the confirmation
 {% enddoc %}
+{% liquid
+  assign rows = list.results
+  assign base = '/support-desk/settings/blocklist'
+  assign q_suffix = ''
+  if list.q != blank
+    assign encoded_q = list.q | url_encode
+    assign q_suffix = '&q=' | append: encoded_q
+  endif
+  assign window_from = list.page | minus: 2
+  assign window_to = list.page | plus: 2
+  assign previous_page = list.page | minus: 1
+  assign next_page = list.page | plus: 1
+%}
 {% render 'modules/support/settings/nav', current: 'blocklist' %}
 <div class="pos-support-steps">
-  <h1 class="pos-heading-2">{{ 'modules/support/settings.sections.blocklist' | t }} <span class="pos-supplementary">{{ total }}</span></h1>
+  <h1 class="pos-heading-2">{{ 'modules/support/settings.sections.blocklist' | t }} <span class="pos-supplementary">{{ list.total_entries }}</span></h1>
   <p class="pos-supplementary">{{ 'modules/support/blocklist.intro' | t }}</p>
 
   {% if confirm_pattern %}
@@ -40,6 +53,15 @@
     </form>
   </section>
 
+  {% if rows.size > 0 or list.q != blank %}
+    <form action="{{ base }}" method="get" role="search" class="pos-support-inline-form pos-support-blocklist-search" data-support-blocklist-search>
+      <label for="bl-search">{{ 'modules/support/blocklist.search' | t }}</label>
+      <input id="bl-search" type="search" name="q" value="{{ list.q }}" placeholder="{{ 'modules/support/blocklist.search_placeholder' | t }}" autocomplete="off">
+      <button type="submit" class="pos-button">{{ 'modules/support/blocklist.search_button' | t }}</button>
+      {% if list.q != blank %}<a href="{{ base }}">{{ 'modules/support/blocklist.clear_search' | t }}</a>{% endif %}
+    </form>
+  {% endif %}
+
   {% if rows.size > 0 %}
     <div class="pos-support-table-wrap">
       <table class="pos-table pos-support-table">
@@ -69,6 +91,8 @@
                 <form action="/support-desk/settings/blocklist" method="post">
                   <input type="hidden" name="authenticity_token" value="{{ context.authenticity_token }}">
                   <input type="hidden" name="remove_id" value="{{ row.id }}">
+                  <input type="hidden" name="page" value="{{ list.page }}">
+                  <input type="hidden" name="q" value="{{ list.q }}">
                   <button type="submit" class="pos-button pos-button-small" aria-label="{{ 'modules/support/blocklist.unblock' | t }} {{ row.pattern }}">{{ 'modules/support/blocklist.unblock' | t }}</button>
                 </form>
               </td>
@@ -77,6 +101,38 @@
         </tbody>
       </table>
     </div>
+    <div class="pos-support-pagination" data-support-blocklist-pagination>
+      <span class="pos-support-tnum" data-support-blocklist-showing>{{ 'modules/support/blocklist.showing' | t: from: list.from, to: list.to, total: list.total_entries }}</span>
+      {% if list.total_pages > 1 %}
+        <nav class="pos-support-pagination-links" aria-label="{{ 'modules/support/blocklist.pages' | t }}">
+          {% if list.page > 1 %}
+            <a class="pos-button pos-button-small" href="{{ base }}?page={{ previous_page }}{{ q_suffix }}" rel="prev">{{ 'modules/support/blocklist.previous' | t }}</a>
+          {% endif %}
+          {% assign gap = false %}
+          {% for n in (1..list.total_pages) %}
+            {% if n == 1 or n == list.total_pages or n >= window_from and n <= window_to %}
+              {% assign gap = false %}
+              {% if n == list.page %}
+                <span class="pos-button pos-button-small" aria-current="page"><span class="pos-support-sr-only">{{ 'modules/support/blocklist.page' | t }} </span>{{ n }}</span>
+              {% else %}
+                <a class="pos-button pos-button-small pos-button-ghost" href="{{ base }}?page={{ n }}{{ q_suffix }}"><span class="pos-support-sr-only">{{ 'modules/support/blocklist.page' | t }} </span>{{ n }}</a>
+              {% endif %}
+            {% elsif gap == false %}
+              {% assign gap = true %}
+              <span aria-hidden="true">…</span>
+            {% endif %}
+          {% endfor %}
+          {% if list.page < list.total_pages %}
+            <a class="pos-button pos-button-small" href="{{ base }}?page={{ next_page }}{{ q_suffix }}" rel="next">{{ 'modules/support/blocklist.next' | t }}</a>
+          {% endif %}
+        </nav>
+      {% endif %}
+    </div>
+  {% elsif list.q != blank %}
+    {% assign empty_title = 'modules/support/blocklist.no_match' | t: q: list.q %}
+    {% assign empty_text = 'modules/support/blocklist.no_match_help' | t %}
+    {% assign clear_label = 'modules/support/blocklist.clear_search' | t %}
+    <div class="pos-support-table-wrap">{% render 'modules/support/empty', icon: 'search', title: empty_title, text: empty_text, action_url: base, action_label: clear_label %}</div>
   {% else %}
     {% assign empty_title = 'modules/support/blocklist.empty' | t %}
     {% assign empty_text = 'modules/support/blocklist.empty_help' | t %}

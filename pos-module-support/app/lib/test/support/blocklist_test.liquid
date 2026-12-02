@@ -91,4 +91,37 @@
   graphql rows = 'modules/support/blocked_senders/search', ticket_id: g.ticket.id, source: 'spam_mark', limit: 10
   function contract = 'modules/tests/assertions/equal', contract: contract, given: rows.records.total_entries, expected: 1, field_name: 'spam chosen as a status blocks the sender'
   function _ = 'modules/support/commands/tickets/unmark_spam', ticket: chosen.ticket, actor: g.manager_actor
+
+  # Settings → Blocklist lists 25 per page, searched by "contains" (UX review 15)
+  assign page_tag = 'pg' | append: suffix
+  assign paged_ids = []
+  for i in (1..27)
+    assign paged_domain = page_tag | append: '-' | append: i | append: '.example'
+    function p = 'modules/support/commands/blocklist/add', pattern: paged_domain, reason: null, source: 'manual', ticket_id: null, actor_id: null, confirm_free_mail: false
+    assign paged_ids << p.record.id
+  endfor
+  assign search_term = page_tag | upcase
+  function first = 'modules/support/queries/blocklist/all', page: null, q: search_term
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: first.total_entries, expected: 27, field_name: 'search matches by contains, any case'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: first.results.size, expected: 25, field_name: '25 rows on a page'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: first.total_pages, expected: 2, field_name: 'two pages'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: first.page, expected: 1, field_name: 'first page by default'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: first.from, expected: 1, field_name: 'first page starts at 1'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: first.to, expected: 25, field_name: 'first page ends at 25'
+  function second = 'modules/support/queries/blocklist/all', page: '2', q: search_term
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: second.results.size, expected: 2, field_name: 'second page holds the rest'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: second.from, expected: 26, field_name: 'second page starts at 26'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: second.to, expected: 27, field_name: 'second page ends at 27'
+  function past = 'modules/support/queries/blocklist/all', page: '9', q: search_term
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: past.page, expected: 2, field_name: 'a page past the end shows the last page'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: past.results.size, expected: 2, field_name: 'last page rows after clamping'
+  function junk = 'modules/support/queries/blocklist/all', page: 'abc', q: search_term
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: junk.page, expected: 1, field_name: 'a page that is not a number shows the first'
+  assign missing_term = page_tag | append: '-nothing-here'
+  function none = 'modules/support/queries/blocklist/all', page: null, q: missing_term
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: none.total_entries, expected: 0, field_name: 'search with no match'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: none.from, expected: 0, field_name: 'no rows, no range'
+  for paged_id in paged_ids
+    function _ = 'modules/support/commands/blocklist/remove', id: paged_id
+  endfor
 %}
