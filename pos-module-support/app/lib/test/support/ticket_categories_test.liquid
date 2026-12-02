@@ -70,7 +70,8 @@
   assign filters = { "ticket_category": null, "department_id": null }
   assign filters.ticket_category = expected_key
   assign filters.department_id = f.department_id
-  function found = 'modules/support/queries/tickets/search', member: f.actor.member, view: 'all_open', filters: filters, page: 1, per_page: 5, skip_lookup: false  assign ids = found.results | map: 'id'
+  function found = 'modules/support/queries/tickets/search', member: f.actor.member, view: 'all_open', filters: filters, page: 1, per_page: 5, skip_lookup: false
+  assign ids = found.results | map: 'id'
   assign listed = false
   if ids contains f.ticket.id
     assign listed = true
@@ -79,7 +80,8 @@
   function contract = 'modules/tests/assertions/equal', contract: contract, given: found.total_entries, expected: 1, field_name: 'category filter shows only that category'
   function contract = 'modules/tests/assertions/equal', contract: contract, given: found.lookup.ticket_categories[expected_key].label, expected: name, field_name: 'lookup names the category'
   assign filters.ticket_category = 'billing'
-  function other = 'modules/support/queries/tickets/search', member: f.actor.member, view: 'all_open', filters: filters, page: 1, per_page: 5, skip_lookup: true  assign ids = other.results | map: 'id'
+  function other = 'modules/support/queries/tickets/search', member: f.actor.member, view: 'all_open', filters: filters, page: 1, per_page: 5, skip_lookup: true
+  assign ids = other.results | map: 'id'
   assign listed = false
   if ids contains f.ticket.id
     assign listed = true
@@ -89,7 +91,8 @@
   assign outsider = { "role": "agent", "state": "active", "department_ids": ["none"], "profile_id": "outsider" }
   assign filters.ticket_category = expected_key
   assign filters.department_id = null
-  function scoped = 'modules/support/queries/tickets/search', member: outsider, view: 'all_open', filters: filters, page: 1, per_page: 5, skip_lookup: true  function contract = 'modules/tests/assertions/equal', contract: contract, given: scoped.total_entries, expected: 0, field_name: 'category filter keeps department scoping'
+  function scoped = 'modules/support/queries/tickets/search', member: outsider, view: 'all_open', filters: filters, page: 1, per_page: 5, skip_lookup: true
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: scoped.total_entries, expected: 0, field_name: 'category filter keeps department scoping'
 
   # rename keeps the key; archive hides it from pickers but keeps it on the ticket
   assign renamed = name | append: ' renamed'
