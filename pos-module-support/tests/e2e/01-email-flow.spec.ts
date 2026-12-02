@@ -68,17 +68,45 @@ test.describe.serial('email flow', () => {
     const { context, page } = await contextFor(browser, users.agent);
     const secret = unique('INTERNAL-NOTE');
     await page.goto(desk(`/support-desk/tickets/${ticket.id}`));
-    await page.check('input[name=mode][value=note]');
-    await page.fill('#pos-support-body', `Do not tell the customer: ${secret}`);
-    await page.click('[data-support-composer] button[type=submit]');
+    // a note on its own: remove the email part, add the note part
+    const send = page.locator('[data-support-composer] button[type=submit]');
+    await page.getByRole('button', { name: 'Remove email reply' }).click();
+    await expect(send).toBeDisabled();
+    await expect(send).toHaveText('Add a reply or a note');
+    await page.getByRole('button', { name: /Add an internal note/ }).click();
+    await expect(send).toHaveText('Save internal note');
+    await page.fill('#pos-support-note', `Do not tell the customer: ${secret}`);
+    await send.click();
     await expect(page.locator('.pos-support-thread')).toContainText(secret);
-    await page.check('input[name=mode][value=reply]');
+    // the reply part is open again after the page reloads
     const marker = unique('second-reply');
     await page.fill('#pos-support-body', `Here is the answer ${marker}.`);
-    await page.click('[data-support-composer] button[type=submit]');
+    await expect(send).toHaveText(/^Send email to /);
+    await send.click();
     const body = await waitForStub((b) => contentOf(b).includes(marker));
     expect(contentOf(body)).not.toContain(secret);
     expect(stubBodies().some((b) => contentOf(b).includes(secret))).toBe(false);
+    await context.close();
+  });
+
+  test('4b. a reply and a note sent together: one email, the note never in it, shown as one group', async ({ browser }) => {
+    const { context, page } = await contextFor(browser, users.agent);
+    const secret = unique('TOGETHER-NOTE');
+    const marker = unique('together-reply');
+    await page.goto(desk(`/support-desk/tickets/${ticket.id}`));
+    await page.getByRole('button', { name: /Add an internal note/ }).click();
+    const send = page.locator('[data-support-composer] button[type=submit]');
+    await expect(send).toHaveText('Send email and save note');
+    await page.fill('#pos-support-body', `Both at once ${marker}.`);
+    await page.fill('#pos-support-note', `Team context ${secret}`);
+    await send.click();
+    const group = page.locator('.pos-support-sent-together').last();
+    await expect(group).toContainText('Sent together');
+    await expect(group.locator('.pos-support-message-note')).toContainText(secret);
+    await expect(group.locator('.pos-support-message-agent:not(.pos-support-message-note)')).toContainText(marker);
+    const body = await waitForStub((b) => contentOf(b).includes(marker));
+    expect(contentOf(body)).not.toContain(secret);
+    expect(stubBodies().filter((b) => contentOf(b).includes(marker)).length).toBe(1);
     await context.close();
   });
 

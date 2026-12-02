@@ -1,0 +1,30 @@
+{% doc %}
+  Creates the reply (create_reply/execute: stored, emailed in the
+  background, status changed), then the note with sent_with_id pointing at
+  the reply. A note on its own changes the status itself.
+  Returns { reply, note, ticket }.
+  @param {object} object - From respond/check, valid
+{% enddoc %}
+{% liquid
+  assign out = { "reply": null, "note": null, "ticket": null }
+  assign ticket = object.ticket
+  assign sent_with_id = null
+  if object.has_reply
+    function done = 'modules/support/commands/messages/create_reply/execute', object: object.reply
+    assign out.reply = done.message
+    assign ticket = done.ticket
+    assign sent_with_id = done.message.id
+  endif
+  if object.has_note
+    function note = 'modules/support/commands/messages/create_note', ticket: ticket, body_html: object.note_html, mentioned_ids: null, actor: object.actor, sent_with_id: sent_with_id
+    assign out.note = note.message
+    if object.has_reply == false and object.then_status_key != blank
+      function changed = 'modules/support/commands/tickets/set_status', ticket: ticket, status_key: object.then_status_key, actor: object.actor
+      if changed.valid
+        assign ticket = changed.ticket
+      endif
+    endif
+  endif
+  assign out.ticket = ticket
+  return out
+%}

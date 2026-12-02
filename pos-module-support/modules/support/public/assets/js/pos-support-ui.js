@@ -161,15 +161,8 @@
   // ticket properties save as soon as a choice changes; with a reply draft
   // open they save in the background so the draft is kept
   // Ticket properties save as soon as a control changes, without leaving the
-  // page: the answer is JSON with the new badges, and the toast reports the
-  // save itself. The Save button (tags, or no JavaScript) goes the same way.
-  const swapBadge = (selector, html) => {
-    const current = document.querySelector(selector);
-    if (!current || !html) return;
-    const template = document.createElement('template');
-    template.innerHTML = html;
-    if (template.content.firstElementChild) current.replaceWith(template.content.firstElementChild);
-  };
+  // page: the answer is JSON, and the toast reports the save itself. The
+  // Save button (tags, or no JavaScript) goes the same way.
   // the choices last saved, so a refused change puts the controls back
   const snapshot = (form) => Array.from(form.querySelectorAll('select, input[type="radio"]')).map((el) => [el, el.type === 'radio' ? el.checked : el.value]);
   const restore = (saved) => saved.forEach(([el, value]) => { if (el.type === 'radio') el.checked = value; else el.value = value; });
@@ -186,22 +179,23 @@
         body = null;
       }
       if (body && body.ok && body.reload) {
-        // a reply being written survives the reload (restored by pos-support-ticket.js)
+        // a reply or note being written survives the reload (restored by pos-support-ticket.js)
         const composer = document.querySelector('[data-support-composer]');
-        const draft = composer && composer.querySelector('textarea[name="body"]');
-        if (draft && draft.value.trim() !== '') {
-          try {
-            window.sessionStorage.setItem(`pos-support-draft:${window.location.pathname}`, draft.value);
-            composer.dataset.draftKept = 'true';
-          } catch (error) { /* storage unavailable: the unsaved-draft warning still asks */ }
+        if (composer) {
+          ['body', 'note'].forEach((name) => {
+            const draft = composer.querySelector(`textarea[name="${name}"]`);
+            if (!draft || draft.disabled || draft.value.trim() === '') return;
+            try {
+              window.sessionStorage.setItem(`pos-support-draft:${name}:${window.location.pathname}`, draft.value);
+              composer.dataset.draftKept = 'true';
+            } catch (error) { /* storage unavailable: the unsaved-draft warning still asks */ }
+          });
         }
         window.location.reload();
         return;
       }
       if (body && body.ok) {
         saved = snapshot(form);
-        swapBadge('.pos-support-ticket-title .pos-support-priority', body.priority_html);
-        swapBadge('.pos-support-ticket-badges .pos-support-status', body.status_html);
       } else {
         restore(saved);
       }

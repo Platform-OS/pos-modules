@@ -35,8 +35,6 @@
         {% else %}
           <a href="/support-desk">{% render 'modules/support/icon', name: 'arrow-left', size: 'sm' %}{{ 'modules/support/ticket.back' | t }}</a>
         {% endif %}
-        <span aria-hidden="true">/</span>
-        <span class="pos-support-number" translate="no">#{{ ticket.number }}</span>
       </nav>
       {% if neighbors %}
         <nav class="pos-support-pager" aria-label="{{ 'modules/support/ticket.pager' | t }}" data-support-pager>
@@ -54,17 +52,23 @@
         </nav>
       {% endif %}
     </div>
+    {%- comment -%} status, priority, department, assignee and requester are in the side panel, so the header keeps only what it does not show {%- endcomment -%}
     <div class="pos-support-ticket-title">
-      {% render 'modules/support/badges/priority', priority: ticket.priority %}
-      <h1 class="pos-support-title">{% render 'modules/support/badges/department', department: department, variant: 'ticket' %} {{ ticket.subject }}</h1>
+      <h1 class="pos-support-title">{{ ticket.subject }}</h1>
+      {% if ticket.needs_reply %}<span class="pos-support-ticket-flag">{% render 'modules/support/icon', name: 'reply', size: 'sm' %}{{ 'modules/support/queue.needs_reply' | t }}</span>{% endif %}
     </div>
-    <p class="pos-support-ticket-badges">
-      {% render 'modules/support/badges/status', status: status %}
-      {% if ticket.needs_reply %}<span class="pos-support-needs-reply">{{ 'modules/support/queue.needs_reply' | t }}</span>{% endif %}
+    {%- liquid
+      assign entry_count = data.messages.size | plus: data.earlier_messages
+      assign channel_label = 'modules/support/ticket.via.' | append: ticket.channel | t: default: ticket.channel, fallback: true
+    -%}
+    <p class="pos-support-ticket-meta">
+      <span class="pos-support-number" translate="no">#{{ ticket.number }}</span>
+      <span>{{ 'modules/support/ticket.opened' | t }} {% render 'modules/support/time', time: ticket.created_at, style: 'datetime' %}</span>
+      {% if ticket.channel != blank %}<span aria-hidden="true">·</span><span>{{ channel_label }}</span>{% endif %}
+      <span aria-hidden="true">·</span>
+      <span>{% if entry_count == 1 %}{{ 'modules/support/ticket.one_entry' | t }}{% else %}{{ 'modules/support/ticket.entries' | t: count: entry_count }}{% endif %}</span>
       {% if ticket.merged_into_id %}<span class="pos-tag">{% render 'modules/support/icon', name: 'git-merge', size: 'sm' %}{{ 'modules/support/ticket.merged' | t }}</span>{% endif %}
       {% if ticket.follow_up_of_id %}<a href="/support-desk/tickets/{{ ticket.follow_up_of_id }}">{{ 'modules/support/ticket.follow_up_of' | t }}</a>{% endif %}
-      {% if ticket.snooze_until != blank %}<span class="pos-tag">{% render 'modules/support/icon', name: 'alarm-clock', size: 'sm' %}{{ 'modules/support/ticket.snoozed' | t }}</span>{% endif %}
-      <span>{{ 'modules/support/ticket.opened' | t }} {% render 'modules/support/time', time: ticket.created_at, style: 'relative' %} · {{ data.requester.name | default: requester_email }}</span>
     </p>
     <p class="pos-support-presence" data-support-presence aria-live="polite" hidden></p>
   </header>
@@ -75,8 +79,25 @@
         {% if data.earlier_messages > 0 %}
           <p class="pos-support-thread-earlier"><a class="pos-button pos-button-small" href="/support-desk/tickets/{{ ticket.id }}?thread=all{% if neighbors.query != blank %}&amp;{{ neighbors.query }}{% endif %}#message-{{ data.messages.first.id }}">{{ 'modules/support/ticket.show_earlier' | t: count: data.earlier_messages }}</a></p>
         {% endif %}
+        {%- comment -%} a reply and the note sent with it (sent_with_id) are shown as one group {%- endcomment -%}
+        {% assign grouped_id = '' %}
         {% for message in data.messages %}
-          {% render 'modules/support/ticket/message', message: message, attachments: data.attachments_by_message[message.id], requester: data.requester, profiles: data.profiles %}
+          {% if message.id == grouped_id %}{% continue %}{% endif %}
+          {% assign next_message = data.messages[forloop.index] %}
+          {% if next_message.sent_with_id != blank and next_message.sent_with_id == message.id %}
+            {%- liquid
+              assign grouped_id = next_message.id
+              assign group_author = data.profiles[message.author_id]
+              assign group_by = group_author.name | default: group_author.first_name | default: group_author.email | default: ''
+            -%}
+            <div class="pos-support-sent-together" role="group" aria-labelledby="message-{{ message.id }}-together">
+              <p class="pos-support-sent-together-head" id="message-{{ message.id }}-together">{% render 'modules/support/icon', name: 'link', size: 'sm' %}<strong>{{ 'modules/support/ticket.sent_together' | t }}</strong>{% if group_by != blank %} {{ 'modules/support/ticket.sent_together_by' | t_escape: name: group_by }}{% endif %} · {% render 'modules/support/time', time: message.created_at, style: 'datetime' %}</p>
+              {% render 'modules/support/ticket/message', message: message, attachments: data.attachments_by_message[message.id], requester: data.requester, profiles: data.profiles %}
+              {% render 'modules/support/ticket/message', message: next_message, attachments: data.attachments_by_message[next_message.id], requester: data.requester, profiles: data.profiles %}
+            </div>
+          {% else %}
+            {% render 'modules/support/ticket/message', message: message, attachments: data.attachments_by_message[message.id], requester: data.requester, profiles: data.profiles %}
+          {% endif %}
         {% endfor %}
       </section>
 

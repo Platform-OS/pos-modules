@@ -86,7 +86,7 @@ test('16. a blocked domain creates nothing, and after Mark as spam the next emai
   const ticket = await waitForTicket(subject);
   await admin.page.goto(desk(`/support-desk/tickets/${ticket.id}`));
   await admin.page.click('.pos-support-spam-form button[type=submit]');
-  await expect(admin.page.locator('.pos-support-ticket-badges')).toContainText('Spam');
+  await expect(admin.page.locator('#pos-support-side-status')).toHaveValue('spam');
   await admin.page.goto(desk('/support-desk/settings/blocklist'));
   await expect(admin.page.locator('table')).toContainText(spammer);
   await expect(admin.page.locator('table')).not.toContainText(spammer.split('@')[1] + ' domain');

@@ -1,8 +1,11 @@
 {% doc %}
-  Reply composer: Reply / Internal note tabs, email header rows, message,
-  and a footer with attachments, saved replies, the status to set and Send.
-  Works without JavaScript; the script adds saved replies, attachments as
-  base64, the sending state, Ctrl/⌘+Enter and the unsaved-draft warning.
+  Respond: an email reply and an internal note, each a part the agent adds
+  or removes, then the status to set and one submit that says what happens.
+  The form posts body (the reply) and note; a blank part is left out
+  (commands/messages/respond). Without JavaScript both parts show and an
+  empty one is skipped; the script adds the add/remove buttons, the submit
+  label, saved replies, attachments as base64, Add CC, @mentions, the
+  sending state, Ctrl/⌘+Enter and the unsaved-draft warning.
   @param {object} data - From queries/tickets/page_data
   @param {string} action - Ticket URL
   @param {string} message_action - URL the form posts to
@@ -10,65 +13,110 @@
   @param {string} [from_address] - Sender address of the department
   @param {string} [requester_email] - Requester's first email
 {% enddoc %}
+{%- liquid
+  assign requester_label = data.requester.name | default: requester_email
+  assign first_name = data.requester.name | strip | split: ' ' | first | default: requester_email
+  # a reply or note the server refused comes back here (see tickets/messages/create)
+  assign kept_reply = ''
+  assign kept_note = ''
+  if context.session.support_reply_draft_ticket == data.ticket.id
+    assign kept_reply = context.session.support_reply_draft
+    assign kept_note = context.session.support_note_draft
+  endif
+  # the reply part starts open unless only a note came back
+  assign reply_open = true
+  if kept_note != blank and kept_reply == blank
+    assign reply_open = false
+  endif
+  assign note_open = false
+  if kept_note != blank
+    assign note_open = true
+  endif
+  # the newest customer message this page showed: a reply to an older state needs the acknowledgement below
+  assign seen_customer_id = ''
+  for m in data.messages
+    if m.author_type == 'customer'
+      assign seen_customer_id = m.id
+    endif
+  endfor
+  assign ticket_ccs = data.participants | where: 'role', 'cc' | map: 'email' | array_compact | uniq
+-%}
 <section class="pos-support-composer" aria-labelledby="pos-support-composer-title">
-  <h2 id="pos-support-composer-title" class="pos-support-sr-only">{{ 'modules/support/ticket.respond' | t }}</h2>
-  <form action="{{ message_action }}" method="post" enctype="multipart/form-data" class="pos-form" data-support-composer data-sending="{{ 'modules/support/ticket.sending' | t }}" data-preparing="{{ 'modules/support/ticket.preparing_files' | t }}" data-unsaved="{{ 'modules/support/ticket.unsaved' | t }}" data-too-large="{{ 'modules/support/ticket.attach_too_large' | t }}" data-unreadable="{{ 'modules/support/ticket.attach_unreadable' | t }}" data-remove-file="{{ 'modules/support/ticket.attach_remove' | t }}" data-send-label="{{ 'modules/support/ticket.send' | t }}" data-note-label="{{ 'modules/support/ticket.add_note' | t }}">
+  <div class="pos-support-composer-head">
+    <h2 id="pos-support-composer-title">{{ 'modules/support/ticket.respond' | t }}</h2>
+    <span class="pos-support-composer-hint">{{ 'modules/support/ticket.respond_hint' | t }}</span>
+  </div>
+  <form action="{{ message_action }}" method="post" enctype="multipart/form-data" class="pos-form" data-support-composer data-sending="{{ 'modules/support/ticket.sending' | t }}" data-preparing="{{ 'modules/support/ticket.preparing_files' | t }}" data-unsaved="{{ 'modules/support/ticket.unsaved' | t }}" data-too-large="{{ 'modules/support/ticket.attach_too_large' | t }}" data-unreadable="{{ 'modules/support/ticket.attach_unreadable' | t }}" data-remove-file="{{ 'modules/support/ticket.attach_remove' | t }}" data-label-reply="{{ 'modules/support/ticket.submit_reply' | t_escape: name: first_name }}" data-label-note="{{ 'modules/support/ticket.submit_note' | t }}" data-label-both="{{ 'modules/support/ticket.submit_both' | t }}" data-label-none="{{ 'modules/support/ticket.submit_none' | t }}">
     <input type="hidden" name="authenticity_token" value="{{ context.authenticity_token }}">
-    {%- liquid
-      # the newest customer message this page showed: a reply to an older state needs the acknowledgement below
-      assign seen_customer_id = ''
-      for m in data.messages
-        if m.author_type == 'customer'
-          assign seen_customer_id = m.id
-        endif
-      endfor
-    -%}
     <input type="hidden" name="seen_message_id" value="{{ seen_customer_id }}">
-    {%- liquid
-      # a reply the server refused comes back here (see tickets/messages/create)
-      assign kept_draft = ''
-      if context.session.support_reply_draft_ticket == data.ticket.id
-        assign kept_draft = context.session.support_reply_draft
-      endif
-    -%}
     <div class="pos-support-new-message" data-support-new-message role="alert" hidden>
       <p>{{ 'modules/support/live.new_message' | t }} <a href="{{ action }}">{{ 'modules/support/live.refresh' | t }}</a></p>
       <label><input type="checkbox" name="acknowledged" value="1"> {{ 'modules/support/live.acknowledge' | t }}</label>
     </div>
     {% if data.requester.bounced %}<p class="pos-support-callout pos-support-callout-danger" role="alert">{% render 'modules/support/icon', name: 'triangle-alert', size: null %}{{ 'modules/support/ticket.bounced_warning' | t }}</p>{% endif %}
 
-    <div class="pos-support-composer-top">
-      <fieldset class="pos-support-segmented">
-        <legend class="pos-support-sr-only">{{ 'modules/support/ticket.mode' | t }}</legend>
-        <label><input type="radio" name="mode" value="reply" checked>{% render 'modules/support/icon', name: 'reply', size: 'sm' %}{{ 'modules/support/ticket.reply' | t }}</label>
-        <label><input type="radio" name="mode" value="note">{% render 'modules/support/icon', name: 'lock', size: 'sm' %}{{ 'modules/support/ticket.note' | t }}</label>
-      </fieldset>
-      {% assign requester_label = data.requester.name | default: requester_email %}
-      <span class="pos-support-composer-hint" data-support-reply-only>{{ 'modules/support/ticket.emails_to' | t: name: requester_label }}</span>
-    </div>
+    <div class="pos-support-composer-parts">
+      <div class="pos-support-part pos-support-part-reply" data-support-part="reply" data-support-open="{{ reply_open }}" role="group" aria-labelledby="pos-support-part-reply-title">
+        <div class="pos-support-part-head">
+          {% render 'modules/support/icon', name: 'mail', size: null %}
+          <strong id="pos-support-part-reply-title">{{ 'modules/support/ticket.part_reply' | t }}</strong>
+          <span class="pos-support-part-audience" id="pos-support-part-reply-audience">{{ 'modules/support/ticket.part_reply_audience' | t }}</span>
+          <button type="button" class="pos-support-part-remove" data-support-part-remove aria-label="{{ 'modules/support/ticket.part_reply_remove' | t }}" title="{{ 'modules/support/ticket.part_reply_remove' | t }}" hidden>{% render 'modules/support/icon', name: 'x', size: 'sm' %}</button>
+        </div>
+        <div class="pos-support-part-meta">
+          <span>{{ 'modules/support/ticket.to' | t }} <strong>{{ requester_email }}</strong></span>
+          {% if from_address != blank %}
+            <span>{{ 'modules/support/ticket.from' | t }} {% if department.from_name != blank %}{{ department.from_name }} &lt;{{ from_address }}&gt;{% else %}{{ from_address }}{% endif %}</span>
+          {% endif %}
+          <span class="pos-support-part-tools">
+            <button type="button" class="pos-support-link-button" data-support-add-cc aria-controls="pos-support-cc-row" aria-expanded="false" hidden>{{ 'modules/support/ticket.add_cc' | t }}</button>
+            {% if data.saved_replies.size > 0 %}
+              <label for="pos-support-saved" class="pos-support-sr-only">{{ 'modules/support/ticket.saved_replies' | t }}</label>
+              <select id="pos-support-saved" data-support-saved data-support-placeholder>
+                <option value="">{{ 'modules/support/ticket.choose_saved' | t }}</option>
+                {% for reply in data.saved_replies %}<option value="{{ reply.id }}" data-text="{{ reply.text }}">{{ reply.title }}</option>{% endfor %}
+              </select>
+            {% endif %}
+          </span>
+        </div>
+        {%- comment -%} Reply all: the ticket's CCs are filled in; remove anyone this reply should not go to {%- endcomment -%}
+        <div class="pos-support-composer-rows" id="pos-support-cc-row" data-support-cc-row>
+          <label for="pos-support-cc">{{ 'modules/support/ticket.cc' | t }}</label>
+          <input type="text" id="pos-support-cc" name="cc" value="{{ ticket_ccs | join: ', ' }}" placeholder="{{ 'modules/support/ticket.cc_placeholder' | t }}" autocomplete="off" inputmode="email"{% if ticket_ccs.size > 0 %} aria-describedby="pos-support-cc-help"{% endif %}>
+          {% if ticket_ccs.size > 0 %}<span></span><span id="pos-support-cc-help" class="pos-supplementary">{{ 'modules/support/ticket.cc_reply_all' | t }}</span>{% endif %}
+        </div>
+        <label for="pos-support-body" class="pos-support-sr-only">{{ 'modules/support/ticket.reply_label' | t_escape: name: requester_label }}</label>
+        <textarea id="pos-support-body" name="body" rows="6" aria-describedby="pos-support-part-reply-audience" placeholder="{{ 'modules/support/ticket.body_placeholder' | t }}">{{ kept_reply }}</textarea>
+        <div class="pos-support-composer-files" data-support-files-list></div>
+        <div data-support-files-fields></div>
+      </div>
+      <button type="button" class="pos-support-part-add pos-support-part-add-reply" data-support-part-add="reply" hidden>
+        {% render 'modules/support/icon', name: 'plus', size: null %}
+        <span>{{ 'modules/support/ticket.part_reply_add' | t_escape: name: first_name }}</span>
+        <span class="pos-support-part-audience">{{ 'modules/support/ticket.part_reply_audience' | t }}</span>
+      </button>
 
-    <div class="pos-support-composer-rows" data-support-reply-only>
-      {% if from_address != blank %}
-        <span class="pos-support-muted">{{ 'modules/support/ticket.from' | t }}</span>
-        <span>{% if department.from_name != blank %}{{ department.from_name }} &lt;{{ from_address }}&gt;{% else %}{{ from_address }}{% endif %}</span>
-      {% endif %}
-      <span class="pos-support-muted">{{ 'modules/support/ticket.to' | t }}</span>
-      <span>{{ requester_email }}</span>
-      {%- comment -%} Reply all: the ticket's CCs are filled in; remove anyone this reply should not go to {%- endcomment -%}
-      {% assign ticket_ccs = data.participants | where: 'role', 'cc' | map: 'email' | array_compact | uniq %}
-      <label for="pos-support-cc">{{ 'modules/support/ticket.cc' | t }}</label>
-      <input type="text" id="pos-support-cc" name="cc" value="{{ ticket_ccs | join: ', ' }}" placeholder="{{ 'modules/support/ticket.cc_placeholder' | t }}" autocomplete="off" inputmode="email"{% if ticket_ccs.size > 0 %} aria-describedby="pos-support-cc-help"{% endif %}>
-      {% if ticket_ccs.size > 0 %}<span></span><span id="pos-support-cc-help" class="pos-supplementary">{{ 'modules/support/ticket.cc_reply_all' | t }}</span>{% endif %}
+      <div class="pos-support-part pos-support-part-note" data-support-part="note" data-support-open="{{ note_open }}" role="group" aria-labelledby="pos-support-part-note-title">
+        <div class="pos-support-part-head">
+          {% render 'modules/support/icon', name: 'lock', size: null %}
+          <strong id="pos-support-part-note-title">{{ 'modules/support/ticket.note' | t }}</strong>
+          <span class="pos-support-part-audience" id="pos-support-part-note-audience">{{ 'modules/support/ticket.part_note_audience' | t }}</span>
+          <button type="button" class="pos-support-part-remove" data-support-part-remove aria-label="{{ 'modules/support/ticket.part_note_remove' | t }}" title="{{ 'modules/support/ticket.part_note_remove' | t }}" hidden>{% render 'modules/support/icon', name: 'x', size: 'sm' %}</button>
+        </div>
+        <label for="pos-support-note" class="pos-support-sr-only">{{ 'modules/support/ticket.note' | t }}</label>
+        <textarea id="pos-support-note" name="note" rows="4" aria-describedby="pos-support-part-note-audience" placeholder="{{ 'modules/support/ticket.note_placeholder' | t }}">{{ kept_note }}</textarea>
+        {%- comment -%} colleagues an internal note can @mention: active members who see this department (queries/notes/mentioned_ids matches the same names) {%- endcomment -%}
+        <ul class="pos-support-mentions" id="pos-support-mentions" role="listbox" aria-label="{{ 'modules/support/ticket.mention_list' | t }}" hidden data-support-mentions>
+          {% for m in data.members %}{% unless m.outside or m.profile_id == data.me or m.name == blank %}<li role="option" id="pos-support-mention-{{ forloop.index }}" data-name="{{ m.name | strip }}">{% render 'modules/support/avatar', name: m.name, email: m.email, size: 'xs', labelled: false, role: m.role, profile_id: null, presence: false %} {{ m.name }}</li>{% endunless %}{% endfor %}
+        </ul>
+      </div>
+      <button type="button" class="pos-support-part-add pos-support-part-add-note" data-support-part-add="note" hidden>
+        {% render 'modules/support/icon', name: 'plus', size: null %}
+        <span>{{ 'modules/support/ticket.part_note_add' | t }}</span>
+        <span class="pos-support-part-audience">{{ 'modules/support/ticket.part_note_audience_short' | t }}</span>
+      </button>
+      <p class="pos-support-composer-help" data-support-nojs>{{ 'modules/support/ticket.parts_help' | t }}</p>
     </div>
-
-    <label for="pos-support-body" class="pos-support-sr-only">{{ 'modules/support/ticket.message' | t }}</label>
-    <textarea id="pos-support-body" name="body" rows="6" required placeholder="{{ 'modules/support/ticket.body_placeholder' | t }}">{{ kept_draft }}</textarea>
-    {%- comment -%} colleagues an internal note can @mention: active members who see this department (queries/notes/mentioned_ids matches the same names) {%- endcomment -%}
-    <ul class="pos-support-mentions" id="pos-support-mentions" role="listbox" aria-label="{{ 'modules/support/ticket.mention_list' | t }}" hidden data-support-mentions>
-      {% for m in data.members %}{% unless m.outside or m.profile_id == data.me or m.name == blank %}<li role="option" id="pos-support-mention-{{ forloop.index }}" data-name="{{ m.name | strip }}">{% render 'modules/support/avatar', name: m.name, email: m.email, size: 'xs', labelled: false, role: m.role, profile_id: null, presence: false %} {{ m.name }}</li>{% endunless %}{% endfor %}
-    </ul>
-    <div class="pos-support-composer-files" data-support-files-list></div>
-    <div data-support-files-fields></div>
 
     <div class="pos-support-composer-foot">
       <span class="pos-button pos-button-ghost pos-button-small pos-support-attach" data-support-reply-only>
@@ -76,18 +124,9 @@
         <input type="file" id="pos-support-files" multiple data-support-files aria-label="{{ 'modules/support/ticket.attach' | t }}" aria-describedby="pos-support-files-help">
       </span>
       <span id="pos-support-files-help" class="pos-support-sr-only">{{ 'modules/support/ticket.attach_help' | t }}</span>
-      {% if data.saved_replies.size > 0 %}
-        <label for="pos-support-saved" class="pos-support-sr-only">{{ 'modules/support/ticket.saved_replies' | t }}</label>
-        <select id="pos-support-saved" data-support-saved data-support-placeholder>
-          <option value="">{{ 'modules/support/ticket.choose_saved' | t }}</option>
-          {% for reply in data.saved_replies %}<option value="{{ reply.id }}" data-text="{{ reply.text }}">{{ reply.title }}</option>{% endfor %}
-        </select>
-      {% endif %}
       <div class="pos-support-composer-send">
-        <span data-support-reply-only>
-          <label for="pos-support-then">{{ 'modules/support/ticket.then' | t }}</label>
-        </span>
-        <select id="pos-support-then" name="then_status" data-support-reply-only>
+        <label for="pos-support-then">{{ 'modules/support/ticket.then' | t }}</label>
+        <select id="pos-support-then" name="then_status">
           <option value="">{{ 'modules/support/ticket.then_keep' | t }}</option>
           {% for s in data.statuses.list %}{% if s.active %}<option value="{{ s.key }}" {% if s.key == 'progress' %}selected{% endif %}>{{ s.label }}{% if s.customer_label != blank and s.customer_label != s.label %} ({{ 'modules/support/ticket.customer_sees' | t: label: s.customer_label }}){% endif %}</option>{% endif %}{% endfor %}
         </select>

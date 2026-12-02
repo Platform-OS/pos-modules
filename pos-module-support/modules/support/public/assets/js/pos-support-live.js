@@ -105,7 +105,8 @@ const start = (root) => {
       presence.textContent = names.join(' · ');
       presence.hidden = names.length === 0;
     };
-    const state = () => (body && (document.activeElement === body || body.value.trim() !== '') ? 'replying' : 'viewing');
+    // only the email reply counts: an internal note never reaches the customer
+    const state = () => (body && !body.disabled && (document.activeElement === body || body.value.trim() !== '') ? 'replying' : 'viewing');
     let room = null;
     room = subscribe(`ticket-${ticketId}`, (data) => {
       if (data.kind === 'presence') {

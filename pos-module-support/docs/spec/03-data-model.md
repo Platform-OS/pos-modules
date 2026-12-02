@@ -74,6 +74,7 @@ properties:
   - { name: auth_results, type: text }           # JSON {spf, dkim, spam_score}
   - { name: moved_from_ticket_id, type: string } # WS-14 undo
   - { name: event_payload, type: text }          # JSON for kind=event (status change etc.)
+  - { name: sent_with_id, type: string }         # on a note: the reply it was sent together with (timeline groups them)
 ```
 
 ### attachment.yml
