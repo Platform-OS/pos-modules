@@ -183,10 +183,10 @@ test.describe('queue and ticket', () => {
     const { ticket, customer } = await newTicket('E2E composer');
     const { context, page } = await contextFor(browser, users.superadmin);
     const replyName = unique('E2E saved');
-    await page.goto(desk('/support-desk/settings/saved-replies'));
+    await page.goto(desk('/support-desk/settings/saved-replies?new=1'));
     await page.fill('#sr-title', replyName);
     await page.fill('#sr-body', 'Hello {{ requester.first_name }}, about ticket #{{ ticket.number }}.');
-    await page.click('form:has(#sr-title) button[type=submit]');
+    await page.click('#sr-form button.pos-button-primary');
     await expect(page.locator('.pos-support-steps .pos-support-table')).toContainText(replyName);
 
     const signature = unique('E2E signature');

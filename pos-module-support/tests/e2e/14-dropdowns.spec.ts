@@ -66,10 +66,10 @@ test('D3. Saved replies is an action: choosing inserts the text and the dropdown
   const { ticket } = await newTicket('E2E dropdown saved');
   const { context, page } = await contextFor(browser, users.superadmin);
   const replyName = unique('E2E dropdown reply');
-  await page.goto(desk('/support-desk/settings/saved-replies'));
+  await page.goto(desk('/support-desk/settings/saved-replies?new=1'));
   await page.fill('#sr-title', replyName);
   await page.fill('#sr-body', `Text of ${replyName}.`);
-  await page.click('form:has(#sr-title) button[type=submit]');
+  await page.click('#sr-form button.pos-button-primary');
   await expect(page.locator('.pos-support-steps .pos-support-table')).toContainText(replyName);
 
   await page.goto(desk(`/support-desk/tickets/${ticket.id}`));

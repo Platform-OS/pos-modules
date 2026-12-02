@@ -1,0 +1,40 @@
+{% doc %}
+  Data for Settings → Saved replies: the replies that pass the search and
+  department filter (sorted by title), the reply being edited (found in the
+  whole list, so a filter never hides the open editor) and the departments.
+  An unknown department filter is ignored.
+  @param {string} [q] - Search text (title or text contains)
+  @param {string} [department] - Department filter: blank, 'shared' or a department id
+  @param {string} [edit_id] - Reply open in the editor
+{% enddoc %}
+{% liquid
+  assign data = { "edit": null, "saved_replies": [], "total": 0 }
+  graphql departments = 'modules/support/departments/search', limit: 100
+  assign data.departments = departments.records.results
+
+  assign data.q = q | append: '' | strip
+  assign data.department = ''
+  if department == 'shared'
+    assign data.department = 'shared'
+  elsif department != blank
+    assign known = data.departments | where: 'id', department | first
+    if known
+      assign data.department = known.id
+    endif
+  endif
+
+  graphql replies = 'modules/support/saved_replies/search', limit: 500
+  assign data.total = replies.records.total_entries
+  assign list = []
+  for item in replies.records.results
+    if edit_id != blank and item.id == edit_id
+      assign data.edit = item
+    endif
+    function keep = 'modules/support/helpers/saved_reply_matches', reply: item, q: data.q, department: data.department
+    if keep
+      assign list << item
+    endif
+  endfor
+  assign data.saved_replies = list
+  return data
+%}

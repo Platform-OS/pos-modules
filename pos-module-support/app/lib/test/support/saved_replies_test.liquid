@@ -1,0 +1,64 @@
+{% doc %}
+  @param {object} contract - The test contract object
+{% enddoc %}
+{% liquid
+  # links keep the list's search and department filter (side panel, Save, Close)
+  function url = 'modules/support/helpers/saved_replies_url', q: null, department: null, extra: null, anchor: null
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: url, expected: '/support-desk/settings/saved-replies', field_name: 'list link without filters'
+  function url = 'modules/support/helpers/saved_replies_url', q: ' two words ', department: '42', extra: 'edit=7', anchor: 'sr-row-7'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: url, expected: '/support-desk/settings/saved-replies?edit=7&q=two+words&department=42#sr-row-7', field_name: 'edit link keeps search and department'
+  function url = 'modules/support/helpers/saved_replies_url', q: 'a&b=c', department: null, extra: 'new=1', anchor: null
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: url, expected: '/support-desk/settings/saved-replies?new=1&q=a%26b%3Dc', field_name: 'search text is encoded'
+
+  # list filters: department (any, shared, one), search in title and text
+  assign shared = { "title": "Refund policy", "body_html": "<p>Tom &amp; Jerry get a refund.</p>", "department_id": "" }
+  assign billing = { "title": "Invoice copy", "body_html": "<p>Here is your invoice.</p>", "department_id": "42" }
+  function m = 'modules/support/helpers/saved_reply_matches', reply: billing, q: null, department: null
+  function contract = 'modules/tests/assertions/true', contract: contract, value: m, field_name: 'no filter keeps every reply', object: null
+  function m = 'modules/support/helpers/saved_reply_matches', reply: billing, q: null, department: '42'
+  function contract = 'modules/tests/assertions/true', contract: contract, value: m, field_name: 'department filter keeps its replies', object: null
+  function m = 'modules/support/helpers/saved_reply_matches', reply: shared, q: null, department: '42'
+  function contract = 'modules/tests/assertions/not_true', contract: contract, value: m, field_name: 'department filter drops replies for all departments', object: null
+  function m = 'modules/support/helpers/saved_reply_matches', reply: shared, q: null, department: 'shared'
+  function contract = 'modules/tests/assertions/true', contract: contract, value: m, field_name: 'shared filter keeps replies for all departments', object: null
+  function m = 'modules/support/helpers/saved_reply_matches', reply: billing, q: null, department: 'shared'
+  function contract = 'modules/tests/assertions/not_true', contract: contract, value: m, field_name: 'shared filter drops department replies', object: null
+  function m = 'modules/support/helpers/saved_reply_matches', reply: billing, q: 'INVOICE', department: null
+  function contract = 'modules/tests/assertions/true', contract: contract, value: m, field_name: 'search matches the title, any case', object: null
+  function m = 'modules/support/helpers/saved_reply_matches', reply: shared, q: 'tom & jerry', department: null
+  function contract = 'modules/tests/assertions/true', contract: contract, value: m, field_name: 'search matches the text as typed, not its HTML', object: null
+  function m = 'modules/support/helpers/saved_reply_matches', reply: shared, q: 'invoice', department: null
+  function contract = 'modules/tests/assertions/not_true', contract: contract, value: m, field_name: 'search drops replies without the text', object: null
+  function m = 'modules/support/helpers/saved_reply_matches', reply: billing, q: 'invoice', department: 'shared'
+  function contract = 'modules/tests/assertions/not_true', contract: contract, value: m, field_name: 'search and department filter both apply', object: null
+
+  # Save returns the reply's id (the list highlights that row)
+  assign suffix = 8 | random_string | downcase
+  assign title = 'Drawer test ' | append: suffix
+  assign form = { "body": "Hello there." }
+  assign form.title = title
+  function r = 'modules/support/commands/settings_sections/save', section: 'saved_replies', params: form
+  function contract = 'modules/tests/assertions/presence', contract: contract, object: r, field_name: 'id'
+  assign reply_id = r.id
+  assign form.id = reply_id
+  assign form.body = 'Hello again.'
+  function r = 'modules/support/commands/settings_sections/save', section: 'saved_replies', params: form
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: r.id, expected: reply_id, field_name: 'update returns the same id'
+
+  # the list query: filtered by search, while the reply open in the editor is
+  # found even when the filter hides its row
+  function data = 'modules/support/queries/saved_replies/manage', q: suffix, department: null, edit_id: null
+  assign ids = data.saved_replies | map: 'id'
+  assign found = false
+  if ids contains reply_id
+    assign found = true
+  endif
+  function contract = 'modules/tests/assertions/true', contract: contract, value: found, field_name: 'search finds the reply', object: null
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: data.saved_replies.size, expected: 1, field_name: 'search finds only the matching reply'
+  function data = 'modules/support/queries/saved_replies/manage', q: 'zz-no-such-reply-zz', department: 'not-a-department', edit_id: reply_id
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: data.saved_replies.size, expected: 0, field_name: 'search without matches lists nothing'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: data.edit.id, expected: reply_id, field_name: 'edited reply found outside the filter'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: data.department, expected: '', field_name: 'unknown department filter ignored'
+
+  graphql _ = 'support_test_helpers/delete_record', id: reply_id, table: 'modules/support/saved_reply'
+%}
