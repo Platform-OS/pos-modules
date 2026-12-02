@@ -1,8 +1,31 @@
 {% doc %}
-  Blocked senders for Settings → Blocklist (newest first, at most 200).
-  Returns the records collection { results, total_entries }.
+  Blocked senders for Settings → Blocklist, newest first, one page at a time.
+  A page past the last one shows the last page (after Unblock emptied it).
+  @param {string} [page] - Page number from the URL (default 1)
+  @param {string} [q] - Text the address or domain contains
+  Returns { results, total_entries, total_pages, page, per_page, from, to, q }.
 {% enddoc %}
 {% liquid
-  graphql r = 'modules/support/blocked_senders/search', limit: 200
-  return r.records
+  assign per_page = 25
+  assign current = page | to_positive_integer: 1
+  assign term = q | strip
+  graphql r = 'modules/support/blocked_senders/search', q: term, limit: per_page, page: current
+  assign last = r.records.total_pages
+  if last > 0 and current > last
+    assign current = last
+    graphql r = 'modules/support/blocked_senders/search', q: term, limit: per_page, page: current
+  endif
+
+  assign result = { "results": [], "total_entries": 0, "total_pages": 0, "page": 1, "per_page": 25, "from": 0, "to": 0, "q": "" }
+  assign result.results = r.records.results
+  assign result.total_entries = r.records.total_entries
+  assign result.total_pages = r.records.total_pages
+  assign result.page = current
+  assign result.per_page = per_page
+  assign result.q = term
+  if r.records.results.size > 0
+    assign result.from = current | minus: 1 | times: per_page | plus: 1
+    assign result.to = result.from | plus: r.records.results.size | minus: 1
+  endif
+  return result
 %}
