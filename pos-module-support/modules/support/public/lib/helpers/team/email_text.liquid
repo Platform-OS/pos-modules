@@ -1,0 +1,39 @@
+{% doc %}
+  Plain-text part of an account or team email, the same content as the HTML
+  frame (partials/emails/team): heading, body, "What happens next" steps,
+  the link, its expiry and why the person got the email. Not escaped: it
+  goes into the text part, never into a page.
+  @param {object} brand - From helpers/branding
+  @param {string} heading - Heading line
+  @param {string} body - Paragraph
+  @param {string[]} [steps] - "What happens next" steps
+  @param {string} [link] - Button URL
+  @param {string} [link_label] - Button text
+  @param {string} [expiry] - How long the link works
+  @param {string} [reason] - Why the person got it; a generic line when none
+{% enddoc %}
+{%- capture nl %}
+{% endcapture -%}
+{% liquid
+  assign blank_line = nl | append: nl
+  assign text = heading | append: blank_line | append: body
+  if steps.size > 0
+    assign next_label = 'modules/support/emails.next_steps' | t
+    assign text = text | append: blank_line | append: next_label | append: nl
+    for step in steps
+      assign text = text | append: forloop.index | append: '. ' | append: step | append: nl
+    endfor
+    assign text = text | strip
+  endif
+  if link != blank
+    assign text = text | append: blank_line | append: link_label | append: ':' | append: nl | append: link
+  endif
+  if expiry != blank
+    assign text = text | append: blank_line | append: expiry
+  endif
+  if reason == blank
+    assign reason = 'modules/support/emails.default_reason' | t: brand: brand.app_name
+  endif
+  assign text = text | append: blank_line | append: '-- ' | append: nl | append: reason
+  return text
+%}

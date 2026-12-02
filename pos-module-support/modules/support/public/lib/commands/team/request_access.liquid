@@ -56,11 +56,13 @@
     assign body = 'modules/support/team.emails.request_body' | t: email: profile.email
     assign label = 'modules/support/team.emails.review' | t
     assign link = settings.base_url | append: '/support-desk/settings/team'
+    assign reason = 'modules/support/team.emails.request_reason' | t: brand: brand.app_name
     capture html
-      render 'modules/support/emails/team', brand: brand, heading: heading, body: body, link: link, link_label: label
+      render 'modules/support/emails/team', brand: brand, heading: heading, body: body, link: link, link_label: label, steps: null, expiry: null, reason: reason
     endcapture
+    function text = 'modules/support/helpers/team/email_text', brand: brand, heading: heading, body: body, steps: null, link: link, link_label: label, expiry: null, reason: reason
     for admin in people.records.results
-      function _ = 'modules/support/commands/email/send_simple', to_email: admin.email, to_name: admin.name, subject: heading, html: html, text: heading
+      function _ = 'modules/support/commands/email/send_simple', to_email: admin.email, to_name: admin.name, subject: heading, html: html, text: text
     endfor
   endif
   assign result.valid = true

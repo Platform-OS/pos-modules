@@ -41,10 +41,12 @@
     assign body = 'modules/support/team.emails.invite_body' | t
   endif
   assign label = 'modules/support/team.emails.invite_button' | t
+  assign expiry = 'modules/support/team.emails.invite_expiry' | t
+  assign reason = 'modules/support/team.emails.invite_reason' | t: brand: brand.app_name
   capture html
-    render 'modules/support/emails/team', brand: brand, heading: heading, body: body, link: link, link_label: label
+    render 'modules/support/emails/team', brand: brand, heading: heading, body: body, link: link, link_label: label, steps: null, expiry: expiry, reason: reason
   endcapture
-  assign text = heading | append: ' ' | append: body | append: ' ' | append: link
+  function text = 'modules/support/helpers/team/email_text', brand: brand, heading: heading, body: body, steps: null, link: link, link_label: label, expiry: expiry, reason: reason
   function _ = 'modules/support/commands/email/send_simple', to_email: email, to_name: null, subject: heading, html: html, text: text
   assign values.id = id
   return values
