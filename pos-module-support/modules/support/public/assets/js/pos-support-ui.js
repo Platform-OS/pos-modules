@@ -223,19 +223,77 @@
   });
 
   // Settings → Team: an admin's departments are ignored, so the list is hidden
-  // for that role; agents and managers see what their departments do
+  // for that role (an "all departments" note shows instead); agents and
+  // managers see what their departments do. The scope is the form, or a
+  // [data-support-role-scope] element (an access-request table row, whose
+  // fields belong to a form elsewhere). There, Approve stays disabled until
+  // an agent or manager has at least one department.
+  const roleScope = (select) => select.closest('[data-support-role-scope]') || select.form;
   const syncRole = (select) => {
-    const form = select.form;
-    const departments = form && form.querySelector('[data-support-departments]');
+    const scope = roleScope(select);
+    const departments = scope && scope.querySelector('[data-support-departments]');
     if (!departments) return;
-    departments.hidden = select.value === 'admin';
+    const admin = select.value === 'admin';
+    departments.hidden = admin;
+    scope.querySelectorAll('[data-support-admin-note]').forEach((note) => { note.hidden = !admin; });
     departments.querySelectorAll('[data-support-role-help]').forEach((help) => {
       help.hidden = help.dataset.supportRoleHelp !== select.value;
     });
+    const approve = scope.querySelector('[data-support-needs-department]');
+    if (approve) {
+      const missing = !admin && !departments.querySelector('input[type="checkbox"]:checked');
+      approve.disabled = missing;
+      scope.querySelectorAll('[data-support-needs-department-hint]').forEach((hint) => { hint.hidden = !missing; });
+    }
   };
   document.querySelectorAll('select[data-support-role]').forEach(syncRole);
   document.addEventListener('change', (event) => {
-    if (event.target.matches && event.target.matches('select[data-support-role]')) syncRole(event.target);
+    const target = event.target;
+    if (!target.matches) return;
+    if (target.matches('select[data-support-role]')) syncRole(target);
+    else if (target.matches('[data-support-departments] input[type="checkbox"]')) {
+      const scope = target.closest('[data-support-role-scope]') || target.form;
+      const select = scope && scope.querySelector('select[data-support-role]');
+      if (select) syncRole(select);
+    }
+  });
+
+  // Side panels (Settings → Team "Add or invite"): a <dialog> opened as a
+  // modal by its button; Escape, Close and Cancel (form method="dialog")
+  // close it and the focus returns to the button. A panel the server
+  // rendered open (a refused add came back) is reopened as a modal.
+  const openPanel = (dialog, opener) => {
+    if (dialog.open) dialog.close();
+    dialog.showModal();
+    const first = dialog.querySelector('.pos-support-sidepanel-body :is(input:not([type="hidden"]), select, button, textarea)');
+    const field = first && first.dataset.supportEnhanced ? document.getElementById(`${first.id}-combobox`) : first;
+    if (field) field.focus();
+    if (opener) dialog.addEventListener('close', () => opener.focus(), { once: true });
+  };
+  document.querySelectorAll('[data-support-dialog-open]').forEach((opener) => {
+    const dialog = document.getElementById(opener.dataset.supportDialogOpen);
+    if (!dialog || typeof dialog.showModal !== 'function') return;
+    opener.addEventListener('click', (event) => {
+      event.preventDefault();
+      openPanel(dialog, opener);
+    });
+    if (dialog.open) openPanel(dialog, opener);
+  });
+  // a click on the backdrop (outside the panel's box) closes it
+  document.querySelectorAll('dialog[data-support-dialog]').forEach((dialog) => {
+    dialog.addEventListener('click', (event) => {
+      if (event.target !== dialog) return;
+      const box = dialog.getBoundingClientRect();
+      const inside = event.clientX >= box.left && event.clientX <= box.right && event.clientY >= box.top && event.clientY <= box.bottom;
+      if (!inside) dialog.close();
+    });
+  });
+
+  // GET filter forms (Settings → Team search, role, rows per page) apply a
+  // changed select at once
+  document.addEventListener('change', (event) => {
+    const field = event.target;
+    if (field.matches && field.matches('[data-support-submit-on-change] select')) field.form.requestSubmit();
   });
 
   // a section opened by a link to it (Settings → Team "Edit") takes the focus,

@@ -26,10 +26,12 @@ test.describe.serial('access', () => {
   test('12. the first admin invites an outsider, who sets a password from the email and works tickets with no host roles', async ({ browser }) => {
     const admin = await contextFor(browser, users.superadmin);
     await admin.page.goto(desk('/support-desk/settings/team'));
+    // the add form is in the "Add or invite" side panel
+    await admin.page.click('[data-support-dialog-open="tm-add-panel"]');
     await admin.page.fill('#tm-email', outsider.email);
     await choose(admin.page, '#tm-new-role', 'agent');
     await admin.page.locator('form:has(#tm-email) input[name="department_ids[]"]').filter({ has: admin.page.locator(`xpath=self::*[@value="${state().department_id}"]`) }).check();
-    await admin.page.click('form:has(#tm-email) button[type=submit]');
+    await admin.page.click('form:has(#tm-email) button[type=submit]:not([formmethod])');
     const email = await waitForStub((b) => recipients(b).includes(outsider.email));
     const link = linkIn(email, /https?:\/\/[^\s"'<>]+\/support-desk\/invites\/[^\s"'<>]+/);
     await admin.context.close();
@@ -86,11 +88,13 @@ test.describe.serial('access', () => {
     await page.click('form[action="/support-desk/request-access"] button[type=submit]');
 
     const admin = await contextFor(browser, users.superadmin);
-    await admin.page.goto(desk('/support-desk/settings/team'));
-    const form = admin.page.locator('form:has(input[name=request_id])', { hasText: host.email });
-    await choose(admin.page, form.locator('select[name=role]'), 'agent');
-    await form.locator(`input[name="department_ids[]"][value="${state().department_id}"]`).check();
-    await form.locator('button[value=approve]').click();
+    await admin.page.goto(desk('/support-desk/settings/team?tab=requests'));
+    // one table row per request; its fields belong to the row's form (form="…")
+    const row = admin.page.locator('tr[data-support-request]', { hasText: host.email });
+    await choose(admin.page, row.locator('select[name=role]'), 'agent');
+    await expect(row.locator('button[value=approve]')).toBeDisabled();
+    await row.locator(`input[name="department_ids[]"][value="${state().department_id}"]`).check();
+    await row.locator('button[value=approve]').click();
     await admin.context.close();
 
     await waitForStub((b) => recipients(b).includes(host.email) && !contentOf(b).includes("/support-desk/join/verify"));

@@ -1,0 +1,48 @@
+{% doc %}
+  Settings → Team list footer: "Showing 1–10 of 260", rows per page and
+  page links (first, last and the pages around the current one).
+  @param {object} list - From helpers/team/paginate
+  @param {string} query - The list's query string without page (tab, q, role, status, per)
+  @param {object} data - From queries/team/page_data (for the rows-per-page form)
+{% enddoc %}
+{% liquid
+  assign base = '/support-desk/settings/team?' | append: query
+  assign sizes = "10,25,50" | split: ','
+  assign wanted = []
+  assign before = list.page | minus: 1
+  assign after = list.page | plus: 1
+  for n in (1..list.pages)
+    if n == 1 or n == list.pages or n == before or n == list.page or n == after
+      assign wanted << n
+    endif
+  endfor
+%}
+<div class="pos-support-pagination pos-support-team-pager">
+  <p class="pos-support-tnum" data-support-team-range>{{ 'modules/support/team.showing' | t }} <strong>{{ 'modules/support/queue.range' | t: first: list.first, last: list.last, total: list.total }}</strong></p>
+  <form method="get" action="/support-desk/settings/team" class="pos-support-team-per pos-form" data-support-submit-on-change>
+    <input type="hidden" name="tab" value="{{ data.tab }}">
+    {% if data.q != blank %}<input type="hidden" name="q" value="{{ data.q }}">{% endif %}
+    {% if data.role != blank %}<input type="hidden" name="role" value="{{ data.role }}">{% endif %}
+    {% if data.tab == 'invitations' and data.status != 'all' %}<input type="hidden" name="status" value="{{ data.status }}">{% endif %}
+    <label for="tm-per">{{ 'modules/support/team.rows_per_page' | t }}</label>
+    <select id="tm-per" name="per">{% for size in sizes %}{% assign size_number = size | plus: 0 %}<option value="{{ size }}" {% if data.per == size_number %}selected{% endif %}>{{ size }}</option>{% endfor %}</select>
+    <noscript><button type="submit" class="pos-button pos-button-small">{{ 'modules/support/team.apply' | t }}</button></noscript>
+  </form>
+  {% if list.pages > 1 %}
+    <nav class="pos-support-team-pages" aria-label="{{ 'modules/support/team.pages' | t }}">
+      {% if list.page > 1 %}
+        <a href="{{ base }}&page={{ before }}" rel="prev" aria-label="{{ 'modules/support/team.previous_page' | t }}">{% render 'modules/support/icon', name: 'chevron-left', size: null %}</a>
+      {% endif %}
+      {% assign last_shown = 0 %}
+      {% for n in wanted %}
+        {% assign gap = n | minus: last_shown %}
+        {% if gap > 1 %}<span class="pos-support-team-gap" aria-hidden="true">…</span>{% endif %}
+        <a href="{{ base }}&page={{ n }}" {% if n == list.page %}aria-current="page"{% endif %} aria-label="{{ 'modules/support/team.page_n' | t: page: n }}">{{ n }}</a>
+        {% assign last_shown = n %}
+      {% endfor %}
+      {% if list.page < list.pages %}
+        <a href="{{ base }}&page={{ after }}" rel="next" aria-label="{{ 'modules/support/team.next_page' | t }}">{% render 'modules/support/icon', name: 'chevron-right', size: null %}</a>
+      {% endif %}
+    </nav>
+  {% endif %}
+</div>

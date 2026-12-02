@@ -1,25 +1,81 @@
 {% doc %}
-  Settings → Team data: members with names, open invites, pending access
-  requests, staff candidates and departments.
+  Settings → Team data: every list's count for the tabs, and one page of the
+  open tab's list after its search and filters. The lists: members (active;
+  an invited person is listed only under open invitations), pending access
+  requests, open invitations, disabled members and memberships whose user
+  was deleted ("without account"). Also staff candidates and departments for
+  the add panel, and the membership being edited.
   @param {string} [edit_id] - Member record being edited
+  @param {string} [tab] - members | requests | invitations | disabled | noaccount
+  @param {string} [q] - Search: name, email (and a request's message)
+  @param {string} [role] - agent | manager | admin
+  @param {string} [status] - Invitations: all | pending | expired
+  @param {string} [page] - Page number
+  @param {string} [per] - Rows per page: 10 | 25 | 50
 {% enddoc %}
 {% liquid
   assign data = { "edit": null }
+
+  assign tabs = "members,requests,invitations,disabled,noaccount" | split: ','
+  assign data.tab = 'members'
+  if tabs contains tab
+    assign data.tab = tab
+  endif
+  assign data.per = 10
+  assign per_text = per | append: ''
+  if per_text == '25' or per_text == '50'
+    assign data.per = per_text | plus: 0
+  endif
+  assign data.page = page | plus: 0
+  assign data.q = q | append: '' | strip | truncate: 100, ''
+  assign needle = data.q | downcase
+  assign data.role = ''
+  assign roles = "agent,manager,admin" | split: ','
+  if roles contains role
+    assign data.role = role
+  endif
+  assign data.status = 'all'
+  if status == 'pending' or status == 'expired'
+    assign data.status = status
+  endif
+  # the open list's own query string, for page links and the rows-per-page form
+  assign data.query = 'tab=' | append: data.tab
+  if data.q != blank
+    assign q_encoded = data.q | url_encode
+    assign data.query = 'tab=' | append: data.tab | append: '&q=' | append: q_encoded
+  endif
+  if data.role != blank
+    assign data.query = data.query | append: '&role=' | append: data.role
+  endif
+  if data.tab == 'invitations' and data.status != 'all'
+    assign data.query = data.query | append: '&status=' | append: data.status
+  endif
+  if data.per != 10
+    assign data.query = data.query | append: '&per=' | append: data.per
+  endif
+
   # every membership, a page of 500 at a time
   assign data.members = []
   # platformos-check-disable NestedGraphQLQuery
-  for page in (1..10)
-    graphql m = 'modules/support/team_members/search', limit: 500, page: page
+  for page_number in (1..10)
+    graphql m = 'modules/support/team_members/search', limit: 500, page: page_number
     assign data.members = data.members | concat: m.records.results
     if m.records.results.size < 500
       break
     endif
   endfor
-  # platformos-check-enable NestedGraphQLQuery
+  # open invitations (not accepted or revoked; expired ones included), 200 at a time
   assign closed = false
-  graphql i = 'modules/support/team_invites/search', closed: closed, limit: 100
-  assign data.invites = i.records.results
-  graphql r = 'modules/support/access_requests/search', state: 'pending', limit: 100
+  assign data.invites = []
+  for page_number in (1..10)
+    graphql i = 'modules/support/team_invites/search', closed: closed, limit: 200, page: page_number
+    assign data.invites = data.invites | concat: i.records.results
+    if i.records.results.size < 200
+      break
+    endif
+  endfor
+  # platformos-check-enable NestedGraphQLQuery
+  graphql r = 'modules/support/access_requests/search', state: 'pending', limit: 200
   assign data.requests = r.records.results
 
   assign ids = data.members | map: 'profile_id'
@@ -40,27 +96,108 @@
     endfor
     # platformos-check-enable NestedGraphQLQuery
   endif
-  # the table shows the team; disabled members and memberships whose user was
-  # deleted (test runs, people who left) are listed apart, folded away
-  assign data.current_members = []
-  assign data.disabled_members = []
-  assign data.orphan_members = []
+
+  # an invitation is pending until it expires
+  assign now = 'now' | to_time | strftime: '%s' | plus: 0
+  assign invite_rows = []
+  assign invited_profile_ids = []
+  assign data.invites_expired = 0
+  for invite in data.invites
+    assign row = { "invite": null, "expired": false }
+    assign row.invite = invite
+    assign expires = invite.expires_at | strftime: '%s' | plus: 0
+    if invite.expires_at == blank or expires < now
+      assign row.expired = true
+      assign data.invites_expired = data.invites_expired | plus: 1
+    endif
+    assign invite_rows << row
+    if invite.profile_id != blank
+      assign invited_profile_ids << invite.profile_id
+    endif
+  endfor
+
+  # members: people with a user who are active, or invited without an open
+  # invitation (those would otherwise be listed nowhere); disabled members and
+  # memberships whose user was deleted (test runs, people who left) have tabs of their own
+  assign current_members = []
+  assign disabled_members = []
+  assign orphan_members = []
   assign data.orphans_active = 0
   for member in data.members
     if member.id == edit_id
       assign data.edit = member
     endif
     if data.profiles[member.profile_id] == blank
-      assign data.orphan_members << member
+      assign orphan_members << member
       if member.state == 'active'
         assign data.orphans_active = data.orphans_active | plus: 1
       endif
     elsif member.state == 'disabled'
-      assign data.disabled_members << member
+      assign disabled_members << member
+    elsif member.state == 'invited' and invited_profile_ids contains member.profile_id
+      continue
     else
-      assign data.current_members << member
+      assign current_members << member
     endif
   endfor
+
+  assign counts = { "members": 0, "requests": 0, "invitations": 0, "disabled": 0, "noaccount": 0 }
+  assign counts.members = current_members.size
+  assign counts.requests = data.requests.size
+  assign counts.invitations = invite_rows.size
+  assign counts.disabled = disabled_members.size
+  assign counts.noaccount = orphan_members.size
+  assign data.counts = counts
+  assign data.invites_pending = invite_rows.size | minus: data.invites_expired
+
+  # the open tab's list, searched and filtered
+  case data.tab
+    when 'requests'
+      assign source = data.requests
+    when 'invitations'
+      assign source = invite_rows
+    when 'disabled'
+      assign source = disabled_members
+    when 'noaccount'
+      assign source = orphan_members
+    else
+      assign source = current_members
+  endcase
+  assign filtered = []
+  for item in source
+    case data.tab
+      when 'invitations'
+        if data.status == 'pending' and item.expired
+          continue
+        endif
+        if data.status == 'expired' and item.expired == false
+          continue
+        endif
+        assign item_role = item.invite.role
+        assign haystack = item.invite.email
+      when 'requests'
+        assign person = data.profiles[item.profile_id]
+        assign item_role = ''
+        assign haystack = person.name | append: ' ' | append: person.email | append: ' ' | append: item.note
+      else
+        assign person = data.profiles[item.profile_id]
+        assign item_role = item.role
+        assign haystack = person.name | append: ' ' | append: person.email | append: ' ' | append: item.job_title
+    endcase
+    if data.role != blank and data.tab != 'requests' and item_role != data.role
+      continue
+    endif
+    if needle != blank
+      assign haystack = haystack | downcase
+      unless haystack contains needle
+        continue
+      endunless
+    endif
+    assign filtered << item
+  endfor
+  function list = 'modules/support/helpers/team/paginate', items: filtered, page: data.page, per: data.per
+  assign data.list = list
+
   function candidates = 'modules/support/queries/team/staff_candidates'
   assign data.candidates = candidates
   graphql d = 'modules/support/departments/search', limit: 100

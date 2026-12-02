@@ -3,7 +3,9 @@
   @param {object} member - The team_member
   @param {object} [person] - Its profile; none when the user was deleted
   @param {object[]} departments - All departments
+  @param {string} [tab] - The open Team tab, kept by the Edit link
 {% enddoc %}
+{% assign edit_tab = tab | default: 'members' %}
 {% assign source_key = 'modules/support/team.sources.' | append: member.source %}
 {% assign other_source = 'modules/support/team.sources.other' | t %}
 {% if person %}
@@ -15,7 +17,7 @@
     <td>{{ 'modules/support/team.states.' | append: member.state | t }}</td>
     <td>{% if member.state == 'active' %}<span class="pos-support-presence-dot pos-support-presence-{{ availability }}"></span> {{ 'modules/support/availability.' | append: availability | t }}{% endif %}</td>
     <td>{{ source_key | t: default: other_source }}</td>
-    <td><a href="/support-desk/settings/team?edit={{ member.id }}#tm-edit-section">{{ 'modules/support/settings.edit' | t }}</a> · <a href="/support-desk/settings/agents/{{ member.profile_id }}">{{ 'modules/support/team.alerts' | t }}</a></td>
+    <td><a href="/support-desk/settings/team?tab={{ edit_tab }}&edit={{ member.id }}#tm-edit-section">{{ 'modules/support/settings.edit' | t }}</a> · <a href="/support-desk/settings/agents/{{ member.profile_id }}">{{ 'modules/support/team.alerts' | t }}</a></td>
   </tr>
 {% else %}
   {% comment %} the user behind this membership was deleted: listed so it can be disabled {% endcomment %}
@@ -26,6 +28,6 @@
     <td>{{ 'modules/support/team.states.' | append: member.state | t }}</td>
     <td></td>
     <td>{{ source_key | t: default: other_source }}</td>
-    <td><a href="/support-desk/settings/team?edit={{ member.id }}#tm-edit-section">{{ 'modules/support/settings.edit' | t }}</a></td>
+    <td><a href="/support-desk/settings/team?tab={{ edit_tab }}&edit={{ member.id }}#tm-edit-section">{{ 'modules/support/settings.edit' | t }}</a></td>
   </tr>
 {% endif %}

@@ -1,0 +1,37 @@
+{% doc %}
+  Memberships whose user account was deleted (no profile with their
+  profile_id), in any state. Returns a list of team_member records.
+{% enddoc %}
+{% liquid
+  assign members = []
+  # platformos-check-disable NestedGraphQLQuery
+  for page_number in (1..10)
+    graphql m = 'modules/support/team_members/search', limit: 500, page: page_number
+    assign members = members | concat: m.records.results
+    if m.records.results.size < 500
+      break
+    endif
+  endfor
+  assign ids = members | map: 'profile_id' | uniq | array_compact
+  assign found = []
+  assign chunks = ids.size | plus: 249 | divided_by: 250
+  if chunks > 0
+    assign last_chunk = chunks | minus: 1
+    for chunk in (0..last_chunk)
+      assign offset = chunk | times: 250
+      assign chunk_ids = ids | slice: offset, 250
+      graphql p = 'modules/user/profiles/search', ids: chunk_ids, limit: 250
+      assign chunk_found = p.records.results | map: 'id'
+      assign found = found | concat: chunk_found
+    endfor
+  endif
+  # platformos-check-enable NestedGraphQLQuery
+  assign orphans = []
+  for member in members
+    if member.profile_id != blank and found contains member.profile_id
+      continue
+    endif
+    assign orphans << member
+  endfor
+  return orphans
+%}

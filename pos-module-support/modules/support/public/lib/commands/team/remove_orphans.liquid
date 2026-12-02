@@ -1,0 +1,39 @@
+{% doc %}
+  Removes the memberships whose user account was deleted (Settings → Team,
+  "Without account" → Remove all). Nobody can sign in with them; an active
+  one first hands its open tickets on (team/offboard). Each removal writes a
+  team_removed audit row. Returns { valid, error, removed }.
+  @param {object} actor - { id, member }
+  @param {string[]} [only_ids] - Remove only these memberships (still only ones without an account)
+{% enddoc %}
+{% liquid
+  assign result = { "valid": false, "error": null, "removed": 0 }
+  function permissions = 'modules/support/queries/team/role_permissions'
+  unless permissions[actor.member.role] contains 'support.team.manage'
+    assign result.error = 'modules/support/team.errors.not_allowed'
+    return result
+  endunless
+
+  function orphans = 'modules/support/queries/team/orphan_members'
+  assign removed = 0
+  for member in orphans
+    if only_ids != null
+      unless only_ids contains member.id
+        continue
+      endunless
+    endif
+    # a blank profile_id would match every ticket's assignee filter
+    if member.state == 'active' and member.profile_id != blank
+      function _ = 'modules/support/commands/team/offboard', member: member
+    endif
+    # platformos-check-disable NestedGraphQLQuery
+    graphql _ = 'modules/support/team_members/delete', id: member.id
+    # platformos-check-enable NestedGraphQLQuery
+    function _ = 'modules/support/commands/ticket_events/log', ticket_id: null, actor_type: 'user', actor_id: actor.id, event_type: 'team_removed', from_value: member.role, to_value: member.profile_id, reason: null
+    assign removed = removed | plus: 1
+  endfor
+  function _ = 'modules/support/commands/team_members/forget'
+  assign result.removed = removed
+  assign result.valid = true
+  return result
+%}
