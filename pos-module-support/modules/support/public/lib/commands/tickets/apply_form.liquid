@@ -1,6 +1,6 @@
 {% doc %}
   Applies one ticket-page form (05 §3). The form names its change in
-  "change": properties (status, priority, assignee, department, tags),
+  "change": properties (status, priority, assignee, department, category, tags),
   snooze, spam, unspam, retry (a failed reply), link, merge or unmerge. Each goes through its command, so the
   same rules, audit rows and events apply as everywhere else.
   Returns { valid, error, ticket_id, department_changed }.
@@ -54,6 +54,24 @@
         endif
       endif
     endif
+    # the select posts '' for No category; an archived category the ticket
+    # already has stays selectable, any other must be active
+    assign change_category = false
+    if params.ticket_category != null
+      assign posted_category = params.ticket_category | default: ''
+      assign current_category = ticket.ticket_category | default: ''
+      if posted_category != current_category
+        assign change_category = true
+        if posted_category != blank
+          function ticket_categories = 'modules/support/queries/ticket_categories/all'
+          assign picked = ticket_categories.by_key[posted_category]
+          if picked == blank or picked.active != true
+            assign result.valid = false
+            assign result.error = 'modules/support/tickets.errors.ticket_category'
+          endif
+        endif
+      endif
+    endif
     assign fields = { "subject": null, "department_id": null, "tags": null }
     assign changed = false
     if params.department_id != blank and params.department_id != ticket.department_id
@@ -89,6 +107,10 @@
     endif
     if change_assignee
       function r = 'modules/support/commands/tickets/assign', ticket: ticket, assignee_id: posted_assignee, reason: 'manual', actor: actor
+      assign ticket = r.ticket | default: ticket
+    endif
+    if change_category
+      function r = 'modules/support/commands/tickets/set_category', ticket: ticket, category_key: posted_category, actor: actor
       assign ticket = r.ticket | default: ticket
     endif
     if params.tags != null

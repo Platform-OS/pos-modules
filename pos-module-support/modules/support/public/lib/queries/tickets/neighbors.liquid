@@ -3,7 +3,7 @@
   tickets before and after it, so the ticket page can offer previous/next.
   Returns null when the request carries no queue view.
   @param {object} member - The acting team_member
-  @param {object} params - Request params: view, q, priority, status_key, department_id, assignee_id, sort, page
+  @param {object} params - Request params: view, q, priority, status_key, department_id, assignee_id, category, sort, page
   @param {string} ticket_id - The ticket shown
 {% enddoc %}
 {% liquid
@@ -12,8 +12,13 @@
     return null
   endunless
 
-  assign filters = { "department_id": null, "priority": null, "status_key": null, "assignee_id": null, "organization_id": null, "q": null }
+  assign filters = { "department_id": null, "priority": null, "status_key": null, "assignee_id": null, "organization_id": null, "ticket_category": null, "q": null }
   assign filters.department_id = params.department_id
+  function ticket_categories = 'modules/support/queries/ticket_categories/all'
+  assign category_param = params.category | append: ''
+  if category_param != blank and ticket_categories.by_key[category_param]
+    assign filters.ticket_category = category_param
+  endif
   assign filters.priority = params.priority
   assign filters.status_key = params.status_key
   assign filters.q = params.q | strip
@@ -51,7 +56,8 @@
     return null
   endif
 
-  assign query = { "view": null, "q": null, "priority": null, "status_key": null, "department_id": null, "assignee_id": null, "sort": null, "group": null, "page": null }
+  assign query = { "view": null, "q": null, "priority": null, "status_key": null, "department_id": null, "assignee_id": null, "category": null, "sort": null, "group": null, "page": null }
+  assign query.category = filters.ticket_category
   if groupings contains params.group
     assign query.group = params.group
   endif

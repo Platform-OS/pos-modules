@@ -4,7 +4,7 @@
   (keyed by everything it shows); fresher rows show relative times and are
   rendered every time.
   @param {object} ticket - Ticket record
-  @param {object} lookup - { contacts, organizations, profiles, departments, statuses } keyed by id
+  @param {object} lookup - { contacts, organizations, profiles, departments, statuses } keyed by id, ticket_categories keyed by key
   @param {string} [link_query] - Queue view and filters, so the ticket page can offer previous/next
 {% enddoc %}
 {% liquid
@@ -13,6 +13,10 @@
   assign assignee = lookup.profiles[ticket.assignee_id]
   assign department = lookup.departments[ticket.department_id]
   assign status = lookup.statuses[ticket.status_id]
+  assign category = null
+  if ticket.ticket_category != blank
+    assign category = lookup.ticket_categories[ticket.ticket_category]
+  endif
   assign url = '/support-desk/tickets/' | append: ticket.id
   if link_query != blank
     assign url = url | append: '?' | append: link_query
@@ -32,12 +36,12 @@
 %}
 {%- if cacheable -%}
   {%- liquid
-    assign key = 'support-row|' | append: ticket.id | append: '|' | append: ticket.updated_at | append: '|' | append: link_query | append: '|' | append: clock.year | append: '|' | append: clock.zone | append: '|' | append: requester_name | append: '|' | append: requester.emails.first | append: '|' | append: organization.name | append: '|' | append: assignee_name | append: '|' | append: assignee.email | append: '|' | append: department.name | append: '|' | append: department.short_code | append: '|' | append: department.color | append: '|' | append: department.is_default | append: '|' | append: status.key | append: '|' | append: status.label | append: '|' | append: status.color
+    assign key = 'support-row|' | append: ticket.id | append: '|' | append: ticket.updated_at | append: '|' | append: link_query | append: '|' | append: clock.year | append: '|' | append: clock.zone | append: '|' | append: requester_name | append: '|' | append: requester.emails.first | append: '|' | append: organization.name | append: '|' | append: assignee_name | append: '|' | append: assignee.email | append: '|' | append: department.name | append: '|' | append: department.short_code | append: '|' | append: department.color | append: '|' | append: department.is_default | append: '|' | append: status.key | append: '|' | append: status.label | append: '|' | append: status.color | append: '|' | append: category.key | append: '|' | append: category.label
     assign key = key | digest: 'sha256'
   -%}
   {%- cache key, expire: 86400 -%}
-    {%- render 'modules/support/queue/row_markup', ticket: ticket, requester: requester, organization: organization, assignee: assignee, department: department, status: status, url: url, requester_name: requester_name, assignee_name: assignee_name -%}
+    {%- render 'modules/support/queue/row_markup', ticket: ticket, requester: requester, organization: organization, assignee: assignee, department: department, status: status, category: category, url: url, requester_name: requester_name, assignee_name: assignee_name -%}
   {%- endcache -%}
 {%- else -%}
-  {%- render 'modules/support/queue/row_markup', ticket: ticket, requester: requester, organization: organization, assignee: assignee, department: department, status: status, url: url, requester_name: requester_name, assignee_name: assignee_name -%}
+  {%- render 'modules/support/queue/row_markup', ticket: ticket, requester: requester, organization: organization, assignee: assignee, department: department, status: status, category: category, url: url, requester_name: requester_name, assignee_name: assignee_name -%}
 {%- endif -%}

@@ -53,6 +53,17 @@
           {% for d in data.departments %}{% if d.active or d.id == ticket.department_id %}<span data-value="{{ d.id }}">{% render 'modules/support/badges/department', department: d, variant: null %}<span class="pos-support-richselect-text">{{ d.name }}</span></span>{% endif %}{% endfor %}
         </div>
       </fieldset>
+      {%- comment -%} active categories, plus the ticket's own while it is archived {%- endcomment -%}
+      {% assign ticket_category = data.ticket_categories.by_key[ticket.ticket_category] %}
+      {% if data.ticket_categories.active.size > 0 or ticket_category %}
+        <fieldset>
+          <label for="pos-support-side-category">{{ 'modules/support/ticket.category' | t }}</label>
+          <select id="pos-support-side-category" name="ticket_category" data-support-rich-select="block">
+            <option value="">{{ 'modules/support/ticket.no_category' | t }}</option>
+            {% for c in data.ticket_categories.list %}{% if c.active or c.key == ticket.ticket_category %}<option value="{{ c.key }}" {% if c.key == ticket.ticket_category %}selected{% endif %}>{{ c.label }}{% unless c.active %} ({{ 'modules/support/ticket.category_archived' | t }}){% endunless %}</option>{% endif %}{% endfor %}
+          </select>
+        </fieldset>
+      {% endif %}
       <fieldset>
         <label for="pos-support-side-tags">{{ 'modules/support/ticket.tags_short' | t }}</label>
         <input type="text" id="pos-support-side-tags" name="tags" value="{{ ticket.tags | join: ', ' }}" placeholder="{{ 'modules/support/ticket.tags_placeholder' | t }}">
@@ -206,6 +217,14 @@
             assign to_text = to_profile.name | default: to_profile.first_name | default: to_profile.email | default: event.to_value
             if event.to_value == blank
               assign event_key = 'modules/support/activity.unassigned'
+            endif
+          elsif event.event_type == 'category_changed'
+            assign from_text = data.ticket_categories.by_key[event.from_value].label | default: event.from_value
+            assign to_text = data.ticket_categories.by_key[event.to_value].label | default: event.to_value
+            if event.to_value == blank
+              assign event_key = 'modules/support/activity.category_cleared'
+            elsif event.from_value == blank
+              assign event_key = 'modules/support/activity.category_set'
             endif
           endif
         %}

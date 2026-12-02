@@ -1,6 +1,6 @@
 {% doc %}
-  Creates the default statuses, department, SLA policy, settings and the
-  ticket counter (09 §3). Idempotent: rows that already exist are left as
+  Creates the default statuses, ticket categories, department, SLA policy,
+  settings and the ticket counter (09 §3). Idempotent: rows that already exist are left as
   they are, so the migration can run again safely.
   @param {string} [time_zone] - Business hours time zone, default UTC
 {% enddoc %}
@@ -48,6 +48,18 @@
     unless status_keys contains status.key
       assign row = { "table": "modules/support/status" }
       assign row.properties = status
+      assign batch << row
+    endunless
+  endfor
+
+  # ticket categories (pre-sorting incoming work): keyed, so a renamed or
+  # archived category is never added again
+  assign ticket_categories = [{ "key": "billing", "label": "Billing & payments", "position": 1, "active": true }, { "key": "login", "label": "Login & access", "position": 2, "active": true }, { "key": "bug", "label": "Bug report", "position": 3, "active": true }, { "key": "how_to", "label": "How-to question", "position": 4, "active": true }, { "key": "feature_request", "label": "Feature request", "position": 5, "active": true }, { "key": "other", "label": "Other", "position": 6, "active": true }]
+  assign category_keys = existing.ticket_categories.results | map: 'key'
+  for category in ticket_categories
+    unless category_keys contains category.key
+      assign row = { "table": "modules/support/ticket_category" }
+      assign row.properties = category
       assign batch << row
     endunless
   endfor

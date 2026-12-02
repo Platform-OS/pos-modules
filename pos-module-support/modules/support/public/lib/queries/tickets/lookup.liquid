@@ -4,7 +4,8 @@
   The board concatenates every lane, so a list can refer to more ids than one
   page returns: ids go in batches of 100, and a list under 100 needs one
   request for contacts, organizations and departments together.
-  Returns { contacts, organizations, profiles, departments, statuses } keyed by id.
+  Returns { contacts, organizations, profiles, departments, statuses } keyed
+  by id, and ticket_categories keyed by key.
   @param {object[]} tickets - Ticket records
 {% enddoc %}
 {% liquid
@@ -12,8 +13,10 @@
   assign contact_ids = tickets | map: 'requester_id' | uniq | array_compact
   assign profile_ids = tickets | map: 'assignee_id' | uniq | array_compact
   assign organization_ids = tickets | map: 'organization_id' | uniq | array_compact
-  assign lookup = { "contacts": {}, "organizations": {}, "profiles": {}, "departments": {}, "statuses": {} }
+  function ticket_categories = 'modules/support/queries/ticket_categories/all'
+  assign lookup = { "contacts": {}, "organizations": {}, "profiles": {}, "departments": {}, "statuses": {}, "ticket_categories": {} }
   assign lookup.statuses = statuses.by_id
+  assign lookup.ticket_categories = ticket_categories.by_key
 
   # array_in_groups_of pads the last group with null, which [ID!] rejects
   assign contact_batches = contact_ids | array_in_groups_of: 100

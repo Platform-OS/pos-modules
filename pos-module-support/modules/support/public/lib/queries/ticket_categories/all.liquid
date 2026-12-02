@@ -1,0 +1,24 @@
+{% doc %}
+  Ticket categories (pre-sorting incoming work) ordered by position, read
+  once per request. Archived ones (active false) stay in list and by_key, so
+  tickets that use them still show their label; pickers use active.
+  Returns { list, active, by_id, by_key }.
+{% enddoc %}
+{% liquid
+  assign cached = context.exports.support_ticket_categories.categories
+  if cached != blank
+    return cached
+  endif
+  graphql r = 'modules/support/ticket_categories/all'
+  assign categories = { "list": [], "active": [], "by_id": {}, "by_key": {} }
+  assign categories.list = r.records.results
+  for category in r.records.results
+    assign categories.by_id[category.id] = category
+    assign categories.by_key[category.key] = category
+    if category.active
+      assign categories.active << category
+    endif
+  endfor
+  export categories, namespace: 'support_ticket_categories'
+  return categories
+%}
