@@ -17,6 +17,15 @@
     return result
   endif
 
+  # the size first, so a huge list is refused before it's walked through below
+  assign uuids = uuids | uniq
+  function max = 'modules/chat/queries/groups/max_participants'
+  if uuids.size > max
+    assign too_many = 'modules/chat/validation.group_too_large' | t: count: max
+    function result = 'modules/core/helpers/register_error', contract: result, field_name: 'participant_uuids', message: too_many
+    return result
+  endif
+
   assign all_text = true
   for uuid in uuids
     assign uuid_type = uuid | type_of
@@ -29,14 +38,6 @@
     function result = 'modules/core/helpers/register_error', contract: result, field_name: 'participant_uuids', key: 'modules/chat/validation.participant_not_found'
     return result
   endunless
-
-  assign uuids = uuids | uniq
-  function max = 'modules/chat/queries/groups/max_participants'
-  if uuids.size > max
-    assign too_many = 'modules/chat/validation.group_too_large' | t: count: max
-    function result = 'modules/core/helpers/register_error', contract: result, field_name: 'participant_uuids', message: too_many
-    return result
-  endif
 
   graphql r = 'modules/chat/profiles/ids_by_uuids', uuids: uuids, limit: uuids.size
   assign profiles = r.profiles.results
