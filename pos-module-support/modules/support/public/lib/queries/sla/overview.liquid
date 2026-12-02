@@ -1,0 +1,57 @@
+{% doc %}
+  SLA policies with where each one applies, for Settings → SLA and hours and
+  for the delete check. A department follows its own policy; one with none,
+  or with a policy that no longer exists, follows the default (as
+  queries/sla/policy_for does). Organizations with their own policy are
+  counted too. Returns { policies, by_id, default_id, departments }; each
+  policy gets departments (records) and organizations (count).
+{% enddoc %}
+{% liquid
+  graphql all = 'modules/support/sla_policies/search', limit: 100
+  graphql d = 'modules/support/departments/search', limit: 100
+  assign data = { "policies": [], "by_id": {}, "default_id": null }
+  assign data.departments = d.records.results
+
+  assign ids = []
+  for policy in all.records.results
+    assign entry = policy | hash_merge: {}
+    assign entry.departments = []
+    assign entry.organizations = 0
+    assign data.by_id[policy.id] = entry
+    assign ids << policy.id
+    if policy.is_default
+      assign data.default_id = policy.id
+    endif
+  endfor
+
+  for department in data.departments
+    assign owner = data.by_id[department.sla_policy_id]
+    if owner == blank
+      assign owner = data.by_id[data.default_id]
+    endif
+    if owner
+      assign owner.departments << department
+    endif
+  endfor
+
+  if ids.size > 0
+    graphql o = 'modules/support/sla_policies/organizations_using', policy_ids: ids
+    for organization in o.records.results
+      assign owner = data.by_id[organization.sla_policy_id]
+      if owner
+        assign owner.organizations = owner.organizations | plus: 1
+      endif
+    endfor
+  endif
+
+  # the default first, the others in the order they were made
+  if data.default_id
+    assign data.policies << data.by_id[data.default_id]
+  endif
+  for id in ids
+    if id != data.default_id
+      assign data.policies << data.by_id[id]
+    endif
+  endfor
+  return data
+%}

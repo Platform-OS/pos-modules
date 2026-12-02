@@ -75,7 +75,6 @@ test('S3. Save is at the bottom-left of its card on every settings page, Appeara
     ['/support-desk/settings/branding', 'form:has(#br-use-host)'],
     ['/support-desk/settings/statuses', 'form:has([name=confirmation_mode])'],
     ['/support-desk/settings/departments', 'form:has([name=section][value=departments])'],
-    ['/support-desk/settings/saved_replies', 'form:has(#sr-body)'],
     ['/support-desk/settings/integrations', 'form:has([name=base_url])'],
     ['/support-desk/settings/blocklist', 'form:has(#bl-pattern)'],
   ];

@@ -1,0 +1,101 @@
+{% doc %}
+  Settings → SLA policies: the editor's plain-language hints, New policy
+  (copy or blank), and delete (refused for the default and for a policy in use).
+  @param {object} contract - The test contract object
+{% enddoc %}
+{% liquid
+  # working day: the most common opening window; a short Saturday does not change it
+  assign hours = { "days": { "mon": ["09:00", "17:00"], "tue": ["09:00", "17:00"], "wed": ["09:00", "17:00"], "sat": ["10:00", "14:00"] } }
+  function day = 'modules/support/helpers/sla/day_minutes', hours: hours
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: day, expected: 480, field_name: 'working day = most common window'
+  assign closed = { "days": {} }
+  function day = 'modules/support/helpers/sla/day_minutes', hours: closed
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: day, expected: 0, field_name: 'no opening hours = 0'
+
+  function h = 'modules/support/helpers/sla/duration_hint', minutes: 1440, mode: 'business', day_minutes: 480
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: h, expected: '= 3 working days', field_name: '1440 business minutes'
+  function h = 'modules/support/helpers/sla/duration_hint', minutes: 480, mode: 'business', day_minutes: 480
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: h, expected: '= 1 working day', field_name: '480 business minutes'
+  function h = 'modules/support/helpers/sla/duration_hint', minutes: 90, mode: 'business', day_minutes: 480
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: h, expected: '= 1 hour 30 min', field_name: '90 minutes'
+  function h = 'modules/support/helpers/sla/duration_hint', minutes: 1500, mode: 'calendar', day_minutes: 480
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: h, expected: '= 1 day 1 hour', field_name: 'calendar counts 24-hour days'
+  function h = 'modules/support/helpers/sla/duration_hint', minutes: 600, mode: 'business', day_minutes: 0
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: h, expected: '= 10 hours', field_name: 'business without hours counts around the clock'
+  function h = 'modules/support/helpers/sla/duration_hint', minutes: null, mode: 'business', day_minutes: 480
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: h, expected: 'No target', field_name: 'blank target'
+
+  function overview = 'modules/support/queries/sla/overview'
+  assign default_policy = overview.by_id[overview.default_id]
+  function contract = 'modules/tests/assertions/presence', contract: contract, object: overview, field_name: 'default_id'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: overview.policies.first.id, expected: overview.default_id, field_name: 'default policy listed first'
+
+  # New policy: name and a start are required
+  assign form = { "op": "create", "name": " ", "start": "blank" }
+  function r = 'modules/support/commands/settings_sections/save', section: 'sla', params: form
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: r.error, expected: 'modules/support/settings.errors.label', field_name: 'new policy needs a name'
+  assign form = { "op": "create", "name": "Copy without source", "start": "copy", "copy_id": "" }
+  function r = 'modules/support/commands/settings_sections/save', section: 'sla', params: form
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: r.error, expected: 'modules/support/settings.errors.policy_source', field_name: 'copy needs a source'
+
+  # copy: the same targets and hours as the source, never the default
+  assign suffix = 8 | random_string | downcase
+  assign form = { "op": "create", "start": "copy" }
+  assign form.name = 'Copied policy ' | append: suffix
+  assign form.copy_id = default_policy.id
+  function r = 'modules/support/commands/settings_sections/save', section: 'sla', params: form
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: r.valid, expected: true, field_name: 'copy created'
+  assign copy_id = r.id
+  function overview = 'modules/support/queries/sla/overview'
+  assign copied = overview.by_id[copy_id]
+  assign given = copied.targets | json
+  assign expected = default_policy.targets | json
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: given, expected: expected, field_name: 'copy has the source targets'
+  assign given = copied.business_hours | json
+  assign expected = default_policy.business_hours | json
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: given, expected: expected, field_name: 'copy has the source hours'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: copied.is_default, expected: false, field_name: 'copy is not the default'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: copied.departments.size, expected: 0, field_name: 'new policy used by no department'
+
+  # blank: no targets, the default policy's hours
+  assign form = { "op": "create", "start": "blank" }
+  assign form.name = 'Blank policy ' | append: suffix
+  function r = 'modules/support/commands/settings_sections/save', section: 'sla', params: form
+  assign blank_id = r.id
+  function overview = 'modules/support/queries/sla/overview'
+  assign blank_policy = overview.by_id[blank_id]
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: blank_policy.targets.p0.first, expected: null, field_name: 'blank policy has no P0 first reply'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: blank_policy.targets.p2.resolution, expected: null, field_name: 'blank policy has no P2 resolution'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: blank_policy.business_hours.tz, expected: default_policy.business_hours.tz, field_name: 'blank policy takes the default hours'
+
+  # saving an edit of a policy that no longer exists is refused, not turned into a new one
+  assign gone = { "id": "999999999", "name": "Gone", "tz": "UTC" }
+  function r = 'modules/support/commands/settings_sections/save', section: 'sla', params: gone
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: r.error, expected: 'modules/support/settings.errors.not_found', field_name: 'edit of a missing policy refused'
+
+  # delete: never the default; not while an organization (or department) uses it
+  assign form = { "op": "delete" }
+  assign form.id = default_policy.id
+  function r = 'modules/support/commands/settings_sections/save', section: 'sla', params: form
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: r.error, expected: 'modules/support/settings.errors.policy_default', field_name: 'default policy not deleted'
+
+  assign org_values = { "name": null }
+  assign org_values.name = 'SLA usage org ' | append: suffix
+  assign org_values.sla_policy_id = copy_id
+  function props = 'modules/support/helpers/props', values: org_values
+  graphql org = 'modules/support/records/create_one', table: 'modules/support/organization', properties: props
+  function overview = 'modules/support/queries/sla/overview'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: overview.by_id[copy_id].organizations, expected: 1, field_name: 'organization counted as a user of the policy'
+  assign form.id = copy_id
+  function r = 'modules/support/commands/settings_sections/save', section: 'sla', params: form
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: r.error, expected: 'modules/support/settings.errors.policy_in_use', field_name: 'policy in use not deleted'
+  graphql _ = 'support_test_helpers/delete_record', id: org.record.id, table: 'modules/support/organization'
+
+  function r = 'modules/support/commands/settings_sections/save', section: 'sla', params: form
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: r.valid, expected: true, field_name: 'unused policy deleted'
+  function overview = 'modules/support/queries/sla/overview'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: overview.by_id[copy_id], expected: null, field_name: 'deleted policy gone'
+
+  assign form.id = blank_id
+  function r = 'modules/support/commands/settings_sections/save', section: 'sla', params: form
+%}

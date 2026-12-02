@@ -153,7 +153,10 @@ test('U7. ticket page: the header stays while the thread scrolls', async ({ brow
 test('U8. Settings: labels above fields, spacing between cards, holidays one at a time', async ({ browser }) => {
   const admin = await contextFor(browser, users.superadmin);
   const page = admin.page;
+  // business hours live in each policy's editor (Settings → SLA and hours → a policy)
   await page.goto(desk('/support-desk/settings/sla'));
+  await page.locator('.pos-support-sla-list tbody tr').first().locator('th a').click();
+  await expect(page).toHaveURL(/\/support-desk\/settings\/sla\/\d+/);
   const label = (await page.locator('label[for="sla-tz"]').boundingBox())!;
   const input = (await page.locator('#sla-tz').boundingBox())!;
   expect(input.y).toBeGreaterThan(label.y + label.height - 1);

@@ -1,0 +1,17 @@
+query ($policy_ids: [String!], $limit: Int = 500) {
+  records(
+    per_page: $limit
+    filter: {
+      table: { value: "modules/support/organization" }
+      properties: [{ name: "sla_policy_id", value_in: $policy_ids }]
+    }
+    sort: [{ created_at: { order: ASC } }]
+  ) {
+    total_entries
+    results {
+      id
+      name: property(name: "name")
+      sla_policy_id: property(name: "sla_policy_id")
+    }
+  }
+}
