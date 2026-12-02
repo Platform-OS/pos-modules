@@ -1,0 +1,37 @@
+{% doc %}
+  The active statuses a status view (the sidebar's Status group) can show,
+  in status order: Open, Waiting, Awaiting confirmation, Closed (without
+  Spam, as queries/tickets/search). The status filter of such a view offers
+  only these, and a status_key outside them is ignored. Returns null for the
+  other views, whose status filter offers every status.
+  @param {string} view - Queue view key
+{% enddoc %}
+{% liquid
+  case view
+    when 'open'
+      assign categories = ["new", "open"]
+    when 'waiting'
+      assign categories = ["pending", "on_hold"]
+    when 'awaiting_confirmation'
+      assign categories = ["solved"]
+    when 'closed'
+      assign categories = ["closed"]
+    else
+      return null
+  endcase
+
+  function statuses = 'modules/support/queries/statuses/all'
+  assign result = []
+  for s in statuses.list
+    unless s.active
+      continue
+    endunless
+    if view == 'closed' and s.key == 'spam'
+      continue
+    endif
+    if categories contains s.category
+      assign result << s
+    endif
+  endfor
+  return result
+%}

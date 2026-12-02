@@ -1,0 +1,27 @@
+{% doc %}
+  One queue view link in the sidebar, with its count when known.
+  @param {string} item - Queue view key
+  @param {string} icon - Icon name
+  @param {number} [count] - Tickets in the view; null hides the count
+  @param {string} suffix - Query string appended to the link (the department)
+  @param {boolean} current - Whether the page shows this view
+  @param {string} [help] - What the view holds, when its name does not say it (tooltip)
+{% enddoc %}
+{%- liquid
+  assign item_label = 'modules/support/views.' | append: item | t
+  assign item_help = help
+  assign tip = item_label
+  if item_help != blank
+    assign tip = tip | append: ' · ' | append: item_help
+  endif
+  if count != null
+    assign tip = tip | append: ' · ' | append: count
+  endif
+-%}
+<li>
+  <a href="/support-desk?view={{ item }}{{ suffix }}" data-support-tip="{{ tip }}"{% if item_help != blank %} title="{{ item_help }}"{% endif %} {% if current %}aria-current="page"{% endif %}>
+    {% render 'modules/support/icon', name: icon, size: null %}
+    <span class="pos-support-rail-text">{{ item_label }}</span>
+    {% if count != null %}<span class="pos-support-count">{{ count }}</span>{% endif %}
+  </a>
+</li>

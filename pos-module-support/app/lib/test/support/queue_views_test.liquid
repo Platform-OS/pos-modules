@@ -38,4 +38,49 @@
 
   # undo, so the requester's address is not left on the blocklist
   function _ = 'modules/support/commands/tickets/unmark_spam', ticket: spam.ticket, actor: f.manager_actor
+
+  # Active (all_open) is Open + Waiting, in the rail counts too
+  function counts = 'modules/support/queries/tickets/counts', member: manager
+  assign open_and_waiting = counts.open | plus: counts.waiting
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: counts.all_open, expected: open_and_waiting, field_name: 'Active counts Open and Waiting'
+  assign none = {}
+  function active = 'modules/support/queries/tickets/search', member: manager, view: 'all_open', filters: none, page: 1, per_page: 1, skip_lookup: true
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: active.total_entries, expected: counts.all_open, field_name: 'the Active list counts what the rail counts'
+
+  # status views offer only their own statuses
+  function waiting_statuses = 'modules/support/helpers/view_statuses', view: 'waiting'
+  assign categories = waiting_statuses | map: 'category' | uniq | sort | join: ','
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: categories, expected: 'on_hold,pending', field_name: 'Waiting offers the waiting statuses'
+  function closed_statuses = 'modules/support/helpers/view_statuses', view: 'closed'
+  assign closed_keys = closed_statuses | map: 'key'
+  assign offers_spam = false
+  if closed_keys contains 'spam'
+    assign offers_spam = true
+  endif
+  function contract = 'modules/tests/assertions/not_true', contract: contract, value: offers_spam, field_name: 'Closed does not offer Spam', object: null
+  function queue_statuses = 'modules/support/helpers/view_statuses', view: 'mine'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: queue_statuses, expected: null, field_name: 'a queue view offers every status'
+
+  # a status from outside a status view is ignored, not shown under its title
+  assign stray = { "status_key": "closed" }
+  function waiting_all = 'modules/support/queries/tickets/search', member: manager, view: 'waiting', filters: none, page: 1, per_page: 1, skip_lookup: true
+  function waiting_stray = 'modules/support/queries/tickets/search', member: manager, view: 'waiting', filters: stray, page: 1, per_page: 1, skip_lookup: true
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: waiting_stray.total_entries, expected: waiting_all.total_entries, field_name: 'Waiting ignores the Closed status filter'
+
+  # the page: the status filter follows the view, and Group by Status needs two statuses
+  assign params = { "view": "waiting", "status_key": "closed", "group": "status" }
+  function page_data = 'modules/support/helpers/queue_page', member: manager, params: params, layout: 'list'
+  function contract = 'modules/tests/assertions/blank', contract: contract, object: page_data.filters, field_name: 'status_key'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: page_data.group, expected: 'status', field_name: 'Waiting can be grouped by status'
+  assign params = { "view": "awaiting_confirmation", "group": "status" }
+  function page_data = 'modules/support/helpers/queue_page', member: manager, params: params, layout: 'list'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: page_data.status_grouping, expected: false, field_name: 'one status: no grouping by status'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: page_data.group, expected: 'priority', field_name: 'one status: grouped by priority'
+  assign params = { "view": "all_open", "status_key": "progress", "group": "status" }
+  function page_data = 'modules/support/helpers/queue_page', member: manager, params: params, layout: 'list'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: page_data.group, expected: 'priority', field_name: 'a status filter: grouped by priority'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: page_data.groups.waiting, expected: null, field_name: 'a status filter: no waiting split'
+  # the remembered grouping is still status
+  function prefs = 'modules/core/commands/session/get', key: 'support_queue', clear: null
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: prefs.group, expected: 'status', field_name: 'the remembered grouping is kept'
 %}

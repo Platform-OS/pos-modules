@@ -112,7 +112,7 @@ test('FIX-11 a reply keeps the queue context; a department change keeps the draf
   await page.fill('#pos-support-body', unique('context reply'));
   await page.click('[data-support-composer] button[type=submit]');
   await page.waitForURL(/view=all_open/);
-  await expect(page.locator('a[href^="/support-desk?"]', { hasText: 'All open' }).first()).toBeVisible();
+  await expect(page.locator('a[href^="/support-desk?"]', { hasText: 'Active' }).first()).toBeVisible();
 
   const draft = unique('draft kept');
   await page.fill('#pos-support-body', draft);

@@ -3,12 +3,12 @@
   related records loaded in one query per table.
   Returns { results, total_entries, total_pages, page, lookup: { contacts, organizations, profiles, departments, statuses } }.
   @param {object} member - The acting team_member
-  @param {string} [view] - mine | needs_reply | unassigned | all_open | waiting | awaiting_confirmation | sla_at_risk | deploy | closed
+  @param {string} [view] - mine | needs_reply | unassigned | all_open (Active: open and waiting) | open | waiting | awaiting_confirmation | sla_at_risk | deploy | closed
   @param {object} [filters] - { department_id, priority, status_key, assignee_id ('none' = unassigned), organization_id, q, sort: sla (default) | priority | newest | oldest | activity | board }
+    In a status view (helpers/view_statuses) a status_key outside the view is ignored.
   @param {number} [page] - Page number
   @param {number} [per_page] - Page size, max 200
   @param {boolean} [skip_lookup] - Leave out the related records (the caller loads them once for several searches)
-  @param {boolean} [include_waiting] - In all_open, also include pending and on-hold tickets (the board shows them as columns)
   @param {string} [ticket_id] - Only this ticket: whether it belongs to the view (live refresh of one row)
   @param {boolean} [priority_lanes] - Return the first page of every priority instead, in one request (filters.priority is ignored):
     { lanes: { p0: { results, total_entries }, … p3 } }, with the fields a queue row or board card shows
@@ -40,10 +40,10 @@
     when 'unassigned'
       assign assigned = false
     when 'all_open'
+      # Active: open and waiting, in the list and on the board
+      assign categories = ["new", "open", "pending", "on_hold"]
+    when 'open'
       assign categories = ["new", "open"]
-      if include_waiting
-        assign categories = ["new", "open", "pending", "on_hold"]
-      endif
     when 'waiting'
       assign categories = ["pending", "on_hold"]
     when 'awaiting_confirmation'
@@ -64,9 +64,17 @@
         assign not_status_ids << statuses.by_key.spam.id
       endif
   endcase
-  if filters.status_key != blank and statuses.by_key[filters.status_key]
+  assign status_key = filters.status_key
+  function view_statuses = 'modules/support/helpers/view_statuses', view: view
+  if view_statuses
+    assign view_keys = view_statuses | map: 'key'
+    unless view_keys contains status_key
+      assign status_key = null
+    endunless
+  endif
+  if status_key != blank and statuses.by_key[status_key]
     assign status_ids = []
-    assign status_ids << statuses.by_key[filters.status_key].id
+    assign status_ids << statuses.by_key[status_key].id
     assign categories = null
     assign not_status_ids = null
   endif

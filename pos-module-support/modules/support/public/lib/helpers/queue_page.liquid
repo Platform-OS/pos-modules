@@ -9,7 +9,7 @@
   @param {string} [layout] - Forces the layout without remembering it (the /support-desk/board link)
 {% enddoc %}
 {% liquid
-  assign views = "mine,needs_reply,unassigned,all_open,waiting,awaiting_confirmation,sla_at_risk,deploy,closed" | split: ','
+  assign views = "mine,needs_reply,unassigned,all_open,open,waiting,awaiting_confirmation,sla_at_risk,deploy,closed" | split: ','
   assign view = params.view
   unless views contains view
     assign view = 'all_open'
@@ -52,9 +52,29 @@
     assign filters.sort = params.sort
   endif
 
+  # a status view (Open, Waiting, Awaiting confirmation, Closed) filters only
+  # by its own statuses; a status from elsewhere (an old link) is dropped
+  function view_statuses = 'modules/support/helpers/view_statuses', view: view
+  if view_statuses
+    assign view_keys = view_statuses | map: 'key'
+    unless view_keys contains filters.status_key
+      assign filters.status_key = null
+    endunless
+  endif
+  # grouping by status needs more than one status in scope; otherwise the
+  # page groups by priority, and the remembered grouping is kept for later
+  assign status_grouping = true
+  if filters.status_key != blank or view == 'deploy'
+    assign status_grouping = false
+  elsif view_statuses and view_statuses.size < 2
+    assign status_grouping = false
+  endif
+  if status_grouping == false and group == 'status'
+    assign group = 'priority'
+  endif
+
   function groups = 'modules/support/queries/tickets/groups', member: member, view: view, filters: filters, by: group, layout: current_layout, expand: params.expand, expand_page: params.lane_page
-  function include_waiting = 'modules/support/helpers/include_waiting', layout: current_layout, view: view
-  function rail = 'modules/support/queries/tickets/rail_counts', member: member, view: view, filters: filters, include_waiting: include_waiting
+  function rail = 'modules/support/queries/tickets/rail_counts', member: member, view: view, filters: filters
   assign counts = rail.counts
   assign department_counts = rail.departments
 
@@ -86,8 +106,10 @@
     endfor
   endif
 
-  assign result = { "view": null, "layout": null, "group": null, "filters": null, "groups": null, "counts": null, "department_counts": null, "statuses": null, "members": null, "can_manage": false, "query": null, "live_departments": null, "job_titles": null }
+  assign result = { "view": null, "layout": null, "group": null, "filters": null, "groups": null, "counts": null, "department_counts": null, "statuses": null, "view_statuses": null, "status_grouping": true, "members": null, "can_manage": false, "query": null, "live_departments": null, "job_titles": null }
   assign result.job_titles = job_titles
+  assign result.view_statuses = view_statuses
+  assign result.status_grouping = status_grouping
   assign result.view = view
   assign result.layout = current_layout
   assign result.group = group

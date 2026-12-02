@@ -8,7 +8,6 @@
   @param {object} member - The acting team_member
   @param {string} view - Queue view key
   @param {object} filters - Current filters; department_id narrows the view counts only
-  @param {boolean} include_waiting - In all_open, count pending and on-hold tickets too (the board)
 {% enddoc %}
 {% liquid
   function settings = 'modules/support/helpers/settings'
@@ -38,10 +37,12 @@
   endfor
 
   # The view counts follow what the views show: only the selected department
-  # when one is selected (the rail links keep it), and All open counts the
-  # waiting tickets too on the board. Department counters below always list
-  # every department.
-  assign keys = "needs_reply,unassigned,all_open,waiting,awaiting_confirmation,sla_at_risk,deploy" | split: ','
+  # when one is selected (the rail links keep it). Department counters below
+  # always list every department. The stored columns predate the view
+  # names: column "open" counts open and waiting tickets (the Active view,
+  # key all_open), column "all_open" counts new and open ones (the Open view).
+  assign keys = "needs_reply,unassigned,all_open,open,waiting,awaiting_confirmation,sla_at_risk,deploy" | split: ','
+  assign columns = { "all_open": "open", "open": "all_open" }
   assign counts = { "mine": 0 }
   for key in keys
     assign counts[key] = 0
@@ -52,10 +53,7 @@
       continue
     endif
     for key in keys
-      assign source_key = key
-      if key == 'all_open' and include_waiting
-        assign source_key = 'open'
-      endif
+      assign source_key = columns[key] | default: key
       assign counts[key] = counts[key] | plus: row.counts[source_key]
     endfor
   endfor
@@ -71,7 +69,7 @@
   assign result = { "counts": null, "departments": null }
   assign result.counts = counts
 
-  assign views = "mine,needs_reply,unassigned,all_open,waiting,awaiting_confirmation,sla_at_risk,deploy,closed" | split: ','
+  assign views = "mine,needs_reply,unassigned,all_open,open,waiting,awaiting_confirmation,sla_at_risk,deploy,closed" | split: ','
   assign filtered = false
   assign filter_names = "priority,status_key,assignee_id,organization_id,q" | split: ','
   for name in filter_names
@@ -87,10 +85,7 @@
     return result
   endif
 
-  assign column = view
-  if view == 'all_open' and include_waiting
-    assign column = 'open'
-  endif
+  assign column = columns[view] | default: view
   assign by_department = {}
   assign all = 0
   if view == 'mine'

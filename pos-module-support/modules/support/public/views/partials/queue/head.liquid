@@ -33,12 +33,15 @@
 <div class="pos-support-queue-head">
   <h1 class="pos-support-title">{% if current_department %}{% render 'modules/support/badges/department', department: current_department, variant: 'header' %} {% endif %}{{ view_label }} <span class="pos-support-count-chip">{{ page_data.groups.total }}</span>{% if page_data.groups.waiting != null %}{% assign open_only = page_data.groups.total | minus: page_data.groups.waiting %} <span class="pos-support-count-split" data-support-count-split>{{ 'modules/support/queue.board_split' | t: open: open_only, waiting: page_data.groups.waiting }}</span>{% endif %}</h1>
   <div class="pos-support-actions">
-    <nav class="pos-support-segmented" aria-label="{{ 'modules/support/queue.group_by' | t }}">
-      <span class="pos-support-segmented-label">{{ 'modules/support/queue.group_by' | t }}</span>
-      {% for g in groupings %}
-        <a href="{{ base }}&group={{ g }}" {% if page_data.group == g %}aria-current="true"{% endif %}>{{ 'modules/support/queue.groups.' | append: g | t }}</a>
-      {% endfor %}
-    </nav>
+    {%- comment -%} with one status in scope, grouping by status would show a single lane: only priority is left, so the switch is not shown {%- endcomment -%}
+    {% if page_data.status_grouping %}
+      <nav class="pos-support-segmented" aria-label="{{ 'modules/support/queue.group_by' | t }}" data-support-group-by>
+        <span class="pos-support-segmented-label">{{ 'modules/support/queue.group_by' | t }}</span>
+        {% for g in groupings %}
+          <a href="{{ base }}&group={{ g }}" {% if page_data.group == g %}aria-current="true"{% endif %}>{{ 'modules/support/queue.groups.' | append: g | t }}</a>
+        {% endfor %}
+      </nav>
+    {% endif %}
     <nav class="pos-support-segmented" aria-label="{{ 'modules/support/queue.layout' | t }}">
       {% for l in layouts %}
         <a href="{{ base }}&layout={{ l }}" {% if page_data.layout == l %}aria-current="true"{% endif %}>{% render 'modules/support/icon', name: layout_icons[l], size: 'sm' %}{{ 'modules/support/queue.layouts.' | append: l | t }}</a>
@@ -89,14 +92,32 @@
   {% elsif filters.department_id != blank %}
     <input type="hidden" name="department_id" value="{{ filters.department_id }}">
   {% endif %}
-  {% if page_data.group != 'status' %}
+  {%- liquid
+    # a status view offers only its own statuses, and its "any" choice is
+    # named after the view (Waiting, not Any status); a view of one status
+    # needs no status filter at all
+    assign status_options = page_data.statuses
+    assign any_status_label = 'modules/support/queue.any_status' | t
+    assign show_status_filter = true
+    if page_data.group == 'status'
+      assign show_status_filter = false
+    endif
+    if page_data.view_statuses
+      assign status_options = page_data.view_statuses
+      assign any_status_label = 'modules/support/views.' | append: view | t
+      if status_options.size < 2
+        assign show_status_filter = false
+      endif
+    endif
+  -%}
+  {% if show_status_filter %}
     <label id="pos-support-status-label" for="pos-support-status" class="pos-support-sr-only">{{ 'modules/support/queue.status' | t }}</label>
     <select id="pos-support-status" name="status_key" data-support-rich-select>
-      <option value="">{{ 'modules/support/queue.any_status' | t }}</option>
-      {% for s in page_data.statuses %}<option value="{{ s.key }}" {% if filters.status_key == s.key %}selected{% endif %}>{{ s.label }}</option>{% endfor %}
+      <option value="">{{ any_status_label }}</option>
+      {% for s in status_options %}<option value="{{ s.key }}" {% if filters.status_key == s.key %}selected{% endif %}>{{ s.label }}</option>{% endfor %}
     </select>
     <div hidden data-support-options-for="pos-support-status">
-      {% for s in page_data.statuses %}<span data-value="{{ s.key }}">{% render 'modules/support/badges/status', status: s %}</span>{% endfor %}
+      {% for s in status_options %}<span data-value="{{ s.key }}">{% render 'modules/support/badges/status', status: s %}</span>{% endfor %}
     </div>
   {% endif %}
   {% if view != 'mine' and view != 'unassigned' %}

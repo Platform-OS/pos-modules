@@ -5,7 +5,6 @@
   @param {object} member - The acting team_member
   @param {string} view - Queue view key
   @param {object} filters - Current filters; department_id is ignored
-  @param {boolean} include_waiting - Same meaning as in queries/tickets/search (the board of All open)
 {% enddoc %}
 {% liquid
   function all_departments = 'modules/support/queries/team/can', member: member, do: 'support.tickets.manage.all'
@@ -13,7 +12,7 @@
 
   assign counting = filters | hash_merge: {}
   assign counting.department_id = null
-  function everything = 'modules/support/queries/tickets/search', member: member, view: view, filters: counting, page: 1, per_page: 1, skip_lookup: true, include_waiting: include_waiting
+  function everything = 'modules/support/queries/tickets/search', member: member, view: view, filters: counting, page: 1, per_page: 1, skip_lookup: true
 
   assign result = { "all": 0, "departments": [] }
   assign result.all = everything.total_entries
@@ -25,7 +24,7 @@
       continue
     endunless
     assign counting.department_id = department.id
-    function page = 'modules/support/queries/tickets/search', member: member, view: view, filters: counting, page: 1, per_page: 1, skip_lookup: true, include_waiting: include_waiting
+    function page = 'modules/support/queries/tickets/search', member: member, view: view, filters: counting, page: 1, per_page: 1, skip_lookup: true
     assign item = { "id": null, "name": null, "short_code": null, "color": null, "count": 0 }
     assign item.id = department.id
     assign item.name = department.name
