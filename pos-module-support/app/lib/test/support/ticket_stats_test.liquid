@@ -24,6 +24,11 @@
   assign open_categories = ["new", "open"]
   graphql live = 'modules/support/tickets/search', department_ids: scope, categories: open_categories, limit: 1
   function contract = 'modules/tests/assertions/equal', contract: contract, given: row.counts.all_open, expected: live.records.total_entries, field_name: 'all_open matches a live count'
+  # the stored Closed count is the Closed view's: Spam left out
+  assign closed_filters = { "department_id": null }
+  assign closed_filters.department_id = department_id
+  function closed_view = 'modules/support/queries/tickets/search', member: f.manager_actor.member, view: 'closed', filters: closed_filters, page: 1, per_page: 1, skip_lookup: true
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: row.counts.closed, expected: closed_view.total_entries, field_name: 'closed matches the Closed view'
   function contract = 'modules/tests/assertions/equal', contract: contract, given: s.mine.results.first.counts.mine, expected: 0, field_name: 'nothing assigned yet'
 
   function statuses = 'modules/support/queries/statuses/all'

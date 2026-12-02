@@ -1,0 +1,41 @@
+{% doc %}
+  Queue views and the status filter agree (UX review, Dec 2026).
+  @param {object} contract - The test contract object
+{% enddoc %}
+{% liquid
+  function f = 'support_test_helpers/ticket_fixture', label: 'views'
+  assign manager = f.manager_actor.member
+
+  # Closed: Spam is in the closed category, but the Closed view leaves it
+  # out, so the view shows the same tickets as the Closed status filter
+  function spam = 'modules/support/commands/tickets/mark_spam', ticket: f.ticket, actor: f.manager_actor
+  assign live_params = { "view": "closed", "layout": "list" }
+  function in_view = 'modules/support/queries/tickets/in_view', member: manager, params: live_params, ticket_id: f.ticket.id
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: in_view, expected: false, field_name: 'a spam ticket is not in Closed'
+
+  assign by_view = { "department_id": null }
+  assign by_view.department_id = f.department_id
+  assign by_status = { "department_id": null, "status_key": "closed" }
+  assign by_status.department_id = f.department_id
+  function view_page = 'modules/support/queries/tickets/search', member: manager, view: 'closed', filters: by_view, page: 1, per_page: 1, skip_lookup: true
+  function status_page = 'modules/support/queries/tickets/search', member: manager, view: 'closed', filters: by_status, page: 1, per_page: 1, skip_lookup: true
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: view_page.total_entries, expected: status_page.total_entries, field_name: 'Closed counts what the Closed status filter counts'
+  function lanes = 'modules/support/queries/tickets/groups', member: manager, view: 'closed', filters: by_view, by: 'priority', layout: 'list', expand: null
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: lanes.total, expected: status_page.total_entries, field_name: 'Closed priority lanes count what the Closed status filter counts'
+  function columns = 'modules/support/queries/tickets/groups', member: manager, view: 'closed', filters: by_view, by: 'status', layout: 'board', expand: null
+  assign column_keys = columns.groups | map: 'key'
+  assign spam_column = false
+  if column_keys contains 'spam'
+    assign spam_column = true
+  endif
+  function contract = 'modules/tests/assertions/not_true', contract: contract, value: spam_column, field_name: 'Closed has no Spam column'
+
+  # the spam ticket can still be found with the Spam status filter
+  assign spam_only = { "department_id": null, "status_key": "spam" }
+  assign spam_only.department_id = f.department_id
+  function found = 'modules/support/queries/tickets/search', member: manager, view: 'unassigned', filters: spam_only, page: 1, per_page: 1, skip_lookup: true, ticket_id: f.ticket.id
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: found.total_entries, expected: 1, field_name: 'the Spam status filter finds the spam ticket'
+
+  # undo, so the requester's address is not left on the blocklist
+  function _ = 'modules/support/commands/tickets/unmark_spam', ticket: spam.ticket, actor: f.manager_actor
+%}
