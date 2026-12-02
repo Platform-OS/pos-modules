@@ -1,0 +1,36 @@
+{% doc %}
+  Settings → Team, Open invitations: address, role, a status pill ("Expires
+  in 19 h" / "Expired 10 h ago", worded so it does not rely on its colour),
+  Resend and Revoke.
+  @param {object[]} rows - [{ invite, expired }] of this page
+{% enddoc %}
+<div class="pos-support-table-wrap">
+  <table class="pos-support-table pos-support-team-table" data-support-team-list="invitations">
+    <thead><tr><th scope="col">{{ 'modules/support/team.email' | t }}</th><th scope="col">{{ 'modules/support/team.role' | t }}</th><th scope="col">{{ 'modules/support/settings.state' | t }}</th><th scope="col"><span class="pos-support-sr-only">{{ 'modules/support/team.actions' | t }}</span></th></tr></thead>
+    <tbody>
+      {% for row in rows %}
+        {% assign invite = row.invite %}
+        <tr data-support-invite="{{ invite.id }}">
+          <td>{{ invite.email }}</td>
+          <td>{{ 'modules/support/team.roles.' | append: invite.role | t }}</td>
+          <td>
+            {% if row.expired %}
+              <span class="pos-support-badge pos-support-team-pill-expired" data-support-invite-expired>{{ 'modules/support/team.invite_expired' | t }} {% render 'modules/support/time', time: invite.expires_at, style: 'relative' %}</span>
+            {% else %}
+              <span class="pos-support-badge pos-support-team-pill-pending">{{ 'modules/support/team.invite_expires' | t }} {% render 'modules/support/time', time: invite.expires_at, style: 'relative' %}</span>
+            {% endif %}
+          </td>
+          <td>
+            <form action="/support-desk/settings/team" method="post" class="pos-support-actions">
+              <input type="hidden" name="authenticity_token" value="{{ context.authenticity_token }}">
+              <input type="hidden" name="invite_id" value="{{ invite.id }}">
+              <input type="hidden" name="tab" value="invitations">
+              <button type="submit" name="op" value="resend" class="pos-button pos-button-small">{{ 'modules/support/team.resend' | t }}</button>
+              <button type="submit" name="op" value="revoke" class="pos-button pos-button-small pos-button-danger" data-support-confirm="{{ 'modules/support/team.revoke_confirm' | t }}">{{ 'modules/support/team.revoke' | t }}</button>
+            </form>
+          </td>
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>

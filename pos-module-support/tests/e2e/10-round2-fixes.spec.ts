@@ -196,7 +196,7 @@ test('FIX-20 settings wording: sweep last run, saved reply delete asks, pause fo
 test('FIX-22 Team page: availability, no missing translations; FIX-26 agent alerts page has no critical axe issues', async ({ browser }) => {
   const { context, page } = await contextFor(browser, users.superadmin);
   await page.goto(desk('/support-desk/settings/team'));
-  // the team table (disabled members and memberships without a user are folded into their own tables below)
+  // the Members tab opens first (disabled members and memberships without a user have tabs of their own)
   await expect(page.locator('thead').first()).toContainText('Availability');
   await expect(page.locator('body')).not.toContainText('translation missing');
   const agentProfile = liquid(`{% liquid

@@ -1,6 +1,6 @@
 {% doc %}
   Routes a Settings → Team form to its command. Returns { valid, error, notice }.
-  @param {object} params - The posted form: op = invite | resend | revoke | update | approve | decline
+  @param {object} params - The posted form: op = invite | resend | revoke | resend_expired | remove_orphans | update | approve | decline
   @param {object} actor - { id, member }
 {% enddoc %}
 {% liquid
@@ -45,6 +45,40 @@
       assign result.notice = 'modules/support/team.notices.revoked'
     endif
     assign result.valid = true
+  when 'resend_expired'
+    function permissions = 'modules/support/queries/team/role_permissions'
+    unless permissions[actor.member.role] contains 'support.team.manage'
+      assign result.error = 'modules/support/team.errors.not_allowed'
+      return result
+    endunless
+    # the same renewal as Resend, for every open invitation that has expired
+    # (at most 50 a click, so one request stays short)
+    assign closed = false
+    graphql found = 'modules/support/team_invites/search', closed: closed, limit: 200
+    assign now = 'now' | to_time | strftime: '%s' | plus: 0
+    assign sent = 0
+    for invite in found.records.results
+      if sent >= 50
+        break
+      endif
+      assign expires = invite.expires_at | strftime: '%s' | plus: 0
+      if invite.expires_at != blank and expires >= now
+        continue
+      endif
+      function _ = 'modules/support/commands/team/send_invite', email: invite.email, profile_id: invite.profile_id, role: invite.role, department_ids: invite.department_ids, actor_id: actor.id, invite_id: invite.id, existing_account: invite.existing_account
+      assign sent = sent | plus: 1
+    endfor
+    if sent == 0
+      assign result.error = 'modules/support/team.errors.none_expired'
+      return result
+    endif
+    assign result.notice = 'modules/support/team.notices.resent_expired'
+    assign result.valid = true
+  when 'remove_orphans'
+    function r = 'modules/support/commands/team/remove_orphans', actor: actor, only_ids: null
+    assign result.valid = r.valid
+    assign result.error = r.error
+    assign result.notice = 'modules/support/team.notices.orphans_removed'
   when 'update'
     if params.member_id == blank
       assign result.error = 'modules/support/settings.errors.not_found'

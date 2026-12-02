@@ -2,48 +2,137 @@
   @param {object} contract - The test contract object
 {% enddoc %}
 {% liquid
-  # Settings → Team (QA: lists every membership): the table holds the team;
-  # disabled members and memberships whose user was deleted are listed apart
+  # Settings → Team (UX review 14): one tab per list with counts, search,
+  # filters and paging; invited people only under Open invitations; Remove
+  # all for memberships without an account
   assign suffix = 8 | random_string | downcase
   assign no_roles = []
+
+  # a disabled member with a user
   assign email = 'team-page-' | append: suffix | append: '@example.com'
   function user = 'modules/user/commands/user/create', first_name: 'Team', last_name: 'Page', email: email, password: 'password-12345678', roles: no_roles, hook_params: null
   function profile = 'modules/user/queries/profiles/find', user_id: user.id, id: null, uuid: null, first_name: null, last_name: null
-
   assign object = { "role": "agent", "state": "disabled", "source": "invite", "department_ids": [] }
   assign object.profile_id = profile.id
   function disabled = 'modules/support/commands/team_members/create', object: object
+
+  # an invited member with an open invitation, and an expired invitation
+  assign invited_email = 'team-page-inv-' | append: suffix | append: '@example.com'
+  function invited_user = 'modules/user/commands/user/create', first_name: 'Team', last_name: 'Invited', email: invited_email, password: 'password-12345678', roles: no_roles, hook_params: null
+  function invited_profile = 'modules/user/queries/profiles/find', user_id: invited_user.id, id: null, uuid: null, first_name: null, last_name: null
+  assign object = { "role": "manager", "state": "invited", "source": "invite", "department_ids": [] }
+  assign object.profile_id = invited_profile.id
+  function invited = 'modules/support/commands/team_members/create', object: object
+  assign values = { "role": "manager", "department_ids": [], "token_digest": "x" }
+  assign values.email = invited_email
+  assign values.profile_id = invited_profile.id
+  assign values.expires_at = 'now' | add_to_time: 1, 'd'
+  function props = 'modules/support/helpers/props', values: values
+  graphql open_invite = 'modules/support/records/create_one', table: 'modules/support/team_invite', properties: props
+  assign expired_email = 'team-page-exp-' | append: suffix | append: '@example.com'
+  assign values = { "role": "agent", "department_ids": [], "token_digest": "y" }
+  assign values.email = expired_email
+  assign values.profile_id = 'team-page-exp-' | append: suffix
+  assign values.expires_at = 'now' | add_to_time: -2, 'h'
+  function props = 'modules/support/helpers/props', values: values
+  graphql expired_invite = 'modules/support/records/create_one', table: 'modules/support/team_invite', properties: props
+
+  # a membership whose user was deleted
   assign orphan_profile = 'deleted-profile-' | append: suffix
   assign object = { "role": "agent", "state": "active", "source": "invite", "department_ids": [] }
   assign object.profile_id = orphan_profile
   function orphan = 'modules/support/commands/team_members/create', object: object
   function _ = 'modules/support/commands/team_members/forget'
 
-  function data = 'modules/support/queries/team/page_data', edit_id: orphan.id
-  assign current_ids = data.current_members | map: 'id'
-  assign disabled_ids = data.disabled_members | map: 'id'
-  assign orphan_ids = data.orphan_members | map: 'id'
-  assign placed = ''
-  if disabled_ids contains disabled.id
-    assign placed = placed | append: 'disabled-apart '
+  # each list on its own tab, found by search
+  function data = 'modules/support/queries/team/page_data', edit_id: orphan.id, tab: 'disabled', q: email, role: null, status: null, page: null, per: null
+  assign ids = data.list.rows | map: 'id'
+  assign listed = false
+  if ids contains disabled.id
+    assign listed = true
   endif
-  if orphan_ids contains orphan.id
-    assign placed = placed | append: 'orphan-apart '
-  endif
-  if current_ids contains orphan.id or current_ids contains disabled.id
-    assign placed = placed | append: 'LEAKED-INTO-TABLE '
-  endif
-  function contract = 'modules/tests/assertions/equal', contract: contract, given: placed, expected: 'disabled-apart orphan-apart ', field_name: 'disabled and orphaned memberships are listed apart from the team'
-  assign warned = false
-  if data.orphans_active > 0
-    assign warned = true
-  endif
-  function contract = 'modules/tests/assertions/true', contract: contract, value: warned, field_name: 'an active membership without a user is counted for the warning', object: null
+  function contract = 'modules/tests/assertions/true', contract: contract, value: listed, field_name: 'a disabled member is on the Disabled tab', object: null
   function contract = 'modules/tests/assertions/equal', contract: contract, given: data.edit.id, expected: orphan.id, field_name: 'any membership can still be opened for editing'
+  assign counted = false
+  if data.counts.disabled > 0 and data.counts.noaccount > 0 and data.counts.invitations > 1
+    assign counted = true
+  endif
+  function contract = 'modules/tests/assertions/true', contract: contract, value: counted, field_name: 'every tab has its count', object: null
 
-  # leave nothing assignable behind
+  function data = 'modules/support/queries/team/page_data', edit_id: null, tab: 'members', q: email, role: null, status: null, page: null, per: null
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: data.list.total, expected: 0, field_name: 'a disabled member is not on the Members tab'
+
+  function data = 'modules/support/queries/team/page_data', edit_id: null, tab: 'members', q: invited_email, role: null, status: null, page: null, per: null
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: data.list.total, expected: 0, field_name: 'an invited person with an open invitation is not on the Members tab'
+  function data = 'modules/support/queries/team/page_data', edit_id: null, tab: 'invitations', q: invited_email, role: null, status: null, page: null, per: null
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: data.list.total, expected: 1, field_name: 'the invitation is on the Open invitations tab'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: data.list.rows.first.expired, expected: false, field_name: 'an invitation before its expiry is pending'
+  function data = 'modules/support/queries/team/page_data', edit_id: null, tab: 'invitations', q: invited_email, role: 'agent', status: null, page: null, per: null
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: data.list.total, expected: 0, field_name: 'the role filter leaves out other roles'
+
+  function data = 'modules/support/queries/team/page_data', edit_id: null, tab: 'invitations', q: expired_email, role: null, status: 'expired', page: null, per: null
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: data.list.total, expected: 1, field_name: 'the Expired filter lists an expired invitation'
+  function data = 'modules/support/queries/team/page_data', edit_id: null, tab: 'invitations', q: expired_email, role: null, status: 'pending', page: null, per: null
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: data.list.total, expected: 0, field_name: 'the Pending filter leaves out an expired invitation'
+
+  # unknown tab and rows per page fall back; the query string keeps the filters
+  function data = 'modules/support/queries/team/page_data', edit_id: null, tab: 'nope', q: 'a b', role: 'admin', status: null, page: '2', per: '25'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: data.tab, expected: 'members', field_name: 'an unknown tab opens Members'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: data.query, expected: 'tab=members&q=a+b&role=admin&per=25', field_name: 'page links keep the search, filter and rows per page'
+  function data = 'modules/support/queries/team/page_data', edit_id: null, tab: 'members', q: null, role: null, status: null, page: null, per: '7'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: data.per, expected: 10, field_name: 'rows per page is 10, 25 or 50'
+
+  # paging
+  assign items = []
+  for n in (1..23)
+    assign items << n
+  endfor
+  function page = 'modules/support/helpers/team/paginate', items: items, page: 3, per: 10
+  assign shown = page.first | append: '-' | append: page.last | append: '/' | append: page.total | append: ' p' | append: page.page | append: '/' | append: page.pages | append: ' ' | append: page.rows.size
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: shown, expected: '21-23/23 p3/3 3', field_name: 'the last page shows the remaining rows'
+  function page = 'modules/support/helpers/team/paginate', items: items, page: 9, per: 10
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: page.page, expected: 3, field_name: 'a page past the end shows the last page'
+  assign none = []
+  function page = 'modules/support/helpers/team/paginate', items: none, page: 1, per: 10
+  assign shown = page.first | append: '-' | append: page.last | append: '/' | append: page.total | append: ' p' | append: page.pages
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: shown, expected: '0-0/0 p1', field_name: 'an empty list has one empty page'
+
+  # Remove all: only memberships without an account, never a member with a user
+  function orphans = 'modules/support/queries/team/orphan_members'
+  assign orphan_ids = orphans | map: 'id'
+  assign listed = false
+  if orphan_ids contains orphan.id
+    assign listed = true
+  endif
+  function contract = 'modules/tests/assertions/true', contract: contract, value: listed, field_name: 'a membership whose user was deleted is without account', object: null
+  assign actor_member = { "role": "agent" }
+  assign actor = { "id": null, "member": null }
+  assign actor.member = actor_member
+  assign actor.id = profile.id
+  assign only = []
+  assign only << orphan.id
+  assign only << disabled.id
+  function refused = 'modules/support/commands/team/remove_orphans', actor: actor, only_ids: only
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: refused.error, expected: 'modules/support/team.errors.not_allowed', field_name: 'only a support admin removes memberships'
+  assign actor_member = { "role": "admin" }
+  assign actor = { "id": null, "member": null }
+  assign actor.member = actor_member
+  assign actor.id = profile.id
+  function removed = 'modules/support/commands/team/remove_orphans', actor: actor, only_ids: only
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: removed.removed, expected: 1, field_name: 'Remove all removes the membership without account only'
+  graphql gone = 'modules/support/team_members/search', id: orphan.id, limit: 1
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: gone.records.total_entries, expected: 0, field_name: 'the membership without account is deleted'
+  graphql kept = 'modules/support/team_members/search', id: disabled.id, limit: 1
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: kept.records.total_entries, expected: 1, field_name: 'a member with a user is kept'
+
+  # leave nothing open behind
+  assign closed = { "revoked_at": null }
+  assign closed.revoked_at = 'now' | to_time
+  function closed_props = 'modules/support/helpers/props', values: closed
+  graphql _ = 'modules/support/records/update', id: open_invite.record.id, properties: closed_props
+  graphql _ = 'modules/support/records/update', id: expired_invite.record.id, properties: closed_props
   assign off = { "state": "disabled" }
   function off_props = 'modules/support/helpers/props', values: off
-  graphql _ = 'modules/support/records/update', id: orphan.id, properties: off_props
+  graphql _ = 'modules/support/records/update', id: invited.id, properties: off_props
   function _ = 'modules/support/commands/team_members/forget'
 %}

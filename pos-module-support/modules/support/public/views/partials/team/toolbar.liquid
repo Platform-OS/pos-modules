@@ -1,0 +1,81 @@
+{% doc %}
+  Settings → Team: the open tab's search, filters, bulk action and note.
+  @param {object} data - From queries/team/page_data
+{% enddoc %}
+{% liquid
+  assign tab = data.tab
+  assign roles = "agent,manager,admin" | split: ','
+  assign statuses = "all,pending,expired" | split: ','
+%}
+<div class="pos-support-toolbar pos-support-team-toolbar">
+  <form class="pos-support-team-filters pos-form" method="get" action="/support-desk/settings/team" role="search" data-support-submit-on-change>
+    <input type="hidden" name="tab" value="{{ tab }}">
+    {% if data.per != 10 %}<input type="hidden" name="per" value="{{ data.per }}">{% endif %}
+    {% if tab == 'invitations' and data.status != 'all' %}<input type="hidden" name="status" value="{{ data.status }}">{% endif %}
+    <div class="pos-support-search">
+      {% render 'modules/support/icon', name: 'search', size: null %}
+      <label for="tm-q" class="pos-support-sr-only">{{ 'modules/support/team.search' | t }}</label>
+      <input type="search" id="tm-q" name="q" value="{{ data.q }}" placeholder="{{ 'modules/support/team.search_placeholder' | t }}" autocomplete="off">
+    </div>
+    {% if tab != 'requests' %}
+      <label for="tm-role-filter" class="pos-support-sr-only">{{ 'modules/support/team.role_filter' | t }}</label>
+      <select id="tm-role-filter" name="role">
+        <option value="">{{ 'modules/support/team.all_roles' | t }}</option>
+        {% for r in roles %}<option value="{{ r }}" {% if data.role == r %}selected{% endif %}>{{ 'modules/support/team.roles.' | append: r | t }}</option>{% endfor %}
+      </select>
+    {% endif %}
+    <button type="submit" class="pos-button pos-support-team-search-button">{{ 'modules/support/team.search_button' | t }}</button>
+  </form>
+
+  {% if tab == 'invitations' %}
+    {% liquid
+      assign status_counts = { "all": 0, "pending": 0, "expired": 0 }
+      assign status_counts.all = data.counts.invitations
+      assign status_counts.pending = data.invites_pending
+      assign status_counts.expired = data.invites_expired
+      assign base = '/support-desk/settings/team?tab=invitations'
+      if data.q != blank
+        assign q_encoded = data.q | url_encode
+        assign base = base | append: '&q=' | append: q_encoded
+      endif
+      if data.role != blank
+        assign base = base | append: '&role=' | append: data.role
+      endif
+      if data.per != 10
+        assign base = base | append: '&per=' | append: data.per
+      endif
+    %}
+    <div class="pos-support-segmented" role="group" aria-label="{{ 'modules/support/team.invite_status' | t }}">
+      {% for s in statuses %}
+        <a href="{{ base }}{% if s != 'all' %}&status={{ s }}{% endif %}" {% if data.status == s %}aria-current="true"{% endif %}>{{ 'modules/support/team.invite_statuses.' | append: s | t }} · {{ status_counts[s] }}</a>
+      {% endfor %}
+    </div>
+    {% if data.invites_expired > 0 %}
+      <form action="/support-desk/settings/team" method="post" class="pos-support-team-bulk">
+        <input type="hidden" name="authenticity_token" value="{{ context.authenticity_token }}">
+        <input type="hidden" name="tab" value="invitations">
+        <button type="submit" name="op" value="resend_expired" class="pos-button">{{ 'modules/support/team.resend_expired' | t: count: data.invites_expired }}</button>
+      </form>
+    {% endif %}
+  {% endif %}
+
+  {% if tab == 'noaccount' and data.counts.noaccount > 0 %}
+    <form action="/support-desk/settings/team" method="post" class="pos-support-team-bulk">
+      <input type="hidden" name="authenticity_token" value="{{ context.authenticity_token }}">
+      <input type="hidden" name="tab" value="noaccount">
+      <button type="submit" name="op" value="remove_orphans" class="pos-button pos-button-danger" data-support-confirm="{{ 'modules/support/team.remove_orphans_confirm' | t: count: data.counts.noaccount }}">{{ 'modules/support/team.remove_orphans' | t: count: data.counts.noaccount }}</button>
+    </form>
+  {% endif %}
+</div>
+
+{% case tab %}
+  {% when 'requests' %}
+    <p class="pos-supplementary">{{ 'modules/support/team.notes.requests' | t }}</p>
+  {% when 'invitations' %}
+    <p class="pos-supplementary">{{ 'modules/support/team.notes.invitations' | t }}</p>
+  {% when 'disabled' %}
+    <p class="pos-supplementary">{{ 'modules/support/team.notes.disabled' | t }}</p>
+  {% when 'noaccount' %}
+    <p class="pos-supplementary">{{ 'modules/support/team.notes.noaccount' | t }}</p>
+    {% if data.orphans_active > 0 %}<p class="pos-support-callout pos-support-callout-warning" role="note">{% render 'modules/support/icon', name: 'triangle-alert', size: null %}{{ 'modules/support/team.orphans_active' | t: count: data.orphans_active }}</p>{% endif %}
+{% endcase %}
