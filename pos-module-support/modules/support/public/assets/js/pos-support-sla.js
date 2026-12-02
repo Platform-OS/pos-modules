@@ -108,7 +108,7 @@
     rest %= 60;
     if (hours > 0) parts.push(plural('hintHours', hours));
     if (rest > 0) parts.push(text.hintMinutes.replace(COUNT, rest));
-    return text.hintEquals.replace('{t}', parts.join(' '));
+    return text.hintEquals.replace('__TEXT__', parts.join(' '));
   };
 
   const refresh = () => {
