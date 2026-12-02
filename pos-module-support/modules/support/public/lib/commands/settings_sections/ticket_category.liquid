@@ -1,0 +1,131 @@
+{% doc %}
+  Creates, renames, reorders or archives a ticket category. The key is made
+  from the first label and never changes, so tickets keep their category
+  through a rename; archiving (active false) hides it from pickers and the
+  queue filter but keeps it on tickets that use it. Categories are never
+  deleted. Returns { valid, error, notice, category }.
+  @param {object} params - id?, label, position, active ('true' when ticked), move ('up' | 'down': swap with the neighbour instead of saving the form)
+{% enddoc %}
+{% liquid
+  assign result = { "valid": false, "error": null, "notice": "modules/support/settings.saved", "category": null }
+  function categories = 'modules/support/queries/ticket_categories/all'
+
+  assign current = null
+  if params.id != blank
+    assign current = categories.by_id[params.id]
+    if current == blank
+      assign result.error = 'modules/support/settings.errors.not_found'
+      return result
+    endif
+  endif
+
+  if params.move == 'up' or params.move == 'down'
+    if current == blank
+      assign result.error = 'modules/support/settings.errors.not_found'
+      return result
+    endif
+    # renumber the whole list 1..n with the two neighbours swapped, so equal
+    # or missing positions never leave a category stuck
+    assign ordered = categories.list
+    assign index = -1
+    for item in ordered
+      if item.id == current.id
+        assign index = forloop.index0
+      endif
+    endfor
+    if params.move == 'up'
+      assign other_index = index | minus: 1
+    else
+      assign other_index = index | plus: 1
+    endif
+    assign last = ordered.size | minus: 1
+    if other_index >= 0 and other_index <= last
+      for item in ordered
+        assign position = forloop.index
+        if forloop.index0 == index
+          assign position = other_index | plus: 1
+        elsif forloop.index0 == other_index
+          assign position = index | plus: 1
+        endif
+        if item.position != position
+          assign values = { "position": null }
+          assign values.position = position
+          function props = 'modules/support/helpers/props', values: values
+          # platformos-check-disable NestedGraphQLQuery
+          graphql r = 'modules/support/records/update', id: item.id, properties: props
+          # platformos-check-enable NestedGraphQLQuery
+        endif
+      endfor
+    endif
+    # forget the request's memo (queries/ticket_categories/all reads it as blank)
+    assign categories = {}
+    export categories, namespace: 'support_ticket_categories'
+    assign result.valid = true
+    assign result.category = current
+    return result
+  endif
+
+  assign label = params.label | strip | truncate: 40, ''
+  if label == blank
+    assign result.error = 'modules/support/settings.errors.label'
+    return result
+  endif
+  for item in categories.list
+    assign a = item.label | downcase
+    assign b = label | downcase
+    if a == b and item.id != current.id
+      assign result.error = 'modules/support/settings.errors.ticket_category_taken'
+      return result
+    endif
+  endfor
+
+  assign values = { "active": true }
+  assign values.label = label
+  assign position = params.position | append: '' | strip
+  assign whole = position | matches: '\A\d{1,2}\z'
+  if whole
+    assign values.position = position | plus: 0
+  elsif position != blank
+    assign result.error = 'modules/support/settings.errors.ticket_category_position'
+    return result
+  endif
+  if params.active != 'true'
+    assign values.active = false
+  endif
+
+  if current
+    function props = 'modules/support/helpers/props', values: values
+    graphql r = 'modules/support/records/update', id: current.id, properties: props
+  else
+    # the key comes from the label: lower-case letters, digits and underscores
+    assign base = label | downcase | replace_regex: '[^a-z0-9]+', '_' | replace_regex: '\A_+|_+\z', '' | truncate: 30, ''
+    if base == blank
+      assign base = 'category'
+    endif
+    assign key = base
+    if categories.by_key[key]
+      for n in (2..99)
+        assign candidate = base | append: '_' | append: n
+        unless categories.by_key[candidate]
+          assign key = candidate
+          break
+        endunless
+      endfor
+    endif
+    if categories.by_key[key]
+      assign result.error = 'modules/support/settings.errors.ticket_category_taken'
+      return result
+    endif
+    assign values.key = key
+    if values.position == blank
+      assign values.position = categories.list.size | plus: 1
+    endif
+    function props = 'modules/support/helpers/props', values: values
+    graphql r = 'modules/support/records/create_one', table: 'modules/support/ticket_category', properties: props
+  endif
+  assign categories = {}
+  export categories, namespace: 'support_ticket_categories'
+  assign result.valid = true
+  assign result.category = values
+  return result
+%}

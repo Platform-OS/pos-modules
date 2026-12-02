@@ -1,0 +1,137 @@
+{% doc %}
+  @param {object} contract - The test contract object
+{% enddoc %}
+{% liquid
+  # seed: the six default categories exist (by key)
+  function _ = 'modules/support/commands/seed/defaults', time_zone: null
+  function categories = 'modules/support/queries/ticket_categories/all'
+  assign defaults = "billing,login,bug,how_to,feature_request,other" | split: ','
+  for key in defaults
+    assign found = false
+    if categories.by_key[key]
+      assign found = true
+    endif
+    assign label = 'default category seeded: ' | append: key
+    function contract = 'modules/tests/assertions/true', contract: contract, value: found, field_name: label, object: null
+  endfor
+
+  # Settings → Categories: add (key from the label), refuse a blank or taken name
+  assign suffix = 6 | random_string | downcase
+  assign name = 'Test Failed Payment ' | append: suffix
+  assign form = { "label": null, "position": "", "active": "true" }
+  assign form.label = name
+  function r = 'modules/support/commands/settings_sections/save', section: 'categories', params: form
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: r.valid, expected: true, field_name: 'category added'
+  assign expected_key = 'test_failed_payment_' | append: suffix
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: r.category.key, expected: expected_key, field_name: 'key made from the label'
+  function categories = 'modules/support/queries/ticket_categories/all'
+  assign created = categories.by_key[expected_key]
+  function contract = 'modules/tests/assertions/presence', contract: contract, field_name: expected_key, object: categories.by_key
+  assign last = categories.list | last
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: last.key, expected: expected_key, field_name: 'a new category without an order goes last'
+
+  assign upper = name | upcase
+  assign dup = { "label": null, "active": "true" }
+  assign dup.label = upper
+  function r = 'modules/support/commands/settings_sections/save', section: 'categories', params: dup
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: r.error, expected: 'modules/support/settings.errors.ticket_category_taken', field_name: 'same name in other case refused'
+  assign blank_form = { "label": "   ", "active": "true" }
+  function r = 'modules/support/commands/settings_sections/save', section: 'categories', params: blank_form
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: r.error, expected: 'modules/support/settings.errors.label', field_name: 'blank name refused'
+  assign bad_position = { "label": "Never saved", "position": "2.5", "active": "true" }
+  function r = 'modules/support/commands/settings_sections/save', section: 'categories', params: bad_position
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: r.error, expected: 'modules/support/settings.errors.ticket_category_position', field_name: 'fractional order refused'
+
+  # reorder: up then down puts it back
+  assign move = { "id": null, "move": "up" }
+  assign move.id = created.id
+  function r = 'modules/support/commands/settings_sections/save', section: 'categories', params: move
+  function categories = 'modules/support/queries/ticket_categories/all'
+  assign second_last_index = categories.list.size | minus: 2
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: categories.list[second_last_index].key, expected: expected_key, field_name: 'moved up one place'
+  assign move.move = 'down'
+  function r = 'modules/support/commands/settings_sections/save', section: 'categories', params: move
+  function categories = 'modules/support/queries/ticket_categories/all'
+  assign last = categories.list | last
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: last.key, expected: expected_key, field_name: 'moved back down'
+
+  # ticket property: set from the properties form, logged, filterable, scoped
+  function f = 'support_test_helpers/ticket_fixture', label: 'category'
+  assign props = { "change": "properties", "ticket_category": null }
+  assign props.ticket_category = expected_key
+  function r = 'modules/support/commands/tickets/apply_form', ticket: f.ticket, params: props, member: f.actor.member
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: r.valid, expected: true, field_name: 'category set'
+  function ticket = 'modules/support/queries/tickets/find', id: f.ticket.id, number: null, member: f.actor.member
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: ticket.ticket_category, expected: expected_key, field_name: 'ticket stores the key'
+  graphql ev = 'modules/support/ticket_events/search', ticket_id: f.ticket.id, event_type: 'category_changed', limit: 1
+  assign event = ev.records.results.first
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: event.to_value, expected: expected_key, field_name: 'category change logged'
+
+  assign filters = { "ticket_category": null, "department_id": null }
+  assign filters.ticket_category = expected_key
+  assign filters.department_id = f.department_id
+  function found = 'modules/support/queries/tickets/search', member: f.actor.member, view: 'all_open', filters: filters, page: 1, per_page: 5, skip_lookup: false, include_waiting: true
+  assign ids = found.results | map: 'id'
+  assign listed = false
+  if ids contains f.ticket.id
+    assign listed = true
+  endif
+  function contract = 'modules/tests/assertions/true', contract: contract, value: listed, field_name: 'category filter finds the ticket', object: null
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: found.total_entries, expected: 1, field_name: 'category filter shows only that category'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: found.lookup.ticket_categories[expected_key].label, expected: name, field_name: 'lookup names the category'
+  assign filters.ticket_category = 'billing'
+  function other = 'modules/support/queries/tickets/search', member: f.actor.member, view: 'all_open', filters: filters, page: 1, per_page: 5, skip_lookup: true, include_waiting: true
+  assign ids = other.results | map: 'id'
+  assign listed = false
+  if ids contains f.ticket.id
+    assign listed = true
+  endif
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: listed, expected: false, field_name: 'other category filter leaves it out'
+  # an agent outside the department sees nothing, filter or not
+  assign outsider = { "role": "agent", "state": "active", "department_ids": ["none"], "profile_id": "outsider" }
+  assign filters.ticket_category = expected_key
+  assign filters.department_id = null
+  function scoped = 'modules/support/queries/tickets/search', member: outsider, view: 'all_open', filters: filters, page: 1, per_page: 5, skip_lookup: true, include_waiting: true
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: scoped.total_entries, expected: 0, field_name: 'category filter keeps department scoping'
+
+  # rename keeps the key; archive hides it from pickers but keeps it on the ticket
+  assign renamed = name | append: ' renamed'
+  assign edit = { "id": null, "label": null, "position": "", "active": "" }
+  assign edit.id = created.id
+  assign edit.label = renamed
+  function r = 'modules/support/commands/settings_sections/save', section: 'categories', params: edit
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: r.valid, expected: true, field_name: 'renamed and archived'
+  function categories = 'modules/support/queries/ticket_categories/all'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: categories.by_key[expected_key].label, expected: renamed, field_name: 'rename keeps the key'
+  assign active_keys = categories.active | map: 'key'
+  assign archived_hidden = true
+  if active_keys contains expected_key
+    assign archived_hidden = false
+  endif
+  function contract = 'modules/tests/assertions/true', contract: contract, value: archived_hidden, field_name: 'archived category left out of pickers', object: null
+  function ticket = 'modules/support/queries/tickets/find', id: f.ticket.id, number: null, member: f.actor.member
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: ticket.ticket_category, expected: expected_key, field_name: 'ticket keeps an archived category'
+
+  # saving the form with the archived category unchanged is fine; choosing it again is not
+  function r = 'modules/support/commands/tickets/apply_form', ticket: ticket, params: props, member: f.actor.member
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: r.valid, expected: true, field_name: 'unchanged archived category saves'
+  assign props.ticket_category = 'billing'
+  function r = 'modules/support/commands/tickets/apply_form', ticket: ticket, params: props, member: f.actor.member
+  function ticket = 'modules/support/queries/tickets/find', id: f.ticket.id, number: null, member: f.actor.member
+  assign props.ticket_category = expected_key
+  function r = 'modules/support/commands/tickets/apply_form', ticket: ticket, params: props, member: f.actor.member
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: r.error, expected: 'modules/support/tickets.errors.ticket_category', field_name: 'archived category cannot be chosen again'
+  assign props.ticket_category = 'no_such_category'
+  function r = 'modules/support/commands/tickets/apply_form', ticket: ticket, params: props, member: f.actor.member
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: r.error, expected: 'modules/support/tickets.errors.ticket_category', field_name: 'unknown category refused'
+
+  # clearing: '' removes it and is logged with an empty to_value
+  assign props.ticket_category = ''
+  function r = 'modules/support/commands/tickets/apply_form', ticket: ticket, params: props, member: f.actor.member
+  function ticket = 'modules/support/queries/tickets/find', id: f.ticket.id, number: null, member: f.actor.member
+  function contract = 'modules/tests/assertions/blank', contract: contract, field_name: 'ticket_category', object: ticket
+  graphql ev = 'modules/support/ticket_events/search', ticket_id: f.ticket.id, event_type: 'category_changed', limit: 1
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: ev.records.results.first.from_value, expected: 'billing', field_name: 'clearing logged'
+
+  graphql _ = 'support_test_helpers/delete_record', id: created.id, table: 'modules/support/ticket_category'
+%}

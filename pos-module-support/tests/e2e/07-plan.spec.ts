@@ -89,7 +89,7 @@ test.describe('access and security', () => {
   test('B7–B8. no missing translations on desk pages; a wrong password is refused with a message', async ({ browser, page }) => {
     const { ticket } = await newTicket('E2E translations');
     const pages = ['/support-desk', '/support-desk?view=needs_reply', '/support-desk/board?show_closed=1', `/support-desk/tickets/${ticket.id}`, `/support-desk/contacts/${ticket.requester_id}`, '/support-desk/profile'];
-    const settings = ['departments', 'statuses', 'sla', 'saved-replies', 'assignment', 'team', 'blocklist', 'email', 'branding', 'integrations'].map((p) => `/support-desk/settings/${p}`);
+    const settings = ['departments', 'statuses', 'categories', 'sla', 'saved-replies', 'assignment', 'team', 'blocklist', 'email', 'branding', 'integrations'].map((p) => `/support-desk/settings/${p}`);
     for (const [user, list] of [[users.superadmin, [...pages, ...settings]], [users.agent, pages]] as const) {
       const { context, page: p } = await contextFor(browser, user);
       for (const url of list) {

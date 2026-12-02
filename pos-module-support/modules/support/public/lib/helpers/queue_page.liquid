@@ -40,12 +40,19 @@
     endif
   endif
 
-  assign filters = { "department_id": null, "priority": null, "status_key": null, "assignee_id": null, "organization_id": null, "q": null, "sort": null }
+  assign filters = { "department_id": null, "priority": null, "status_key": null, "assignee_id": null, "organization_id": null, "ticket_category": null, "q": null, "sort": null }
   assign filters.department_id = params.department_id
   assign filters.priority = params.priority
   assign filters.status_key = params.status_key
   assign filters.organization_id = params.organization_id
   assign filters.assignee_id = params.assignee_id
+  # the category filter (GET param category) takes a known key only; an
+  # archived category stays filterable so its tickets can still be found
+  function ticket_categories = 'modules/support/queries/ticket_categories/all'
+  assign category_param = params.category | append: ''
+  if category_param != blank and ticket_categories.by_key[category_param]
+    assign filters.ticket_category = category_param
+  endif
   assign filters.q = params.q | strip
   assign sorts = "sla,priority,newest,oldest,activity" | split: ','
   if sorts contains params.sort
@@ -68,13 +75,14 @@
     endif
   endfor
 
-  assign query = { "view": null, "q": null, "priority": null, "status_key": null, "department_id": null, "assignee_id": null, "sort": null }
+  assign query = { "view": null, "q": null, "priority": null, "status_key": null, "department_id": null, "assignee_id": null, "category": null, "sort": null }
   assign query.view = view
   assign query.q = filters.q
   assign query.priority = filters.priority
   assign query.status_key = filters.status_key
   assign query.department_id = filters.department_id
   assign query.assignee_id = filters.assignee_id
+  assign query.category = filters.ticket_category
   assign query.sort = filters.sort
 
   # the board's assignee picker shows job titles (board/assign_people)
@@ -86,7 +94,7 @@
     endfor
   endif
 
-  assign result = { "view": null, "layout": null, "group": null, "filters": null, "groups": null, "counts": null, "department_counts": null, "statuses": null, "members": null, "can_manage": false, "query": null, "live_departments": null, "job_titles": null }
+  assign result = { "view": null, "layout": null, "group": null, "filters": null, "groups": null, "counts": null, "department_counts": null, "statuses": null, "members": null, "can_manage": false, "query": null, "live_departments": null, "job_titles": null, "ticket_categories": null }
   assign result.job_titles = job_titles
   assign result.view = view
   assign result.layout = current_layout
@@ -96,6 +104,7 @@
   assign result.counts = counts
   assign result.department_counts = department_counts
   assign result.statuses = active_statuses
+  assign result.ticket_categories = ticket_categories
   assign result.members = members
   assign result.can_manage = can_manage
   assign result.query = query | www_form_encode

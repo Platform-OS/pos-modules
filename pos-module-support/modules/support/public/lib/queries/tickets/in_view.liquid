@@ -3,16 +3,18 @@
   view, filters and layout as helpers/queue_page, narrowed to the one
   ticket. A page that posts no view (the ticket page) gets true.
   @param {object} member - The signed-in team_member
-  @param {object} params - Request params: view, layout, department_id, priority, status_key, assignee_id, q
+  @param {object} params - Request params: view, layout, department_id, priority, status_key, assignee_id, category, q
   @param {string} ticket_id - The ticket
 {% enddoc %}
 {% liquid
-  function form = 'modules/support/helpers/text_params', params: params, names: 'view,layout,department_id,priority,status_key,assignee_id,q'
+  function form = 'modules/support/helpers/text_params', params: params, names: 'view,layout,department_id,priority,status_key,assignee_id,category,q'
   assign views = "mine,needs_reply,unassigned,all_open,waiting,awaiting_confirmation,sla_at_risk,deploy,closed" | split: ','
   unless views contains form.view
     return true
   endunless
-  assign filters = { "department_id": null, "priority": null, "status_key": null, "assignee_id": null, "q": null }
+  assign filters = { "department_id": null, "priority": null, "status_key": null, "assignee_id": null, "ticket_category": null, "q": null }
+  # search.liquid only applies a known category key
+  assign filters.ticket_category = form.category
   assign filters.department_id = form.department_id
   assign filters.priority = form.priority
   assign filters.status_key = form.status_key

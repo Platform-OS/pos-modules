@@ -1,0 +1,42 @@
+{% doc %}
+  Sets or clears a ticket's category (Settings → Categories). Only an active
+  category can be chosen; the ticket keeps an archived one until it is
+  changed. Stores the category's key, logs category_changed (keys) and
+  publishes support_ticket_updated (its consumer broadcasts the change).
+  @param {object} ticket - Ticket loaded through queries/tickets/find
+  @param {string} [category_key] - Key of an active ticket category; blank clears it
+  @param {object} actor - { type, id, member }
+{% enddoc %}
+{% liquid
+  assign result = { "valid": false, "errors": {}, "ticket": null }
+  assign key = category_key | default: ''
+  assign current_key = ticket.ticket_category | default: ''
+  if key == current_key
+    assign result.valid = true
+    assign result.ticket = ticket
+    return result
+  endif
+  if key != blank
+    function categories = 'modules/support/queries/ticket_categories/all'
+    assign category = categories.by_key[key]
+    if category == blank or category.active != true
+      assign result.errors.category = 'modules/support/tickets.errors.ticket_category'
+      return result
+    endif
+  endif
+
+  assign values = { "ticket_category": null }
+  if key != blank
+    assign values.ticket_category = key
+  endif
+  function saved = 'modules/support/commands/tickets/save', ticket: ticket, values: values
+  function _ = 'modules/support/commands/ticket_events/log', ticket_id: ticket.id, actor_type: actor.type, actor_id: actor.id, event_type: 'category_changed', from_value: current_key, to_value: key, reason: null
+  assign payload = { "ticket_id": null, "actor_id": null }
+  assign payload.ticket_id = ticket.id
+  assign payload.actor_id = actor.id
+  function _ = 'modules/core/commands/events/publish', type: 'support_ticket_updated', object: payload, delay: null, max_attempts: null
+
+  assign result.valid = true
+  assign result.ticket = saved
+  return result
+%}
