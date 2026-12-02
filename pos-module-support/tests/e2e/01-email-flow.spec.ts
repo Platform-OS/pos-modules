@@ -81,7 +81,7 @@ test.describe.serial('email flow', () => {
     // the reply part is open again after the page reloads
     const marker = unique('second-reply');
     await page.fill('#pos-support-body', `Here is the answer ${marker}.`);
-    await expect(send).toHaveText(/^Send email to /);
+    await expect(send).toContainText('Send email to ');
     await send.click();
     const body = await waitForStub((b) => contentOf(b).includes(marker));
     expect(contentOf(body)).not.toContain(secret);

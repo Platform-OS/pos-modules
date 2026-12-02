@@ -200,6 +200,9 @@ test.describe('queue and ticket', () => {
     await page.locator('#pos-support-body').press('End');
     await page.locator('#pos-support-body').pressSequentially(` ${marker}`);
     const cc = `${unique('cc')}@e2e.example`;
+    // the CC row opens with "Add CC" (it starts open only when the ticket already has CCs)
+    const addCc = page.locator('[data-support-add-cc]');
+    if (await addCc.isVisible()) await addCc.click();
     await page.fill('#pos-support-cc', cc);
     await page.setInputFiles('#pos-support-files', { name: 'permit.txt', mimeType: 'text/plain', buffer: Buffer.from('permit 123') });
     await page.waitForTimeout(500);
