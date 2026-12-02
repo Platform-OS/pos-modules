@@ -67,6 +67,13 @@
   function waiting_stray = 'modules/support/queries/tickets/search', member: manager, view: 'waiting', filters: stray, page: 1, per_page: 1, skip_lookup: true
   function contract = 'modules/tests/assertions/equal', contract: contract, given: waiting_stray.total_entries, expected: waiting_all.total_entries, field_name: 'Waiting ignores the Closed status filter'
 
+  # the page helper remembers layout and grouping in the session, which only a
+  # web request has (the async runner is a background job): checked there only
+  assign in_request = false
+  if context.authenticity_token != blank
+    assign in_request = true
+  endif
+  if in_request
   # the page: the status filter follows the view, and Group by Status needs two statuses
   assign params = { "view": "waiting", "status_key": "closed", "group": "status" }
   function page_data = 'modules/support/helpers/queue_page', member: manager, params: params, layout: 'list'
@@ -91,6 +98,12 @@
     assign explains = true
   endif
   function contract = 'modules/tests/assertions/true', contract: contract, value: explains, field_name: 'Awaiting confirmation explains itself with the waiting period', object: null
+
+  # the remembered grouping is still status
+  function prefs = 'modules/core/commands/session/get', key: 'support_queue', clear: null
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: prefs.group, expected: 'status', field_name: 'the remembered grouping is kept'
+  endif
+
   function statuses = 'modules/support/queries/statuses/all'
   capture chip
     render 'modules/support/badges/status', status: statuses.by_key.confirm
@@ -100,8 +113,4 @@
     assign chip_has_tip = true
   endif
   function contract = 'modules/tests/assertions/true', contract: contract, value: chip_has_tip, field_name: 'the Confirmation chip has a tooltip', object: null
-
-  # the remembered grouping is still status
-  function prefs = 'modules/core/commands/session/get', key: 'support_queue', clear: null
-  function contract = 'modules/tests/assertions/equal', contract: contract, given: prefs.group, expected: 'status', field_name: 'the remembered grouping is kept'
 %}
