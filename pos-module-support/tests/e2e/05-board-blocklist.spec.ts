@@ -34,7 +34,7 @@ test('15. dragging a card changes the status and other boards and the list follo
   bSocket.reset();
   await b.page.goto(desk('/support-desk/board'));
   listSocket.reset();
-  await list.page.goto(desk(`/support-desk?view=all_open&q=${encodeURIComponent(subject)}`));
+  await list.page.goto(desk(`/support-desk?view=open&q=${encodeURIComponent(subject)}`));
   await expect(list.page.locator('.pos-support-row', { hasText: subject })).toBeVisible();
   expect(await columnOf(a.page, ticket.id)).toBe('review');
   await expect.poll(() => bSocket.ready() && listSocket.ready(), { timeout: 15000 }).toBe(true);
@@ -43,7 +43,7 @@ test('15. dragging a card changes the status and other boards and the list follo
   await expect.poll(() => columnOf(a.page, ticket.id), { timeout: 20000 }).toBe('customer');
   await expect.poll(() => ticketBySubject(subject).ticket.status_id, { timeout: 20000 }).not.toBe(ticket.status_id);
   await expect.poll(() => columnOf(b.page, ticket.id), { timeout: 45000 }).toBe('customer');
-  // the list shows All open (new and open); a ticket waiting on the customer leaves it live
+  // the list shows Open (new and open); a ticket waiting on the customer leaves it live
   await expect(list.page.locator('.pos-support-row', { hasText: subject })).toHaveCount(0, { timeout: 45000 });
 
   // the card has no Move form any more; without JavaScript its assignee button opens the ticket's assignee field

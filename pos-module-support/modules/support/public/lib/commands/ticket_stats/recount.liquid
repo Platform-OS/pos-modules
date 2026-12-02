@@ -12,6 +12,12 @@
   function statuses = 'modules/support/queries/statuses/all'
   assign deploy_ids = []
   assign deploy_ids << statuses.by_key.deploy.id
+  # Closed leaves Spam out, like the Closed view (queries/tickets/search)
+  assign spam_ids = null
+  if statuses.by_key.spam
+    assign spam_ids = []
+    assign spam_ids << statuses.by_key.spam.id
+  endif
   assign keys = "open,needs_reply,unassigned,all_open,waiting,awaiting_confirmation,sla_at_risk,deploy,closed" | split: ','
 
   # one small count query per department and per pair: a save touches one or two of each
@@ -21,7 +27,7 @@
     if department_id == blank
       continue
     endif
-    graphql r = 'modules/support/ticket_stats/department_counts', department_id: department_id, deploy_status_ids: deploy_ids
+    graphql r = 'modules/support/ticket_stats/department_counts', department_id: department_id, deploy_status_ids: deploy_ids, spam_status_ids: spam_ids
     assign counts = {}
     for key in keys
       assign counts[key] = r[key].total_entries

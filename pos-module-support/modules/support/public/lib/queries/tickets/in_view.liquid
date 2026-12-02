@@ -8,7 +8,7 @@
 {% enddoc %}
 {% liquid
   function form = 'modules/support/helpers/text_params', params: params, names: 'view,layout,department_id,priority,status_key,assignee_id,category,q'
-  assign views = "mine,needs_reply,unassigned,all_open,waiting,awaiting_confirmation,sla_at_risk,deploy,closed" | split: ','
+  assign views = "mine,needs_reply,unassigned,all_open,open,waiting,awaiting_confirmation,sla_at_risk,deploy,closed" | split: ','
   unless views contains form.view
     return true
   endunless
@@ -20,8 +20,7 @@
   assign filters.status_key = form.status_key
   assign filters.assignee_id = form.assignee_id
   assign filters.q = form.q | strip
-  function include_waiting = 'modules/support/helpers/include_waiting', layout: form.layout, view: form.view
-  function found = 'modules/support/queries/tickets/search', member: member, view: form.view, filters: filters, page: 1, per_page: 1, skip_lookup: true, include_waiting: include_waiting, ticket_id: ticket_id
+  function found = 'modules/support/queries/tickets/search', member: member, view: form.view, filters: filters, page: 1, per_page: 1, skip_lookup: true, ticket_id: ticket_id
   if found.total_entries > 0
     return true
   endif

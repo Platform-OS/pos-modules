@@ -12,8 +12,12 @@
     assign current_view = nav.view | default: view
     assign me_name = profile.name | default: profile.first_name | default: context.current_user.email
     assign me_email = profile.email | default: context.current_user.email
-    assign views = "mine,needs_reply,unassigned,all_open,waiting,awaiting_confirmation,closed" | split: ','
-    assign icons = { "mine": "circle-user", "needs_reply": "reply", "unassigned": "user-x", "all_open": "inbox", "waiting": "clock", "awaiting_confirmation": "hourglass", "closed": "archive" }
+    # UX review: work queues and the status buckets are two groups; the
+    # statuses are mutually exclusive, and Active (open + waiting) is their
+    # first two together
+    assign queue_views = "all_open,mine,needs_reply,unassigned" | split: ','
+    assign status_views = "open,waiting,awaiting_confirmation,closed" | split: ','
+    assign icons = { "mine": "circle-user", "needs_reply": "reply", "unassigned": "user-x", "all_open": "inbox", "open": "circle-dot", "waiting": "clock", "awaiting_confirmation": "hourglass", "closed": "archive" }
     assign presence = member.availability | default: 'available'
     # design review F: the desktop sidebar can be collapsed to icons, remembered per session
     function rail_state = 'modules/core/commands/session/get', key: 'support_rail', clear: null
@@ -51,7 +55,7 @@
       <a class="pos-support-brand" href="/support-desk">{% render 'modules/support/brand', brand: brand %}</a>
       {%- comment -%} handoff 3.34: the collapse toggle sits on the divider under the brand {%- endcomment -%}
       <div class="pos-support-rail-label pos-support-rail-label-views">
-        {{ 'modules/support/shell.views' | t }}
+        {{ 'modules/support/shell.queues' | t }}
         <form action="/support-desk/rail" method="post" class="pos-support-rail-collapse" data-support-rail-toggle data-label-collapse="{{ 'modules/support/shell.collapse' | t }}" data-label-expand="{{ 'modules/support/shell.expand' | t }}">
           <input type="hidden" name="authenticity_token" value="{{ context.authenticity_token }}">
           <input type="hidden" name="rail" value="{% if rail_collapsed %}expanded{% else %}collapsed{% endif %}">
@@ -61,16 +65,31 @@
           </button>
         </form>
       </div>
-      <ul class="pos-support-rail-items">
-        {% for item in views %}
-          <li>
-            {%- assign item_label = 'modules/support/views.' | append: item | t -%}
-            <a href="/support-desk?view={{ item }}{{ view_suffix }}" data-support-tip="{{ item_label }}{% if nav.counts[item] != null %} · {{ nav.counts[item] }}{% endif %}" {% if on_queue and current_view == item %}aria-current="page"{% endif %}>
-              {% render 'modules/support/icon', name: icons[item], size: null %}
-              <span class="pos-support-rail-text">{{ item_label }}</span>
-              {% if nav.counts[item] != null %}<span class="pos-support-count">{{ nav.counts[item] }}</span>{% endif %}
-            </a>
-          </li>
+      <ul class="pos-support-rail-items" aria-label="{{ 'modules/support/shell.queues' | t }}">
+        {% for item in queue_views %}
+          {%- liquid
+            assign current = false
+            if on_queue and current_view == item
+              assign current = true
+            endif
+            assign help = null
+            if item == 'all_open'
+              assign help = 'modules/support/views_help.all_open' | t
+            endif
+          -%}
+          {% render 'modules/support/rail_view', item: item, icon: icons[item], count: nav.counts[item], suffix: view_suffix, current: current, help: help %}
+        {% endfor %}
+      </ul>
+      <p class="pos-support-rail-label">{{ 'modules/support/shell.statuses' | t }}</p>
+      <ul class="pos-support-rail-items" aria-label="{{ 'modules/support/shell.statuses' | t }}">
+        {% for item in status_views %}
+          {%- liquid
+            assign current = false
+            if on_queue and current_view == item
+              assign current = true
+            endif
+          -%}
+          {% render 'modules/support/rail_view', item: item, icon: icons[item], count: nav.counts[item], suffix: view_suffix, current: current, help: null %}
         {% endfor %}
       </ul>
       {% if nav.departments.departments.size > 0 %}

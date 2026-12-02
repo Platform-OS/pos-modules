@@ -1,4 +1,4 @@
-query ($department_id: String!, $deploy_status_ids: [String!]) {
+query ($department_id: String!, $deploy_status_ids: [String!], $spam_status_ids: [String!]) {
   open: records(
     per_page: 1
     filter: {
@@ -87,7 +87,11 @@ query ($department_id: String!, $deploy_status_ids: [String!]) {
     per_page: 1
     filter: {
       table: { value: "modules/support/ticket" }
-      properties: [{ name: "department_id", value: $department_id }, { name: "category", value: "closed" }]
+      properties: [
+        { name: "department_id", value: $department_id }
+        { name: "category", value: "closed" }
+        { name: "status_id", not_value_in: $spam_status_ids }
+      ]
     }
   ) {
     total_entries

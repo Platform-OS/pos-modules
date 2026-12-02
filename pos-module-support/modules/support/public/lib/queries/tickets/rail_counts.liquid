@@ -10,10 +10,9 @@
   @param {object} member - The acting team_member
   @param {string} view - Queue view key
   @param {object} filters - Current filters; department_id is ignored
-  @param {boolean} include_waiting - Same meaning as in queries/tickets/search
 {% enddoc %}
 {% liquid
-  function stored = 'modules/support/queries/ticket_stats/rail', member: member, view: view, filters: filters, include_waiting: include_waiting
+  function stored = 'modules/support/queries/ticket_stats/rail', member: member, view: view, filters: filters
   if stored.departments
     return stored
   endif
@@ -22,13 +21,13 @@
   assign stamp = last.records.results.first.updated_at | append: '/' | append: last.records.total_entries
   assign scope = member.department_ids | default: [] | join: ','
   assign filter_key = filters | json
-  assign raw_key = member.id | append: '|' | append: member.role | append: '|' | append: scope | append: '|' | append: view | append: '|' | append: filter_key | append: '|' | append: include_waiting | append: '|' | append: stamp
+  assign raw_key = member.id | append: '|' | append: member.role | append: '|' | append: scope | append: '|' | append: view | append: '|' | append: filter_key | append: '|v2|' | append: stamp
   assign key = raw_key | digest: 'md5' | prepend: 'support-rail-'
 
   capture cached
     cache key, expire: 60
       function counts = 'modules/support/queries/tickets/counts', member: member
-      function departments = 'modules/support/queries/tickets/department_counts', member: member, view: view, filters: filters, include_waiting: include_waiting
+      function departments = 'modules/support/queries/tickets/department_counts', member: member, view: view, filters: filters
       assign both = { "counts": null, "departments": null }
       assign both.counts = counts
       assign both.departments = departments

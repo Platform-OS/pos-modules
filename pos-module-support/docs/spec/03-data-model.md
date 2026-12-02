@@ -336,4 +336,4 @@ Every ticket write that changes `category`, `status_id`, `assignee_id`, `departm
 }
 ```
 
-Seeded statuses (migration): New (new, system), Under review (open), In progress (open), Waiting on customer (pending), Waiting on deploy (on_hold), On hold (on_hold), Confirmation (solved), Closed (closed, system), Spam (closed, system). Customer labels per the detailed PRD table.
+Seeded statuses (migration): New (new, system), Under review (open), In progress (open), Waiting on customer (pending), Waiting on deploy (on_hold), On hold (on_hold), Awaiting confirmation (solved; key `confirm`, seeded as "Confirmation" before Dec 2026 — rename it in Settings → Statuses on older installs), Closed (closed, system), Spam (closed, system). Customer labels per the detailed PRD table.

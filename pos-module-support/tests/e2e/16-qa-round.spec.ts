@@ -130,13 +130,15 @@ test('Q7. team settings: Edit opens the form in view, and an admin role hides th
   await admin.context.close();
 });
 
-test('Q8. the board of All open shows how its total splits into open and waiting; the reset tooltip is on top', async ({ browser }) => {
+test('Q8. Active shows how its total splits into open and waiting, on the board and in the list; the reset tooltip is on top', async ({ browser }) => {
   await newTicket('E2E QA board split');
   const admin = await contextFor(browser, users.superadmin);
   const page = admin.page;
   await page.goto(desk('/support-desk/board?view=all_open'));
   await expect(page.locator('[data-support-count-split]')).toContainText(/\d+ open \+ \d+ waiting/);
   await page.goto(desk('/support-desk?view=all_open&layout=list'));
+  await expect(page.locator('[data-support-count-split]')).toContainText(/\d+ open \+ \d+ waiting/);
+  await page.goto(desk('/support-desk?view=open&layout=list'));
   await expect(page.locator('[data-support-count-split]')).toHaveCount(0);
 
   await page.goto(desk('/support-desk?view=all_open&layout=list&priority=p2'));

@@ -1,0 +1,107 @@
+{% doc %}
+  Queue views and the status filter agree (UX review, Dec 2026).
+  @param {object} contract - The test contract object
+{% enddoc %}
+{% liquid
+  function f = 'support_test_helpers/ticket_fixture', label: 'views'
+  assign manager = f.manager_actor.member
+
+  # Closed: Spam is in the closed category, but the Closed view leaves it
+  # out, so the view shows the same tickets as the Closed status filter
+  function spam = 'modules/support/commands/tickets/mark_spam', ticket: f.ticket, actor: f.manager_actor
+  assign live_params = { "view": "closed", "layout": "list" }
+  function in_view = 'modules/support/queries/tickets/in_view', member: manager, params: live_params, ticket_id: f.ticket.id
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: in_view, expected: false, field_name: 'a spam ticket is not in Closed'
+
+  assign by_view = { "department_id": null }
+  assign by_view.department_id = f.department_id
+  assign by_status = { "department_id": null, "status_key": "closed" }
+  assign by_status.department_id = f.department_id
+  function view_page = 'modules/support/queries/tickets/search', member: manager, view: 'closed', filters: by_view, page: 1, per_page: 1, skip_lookup: true
+  function status_page = 'modules/support/queries/tickets/search', member: manager, view: 'closed', filters: by_status, page: 1, per_page: 1, skip_lookup: true
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: view_page.total_entries, expected: status_page.total_entries, field_name: 'Closed counts what the Closed status filter counts'
+  function lanes = 'modules/support/queries/tickets/groups', member: manager, view: 'closed', filters: by_view, by: 'priority', layout: 'list', expand: null
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: lanes.total, expected: status_page.total_entries, field_name: 'Closed priority lanes count what the Closed status filter counts'
+  function columns = 'modules/support/queries/tickets/groups', member: manager, view: 'closed', filters: by_view, by: 'status', layout: 'board', expand: null
+  assign column_keys = columns.groups | map: 'key'
+  assign spam_column = false
+  if column_keys contains 'spam'
+    assign spam_column = true
+  endif
+  function contract = 'modules/tests/assertions/not_true', contract: contract, value: spam_column, field_name: 'Closed has no Spam column'
+
+  # the spam ticket can still be found with the Spam status filter
+  assign spam_only = { "department_id": null, "status_key": "spam" }
+  assign spam_only.department_id = f.department_id
+  function found = 'modules/support/queries/tickets/search', member: manager, view: 'unassigned', filters: spam_only, page: 1, per_page: 1, skip_lookup: true, ticket_id: f.ticket.id
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: found.total_entries, expected: 1, field_name: 'the Spam status filter finds the spam ticket'
+
+  # undo, so the requester's address is not left on the blocklist
+  function _ = 'modules/support/commands/tickets/unmark_spam', ticket: spam.ticket, actor: f.manager_actor
+
+  # Active (all_open) is Open + Waiting, in the rail counts too
+  function counts = 'modules/support/queries/tickets/counts', member: manager
+  assign open_and_waiting = counts.open | plus: counts.waiting
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: counts.all_open, expected: open_and_waiting, field_name: 'Active counts Open and Waiting'
+  assign none = {}
+  function active = 'modules/support/queries/tickets/search', member: manager, view: 'all_open', filters: none, page: 1, per_page: 1, skip_lookup: true
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: active.total_entries, expected: counts.all_open, field_name: 'the Active list counts what the rail counts'
+
+  # status views offer only their own statuses
+  function waiting_statuses = 'modules/support/helpers/view_statuses', view: 'waiting'
+  assign categories = waiting_statuses | map: 'category' | uniq | sort | join: ','
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: categories, expected: 'on_hold,pending', field_name: 'Waiting offers the waiting statuses'
+  function closed_statuses = 'modules/support/helpers/view_statuses', view: 'closed'
+  assign closed_keys = closed_statuses | map: 'key'
+  assign offers_spam = false
+  if closed_keys contains 'spam'
+    assign offers_spam = true
+  endif
+  function contract = 'modules/tests/assertions/not_true', contract: contract, value: offers_spam, field_name: 'Closed does not offer Spam', object: null
+  function queue_statuses = 'modules/support/helpers/view_statuses', view: 'mine'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: queue_statuses, expected: null, field_name: 'a queue view offers every status'
+
+  # a status from outside a status view is ignored, not shown under its title
+  assign stray = { "status_key": "closed" }
+  function waiting_all = 'modules/support/queries/tickets/search', member: manager, view: 'waiting', filters: none, page: 1, per_page: 1, skip_lookup: true
+  function waiting_stray = 'modules/support/queries/tickets/search', member: manager, view: 'waiting', filters: stray, page: 1, per_page: 1, skip_lookup: true
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: waiting_stray.total_entries, expected: waiting_all.total_entries, field_name: 'Waiting ignores the Closed status filter'
+
+  # the page: the status filter follows the view, and Group by Status needs two statuses
+  assign params = { "view": "waiting", "status_key": "closed", "group": "status" }
+  function page_data = 'modules/support/helpers/queue_page', member: manager, params: params, layout: 'list'
+  function contract = 'modules/tests/assertions/blank', contract: contract, object: page_data.filters, field_name: 'status_key'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: page_data.group, expected: 'status', field_name: 'Waiting can be grouped by status'
+  assign params = { "view": "awaiting_confirmation", "group": "status" }
+  function page_data = 'modules/support/helpers/queue_page', member: manager, params: params, layout: 'list'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: page_data.status_grouping, expected: false, field_name: 'one status: no grouping by status'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: page_data.group, expected: 'priority', field_name: 'one status: grouped by priority'
+  assign params = { "view": "all_open", "status_key": "progress", "group": "status" }
+  function page_data = 'modules/support/helpers/queue_page', member: manager, params: params, layout: 'list'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: page_data.group, expected: 'priority', field_name: 'a status filter: grouped by priority'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: page_data.groups.waiting, expected: null, field_name: 'a status filter: no waiting split'
+  # Awaiting confirmation says what it waits for and when the ticket closes
+  function settings = 'modules/support/helpers/settings'
+  assign params = { "view": "awaiting_confirmation" }
+  function page_data = 'modules/support/helpers/queue_page', member: manager, params: params, layout: 'list'
+  assign days = settings.confirmation_wait_days | default: 7 | plus: 0
+  assign days_text = days | append: ' day'
+  assign explains = false
+  if page_data.view_help contains 'confirm the solution' and page_data.view_help contains days_text
+    assign explains = true
+  endif
+  function contract = 'modules/tests/assertions/true', contract: contract, value: explains, field_name: 'Awaiting confirmation explains itself with the waiting period', object: null
+  function statuses = 'modules/support/queries/statuses/all'
+  capture chip
+    render 'modules/support/badges/status', status: statuses.by_key.confirm
+  endcapture
+  assign chip_has_tip = false
+  if chip contains 'title="Awaiting confirmation from the customer'
+    assign chip_has_tip = true
+  endif
+  function contract = 'modules/tests/assertions/true', contract: contract, value: chip_has_tip, field_name: 'the Confirmation chip has a tooltip', object: null
+
+  # the remembered grouping is still status
+  function prefs = 'modules/core/commands/session/get', key: 'support_queue', clear: null
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: prefs.group, expected: 'status', field_name: 'the remembered grouping is kept'
+%}
