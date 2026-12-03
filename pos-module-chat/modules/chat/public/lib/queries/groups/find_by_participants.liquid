@@ -1,0 +1,46 @@
+{% doc %}
+  The group conversation of exactly these people, with its participants' profiles and newest
+  messages (as queries/conversations/find_by_participant returns it) - null when there is none.
+  Groups aren't unique by their people, so of several the one with the newest message is taken
+  (one without a message only when none has any). For the "New conversation" picker, which shows
+  the conversation of the people picked.
+
+  @param {string} participant_id - the current user's profile id, one of participant_ids
+  @param {array} participant_ids - the profile ids, the current user's included
+{% enddoc %}
+{% liquid
+  assign ids = participant_ids | uniq
+  if participant_id == blank or ids.size < 2
+    return null
+  endif
+
+  graphql r = 'modules/chat/conversations/groups_by_participants', participant_ids: ids
+
+  assign found = null
+  for conversation in r.conversations.results
+    # exactly them - not a group with someone else in it too
+    if conversation.participant_ids.size != ids.size
+      continue
+    endif
+    assign missing = ids | array_subtract: conversation.participant_ids
+    if missing.size > 0
+      continue
+    endif
+
+    if found == null
+      assign found = conversation
+    elsif conversation.last_message_at != blank
+      if found.last_message_at == blank or conversation.last_message_at > found.last_message_at
+        assign found = conversation
+      endif
+    endif
+  endfor
+
+  if found == null
+    return null
+  endif
+
+  function conversation = 'modules/chat/queries/conversations/find_by_participant', id: found.id, participant_id: participant_id, include_messages: true
+
+  return conversation
+%}

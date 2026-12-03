@@ -72,6 +72,11 @@
       else
         assign name = from_profile.name
       endif
+      # a group is named by all of its people, like its sidebar card (partials/conversations)
+      if current_conversation.kind == 'group'
+        function name = 'modules/chat/helpers/participant_names', participants: participants, current_profile_id: current_profile.id
+        function avatars = 'modules/chat/helpers/participant_avatars', participants: participants, current_profile_id: current_profile.id
+      endif
       assign conversation_name = name
     endif
   endif
@@ -89,7 +94,8 @@
   id="pos-chat-inbox"
   data-conversation-id="{{ current_conversation.id }}"
   data-to-uuid="{{ current_conversation.to_uuid }}"
-  class="pos-app {% if current_conversation %} pos-chat-inbox-conversation-active {% endif %}"
+  data-to-uuids="{{ current_conversation.to_uuids }}"
+  class="pos-app {% if current_conversation or new_conversation %} pos-chat-inbox-conversation-active {% endif %}"
 >
 
   <aside class="pos-chat-sidebar">
@@ -98,7 +104,7 @@
     <ul class="pos-chat-conversations" id="pos-chat-conversations">
       {% if draft %}
         <li class="pos-chat-conversations-draft">
-          {% render 'modules/chat/conversation', id: null, current: true, name: name, image_src: from_profile.avatar.photo.versions.sm %}
+          {% render 'modules/chat/conversation', id: null, current: true, name: name, image_src: from_profile.avatar.photo.versions.sm, avatars: avatars %}
         </li>
       {% endif %}
       {% if conversations.results.size > 0 %}
@@ -112,6 +118,7 @@
         </div>
       {% endif %}
     </ul>
+
     {% if conversations.results.size == 0 and draft == false %}
       <div class="pos-chat-conversations-blank-mobile">
         {% render 'modules/common-styling/icon', icon: 'messageBubblesDouble', class: null %}
@@ -119,6 +126,7 @@
         {{ 'modules/chat/blank.description.mobile' | t }}
       </div>
     {% endif %}
+
   </aside>
 
   {% if current_conversation %}
@@ -128,12 +136,40 @@
           <span class="pos-label">Show conversations list</span>
           {% render 'modules/common-styling/icon', icon: 'dashLeft', class: null %}
         </a>
-        {% liquid
-          if from_profile
-            render 'modules/common-styling/user/avatar', size: 's', name: name, image_src: from_profile.avatar.photo.versions.sm, class: null
-          endif
-        %}
-        {{ name }}
+        {% if new_conversation %}
+          {% comment %} opened from the picker - it stays, to change the people {% endcomment %}
+          {% render 'modules/chat/picker', max_selected: max_selected, selected: other_participants %}
+        {% elsif current_conversation.kind == 'group' %}
+          {% comment %} on mobile the avatars are stacked before the names instead, like the group's sidebar card {% endcomment %}
+          <span class="pos-chat-conversation-header-avatars" aria-hidden="true">
+            {% for avatar in avatars limit: 4 %}
+              {% render 'modules/common-styling/user/avatar', size: 's', name: avatar.name, image_src: avatar.image_src, class: null %}
+            {% endfor %}
+          </span>
+          {% comment %} each person's avatar before their name; the whole list on hover - it scrolls sideways when it doesn't fit {% endcomment %}
+          <ul class="pos-chat-conversation-header-people" title="{{ name }}">
+            {% for profile in other_participants %}
+              {% liquid
+                if profile == blank
+                  continue
+                endif
+                # without first and last name this is a single space, which `default` doesn't replace
+                assign profile_name = profile.first_name | append: ' ' | append: profile.last_name | strip | default: profile.name
+              %}
+              <li class="pos-chat-conversation-header-person">
+                {% render 'modules/common-styling/user/avatar', size: 's', name: profile_name, image_src: profile.avatar.photo.versions.sm, class: null %}
+                <span class="pos-chat-conversation-header-person-name">{{ profile_name }}</span>
+              </li>
+            {% endfor %}
+          </ul>
+        {% else %}
+          {% liquid
+            if from_profile
+              render 'modules/common-styling/user/avatar', size: 's', name: name, image_src: from_profile.avatar.photo.versions.sm, class: null
+            endif
+          %}
+          <span class="pos-chat-conversation-header-name" title="{{ name }}">{{ name }}</span>
+        {% endif %}
       </header>
       <div class="pos-chat-conversation-messagesContainer" id="chat-messagesList-container">
         <div class="pos-chat-loadingIndicator" id="pos-chat-loadingIndicator">
@@ -154,7 +190,11 @@
         commands/conversations/find_or_create/check), so there is nothing to type into
       {% endcomment %}
       <footer class="pos-chat-conversation-unavailable" id="chat-unavailable">
-        {{ 'modules/chat/recipient_unavailable' | t }}
+        {% if current_conversation.kind == 'group' %}
+          {{ 'modules/chat/group_unavailable' | t }}
+        {% else %}
+          {{ 'modules/chat/recipient_unavailable' | t }}
+        {% endif %}
       </footer>
       {% else %}
       <div class="pos-chat-uploader" id="chat-uploader" hidden>
@@ -229,6 +269,24 @@
       </div>
       {% endif %}
     </div>
+  {% elsif new_conversation %}
+    {% comment %} "New conversation" - the people are picked in the header, see partials/picker {% endcomment %}
+    <div class="pos-chat-conversation pos-chat-conversation-picking" id="pos-chat-conversation">
+      <header class="pos-chat-conversation-header">
+        <a href="/inbox" class="pos-chat-conversation-header-back pos-button">
+          <span class="pos-label">Show conversations list</span>
+          {% render 'modules/common-styling/icon', icon: 'dashLeft', class: null %}
+        </a>
+        {% render 'modules/chat/picker', max_selected: max_selected, selected: null %}
+      </header>
+      <div class="pos-chat-picker-hint">
+        {% if max_selected > 1 %}
+          {{ 'modules/chat/picker.hint.group' | t }}
+        {% else %}
+          {{ 'modules/chat/picker.hint.single' | t }}
+        {% endif %}
+      </div>
+    </div>
   {% else %}
     {% if conversations.results.size > 0 %}
       <div class="pos-chat-conversation-messages-blank">
@@ -274,6 +332,9 @@
   # Page title for layouts that read the `meta_title` slot, like the community module's
   # ("Jane Doe - Inbox - [site]"). The slot holds plain text, so the layout escapes it.
   assign page_title = 'modules/chat/inbox_title' | t
+  if new_conversation and current_conversation == blank
+    assign conversation_name = 'modules/chat/new_conversation' | t
+  endif
   if conversation_name != blank
     assign page_title = conversation_name | strip | append: ' - ' | append: page_title
   endif

@@ -11,13 +11,67 @@ slug: inbox
   # The page only reads - it neither creates a conversation nor marks one read. The
   # session cookie is SameSite=Lax, so a link or redirect from another site (or a
   # prefetch) would otherwise do both on the user's behalf. A conversation that doesn't
-  # exist yet is shown empty and created by POST api/chat/conversations once its first
-  # message or attachment is sent, and the open conversation is marked read over the
-  # WebSocket (see pos-chat.js).
+  # exist yet is shown empty and created by POST api/chat/conversations (a group by POST
+  # api/chat/groups) once its first message or attachment is sent, and the open
+  # conversation is marked read over the WebSocket (see pos-chat.js).
+
+  # The "New conversation" button (new=true): the people are picked in the conversation's header
+  # (partials/picker), and each pick opens the page again with them - one person as to_uuid, more
+  # as to_uuids[]. The conversation with exactly them is shown when there is one, an empty one
+  # otherwise, created with its first message.
+  assign new_conversation = false
+  assign max_selected = 1
+  assign can_create_groups = false
+  if context.params.new != blank
+    assign new_conversation = true
+  endif
+  if new_conversation or context.params.to_uuids != blank
+    # one person for a conversation between two, more start a group - only with chat.groups.create
+    function can_create_groups = 'modules/user/helpers/can_do', requester: current_profile, do: 'chat.groups.create', entity: null, access_callback: null
+    if can_create_groups
+      function max_participants = 'modules/chat/queries/groups/max_participants'
+      assign max_selected = max_participants | minus: 1
+    endif
+  endif
+
+  assign to_uuid = context.params.to_uuid
+  assign group_profiles = []
+  if context.params.conversation_id == blank and context.params.to_uuids != blank
+    function found = 'modules/chat/queries/participants/ids_by_uuids', uuids: context.params.to_uuids
+    if found.valid
+      for profile in found.profiles
+        unless profile.id == current_profile.id
+          assign group_profiles << profile
+        endunless
+      endfor
+      if group_profiles.size == 1
+        # just one other person - the conversation between the two of you
+        assign to_uuid = group_profiles.first.uuid
+        assign group_profiles = []
+      endif
+    endif
+  endif
+
   if context.params.conversation_id != blank
     function current_conversation = 'modules/chat/queries/conversations/find_by_participant', id: context.params.conversation_id, participant_id: current_profile.id, include_messages: true
-  elsif context.params.to_uuid != blank
-    function record = 'modules/chat/queries/records/find_by_uuid', uuid: context.params['to_uuid']
+  elsif group_profiles.size > 1
+    assign me = [current_profile.id]
+    assign others = group_profiles | map: 'id'
+    assign participant_ids = me | concat: others
+    function current_conversation = 'modules/chat/queries/groups/find_by_participants', participant_id: current_profile.id, participant_ids: participant_ids
+    unless current_conversation
+      assign current_conversation = { "kind": "group", "participant_ids": participant_ids, "participant_read_ids": me, "messages": [] }
+      # the same rules that decide it when the first message is sent
+      function allowed = 'modules/chat/commands/groups/create/check', object: current_conversation, current_profile: current_profile
+      if allowed.valid and can_create_groups
+        assign to_uuids = group_profiles | map: 'uuid'
+        assign current_conversation.to_uuids = to_uuids | join: ','
+      else
+        assign current_conversation.unavailable = true
+      endif
+    endunless
+  elsif to_uuid != blank
+    function record = 'modules/chat/queries/records/find_by_uuid', uuid: to_uuid
     if record and record.id != current_profile.id
       assign participant_ids = [current_profile.id, record.id] | sort
       function current_conversation = 'modules/chat/queries/conversations/find_by_participants', participant_ids: participant_ids, include_messages: true
@@ -27,13 +81,14 @@ slug: inbox
         # can't be messaged is shown as such instead of failing on Send
         function allowed = 'modules/chat/commands/conversations/find_or_create/check', object: current_conversation, current_profile: current_profile
         if allowed.valid
-          assign current_conversation.to_uuid = context.params.to_uuid
+          assign current_conversation.to_uuid = to_uuid
         else
           assign current_conversation.unavailable = true
         endif
       endunless
     endif
   endif
+
   if current_conversation and current_conversation.unavailable != true
     function presigned_upload = 'modules/chat/queries/uploads/presign', table: 'modules/chat/uploads', property: 'upload'
     assign context.presigned_upload = presigned_upload
@@ -45,5 +100,5 @@ slug: inbox
     assign current_conversation.participants = participants.records.results
   endif
 
-  render 'modules/chat/inbox', current_conversation: current_conversation, conversations: conversations, current_profile: current_profile
+  render 'modules/chat/inbox', current_conversation: current_conversation, conversations: conversations, current_profile: current_profile, new_conversation: new_conversation, max_selected: max_selected
 %}

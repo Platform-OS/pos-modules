@@ -1,0 +1,27 @@
+{% doc %}
+  The names of a conversation's people, other than the current user, as one text - "Anna Smith,
+  Bob Jones, Carol White" - for the title of a group conversation (its sidebar card, its header).
+  In the order they were added; a profile that no longer exists is left out. Cut to fit by CSS,
+  with an ellipsis.
+
+  @param {array} participants - the conversation's profiles, as queries/participants/profiles returns them
+  @param {string} current_profile_id - the current user's profile id, left out
+{% enddoc %}
+{% liquid
+  assign names = []
+  for profile in participants
+    if profile == blank or profile.id == current_profile_id
+      continue
+    endif
+
+    # without first and last name this is a single space, which `default` doesn't replace
+    assign name = profile.first_name | append: ' ' | append: profile.last_name | strip | default: profile.name
+    if name != blank
+      assign names << name
+    endif
+  endfor
+
+  assign title = names | join: ', '
+
+  return title
+%}

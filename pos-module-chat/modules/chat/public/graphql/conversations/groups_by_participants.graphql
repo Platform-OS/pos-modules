@@ -1,0 +1,21 @@
+# the groups with all of these people in them (and maybe others) - queries/groups/find_by_participants
+# picks the one with exactly them
+query groups_by_participants($participant_ids: [String!]!, $limit: Int = 50) {
+  conversations: records(
+    per_page: $limit
+    filter: {
+      table: { exact: "modules/chat/conversation" }
+      properties: [
+        { name: "kind", value: "group" }
+        { name: "participant_ids", array_contains: $participant_ids }
+      ]
+    }
+    sort: { id: { order: DESC } }
+  ) {
+    results {
+      id
+      participant_ids: property_array(name: "participant_ids")
+      last_message_at: property(name: "last_message_at")
+    }
+  }
+}

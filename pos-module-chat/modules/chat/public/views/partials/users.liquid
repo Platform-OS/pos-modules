@@ -2,13 +2,21 @@
   lists all users
 
   @param {object} users - the users object returned from the query
+  @param {boolean} [pick] - as buttons that add the person to the picker (partials/picker),
+    instead of links to the conversation with them
 {% enddoc %}
 
 
 {% for user in users.results %}
   <li>
-    <a href="/inbox/?to_uuid={{ user.uuid }}">
-      {% render 'modules/chat/conversation', id: user.id, name: user.name, image_src: user.avatar.photo.versions.sm %}
-    </a>
+    {% if pick %}
+      <button type="button" class="pos-chat-picker-result" data-uuid="{{ user.uuid }}" data-name="{{ user.name }}">
+        {% render 'modules/chat/conversation', id: user.id, name: user.name, image_src: user.avatar.photo.versions.sm %}
+      </button>
+    {% else %}
+      <a href="/inbox/?to_uuid={{ user.uuid }}">
+        {% render 'modules/chat/conversation', id: user.id, name: user.name, image_src: user.avatar.photo.versions.sm %}
+      </a>
+    {% endif %}
   </li>
 {% endfor %}

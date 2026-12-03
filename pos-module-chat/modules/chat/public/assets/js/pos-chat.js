@@ -103,13 +103,45 @@ window.pos.modules.chat = function(userSettings = {}){
   // stores all the search related stuff (object)
   module.settings.search = {};
   // search input for searching users (dom node)
-  module.settings.search.input = document.querySelector('.pos-chat-search-input');
+  module.settings.search.input = document.querySelector('.pos-chat-sidebar .pos-chat-search-input');
   // search results container (dom node)
-  module.settings.search.results = document.querySelector('.pos-chat-search-results');
+  module.settings.search.results = document.querySelector('.pos-chat-sidebar .pos-chat-search-results');
   // clearing the search results button (dom node)
-  module.settings.search.clear = document.querySelector('.pos-chat-search-clear');
+  module.settings.search.clear = document.querySelector('.pos-chat-sidebar .pos-chat-search-clear');
   // aborts the search still running - a newer one, or clearing it, replaces its results (AbortController or null)
   module.settings.search.controller = null;
+
+  // stores all the people picker related stuff - "New conversation" picks the people in the
+  // conversation's header (partials/picker), searched like the sidebar's search (object)
+  module.settings.picker = {};
+  // the picker, only on the page opened with the "New conversation" button (dom node)
+  module.settings.picker.root = document.querySelector('#pos-chat-picker');
+  // the input the names are typed into (dom node)
+  module.settings.picker.input = module.settings.picker.root?.querySelector('.pos-chat-picker-input');
+  // the people found for the typed name (dom node)
+  module.settings.picker.results = module.settings.picker.root?.querySelector('.pos-chat-picker-results');
+  // the list of the people picked, shown like a conversation's header (dom node)
+  module.settings.picker.selectedList = module.settings.picker.root?.querySelector('.pos-chat-picker-selected');
+  // the + button after the people picked, that opens the popover with the search for more (dom node)
+  module.settings.picker.addButton = module.settings.picker.root?.querySelector('.pos-chat-picker-add');
+  // the popover with the search - the input on top, the people found below it (dom node)
+  module.settings.picker.popover = module.settings.picker.root?.querySelector('.pos-chat-picker-popover');
+  // html template for a picked person (dom node)
+  module.settings.picker.personTemplate = document.querySelector('#pos-chat-template-picker-person');
+  // how many people can be picked - 1 when the user can't start groups (int)
+  module.settings.picker.maxSelected = parseInt(module.settings.picker.root?.dataset.maxSelected, 10) || 1;
+  // the people picked, in the order they were picked - read from the page on init (array of { uuid, name })
+  module.settings.picker.selected = [];
+  // the page with the people picked is being opened, so nothing more is picked meanwhile (bool)
+  module.settings.picker.navigating = false;
+  // added to the url opened after a pick, so the picker keeps the focus there (string)
+  module.settings.picker.focusHash = '#pick';
+  // the search running for the picker, see module.search.run (AbortController or null)
+  module.settings.picker.controller = null;
+  // added to the search's url - the results come as buttons that pick the person (string)
+  module.settings.picker.params = 'mode=pick';
+  // the people picked already are left out of the results (function)
+  module.settings.picker.onResults = () => module.picker.filterResults();
 
   // stores all the upload related stuff (object)
   module.settings.upload = {};
@@ -172,6 +204,11 @@ window.pos.modules.chat = function(userSettings = {}){
   // uuid of the profile a new conversation is opened with - the conversation is only created
   // once its first message or attachment is sent (string)
   module.toUuid = module.settings.inbox.getAttribute('data-to-uuid');
+  // uuids of the people a new group is opened with (picked in the picker) - like toUuid, the group
+  // is only created once its first message or attachment is sent (array of strings)
+  module.toUuids = (module.settings.inbox.getAttribute('data-to-uuids') || '').split(',').filter(Boolean);
+  // url to start a new group conversation (string)
+  module.settings.createGroupUrl = '/api/chat/groups';
   // url to start a new conversation (string)
   module.settings.createConversationUrl = '/api/chat/conversations';
   // starting of the new conversation, so it's only done once (promise)
@@ -226,7 +263,7 @@ window.pos.modules.chat = function(userSettings = {}){
     // create subscription for the channel, a failed one is already shown by module.blocked
     if(module.conversationId){
       module.createSubscription().catch(() => {});
-    } else if(module.toUuid && module.settings.messageInput){
+    } else if((module.toUuid || module.toUuids.length) && module.settings.messageInput){
       // a conversation not started yet has no channel to connect to, it can be typed in right away
       module.settings.messageInput.disabled = false;
       module.settings.messageInput.focus();
@@ -395,6 +432,9 @@ window.pos.modules.chat = function(userSettings = {}){
     // keyboard navigation between the search input and its results
     module.settings.search.input?.addEventListener('keydown', module.search.keyboard);
     module.settings.search.results?.addEventListener('keydown', module.search.keyboard);
+
+    // the people picker of a new conversation
+    module.picker.init();
 
     // store record for uploaded file, and stage its media info to go out with the next sent message
     // the uploader's events bubble up through its container, which only holds the chat's own
@@ -741,7 +781,7 @@ window.pos.modules.chat = function(userSettings = {}){
   };
 
 
-  // purpose:		starts the conversation opened with module.toUuid if it doesn't exist yet -
+  // purpose:		starts the conversation opened with module.toUuid (or the group with module.toUuids) if it doesn't exist yet -
   //				    on its first message or attachment, not on opening the page - and connects to its channel
   // returns:		resolves with the conversation id once connected (promise), rejects when that fails
   // ------------------------------------------------------------------------
@@ -752,14 +792,15 @@ window.pos.modules.chat = function(userSettings = {}){
 
     if(!module.settings.starting){
       module.settings.starting = (async () => {
-        const response = await module.request(module.settings.createConversationUrl, {
+        const group = module.toUuids.length > 0;
+        const response = await module.request(group ? module.settings.createGroupUrl : module.settings.createConversationUrl, {
           method: 'POST',
           credentials: 'same-origin',
           headers: {
             'Content-Type': 'application/json',
             'X-CSRF-Token': window.pos.csrfToken
           },
-          body: JSON.stringify({ to_uuid: module.toUuid })
+          body: JSON.stringify(group ? { participant_uuids: module.toUuids } : { to_uuid: module.toUuid })
         });
         const data = await response.json().catch(() => null);
 
@@ -773,6 +814,7 @@ window.pos.modules.chat = function(userSettings = {}){
         // so reloading the page opens the conversation by its id
         const url = new URL(window.location.href);
         url.searchParams.delete('to_uuid');
+        url.searchParams.delete('to_uuids[]');
         url.searchParams.set('conversation_id', module.conversationId);
         window.history.replaceState(window.history.state, '', url);
 
@@ -1248,19 +1290,22 @@ window.pos.modules.chat = function(userSettings = {}){
 
 
   // purpose:		loads people search results
-  // arguments:	the search query (string)
+  // arguments:	the search query (string), the search it's for - the sidebar's (default) or the
+  //				    picker's, { input, results, controller, params, onResults } (object, optional)
   // ------------------------------------------------------------------------
-  module.search.run = (query) => {
+  module.search.run = (query, search = module.settings.search) => {
     pos.modules.debug(module.settings.debug, module.settings.id, 'Running search query', query);
     // the input changed (or was cleared) while the request was in flight, a newer search owns the results
-    const isStale = () => module.settings.search.input.value.trim() !== query;
+    const isStale = () => search.input.value.trim() !== query;
 
     // the one still running is no longer wanted - no need for the server to finish it
-    module.settings.search.controller?.abort();
-    const controller = module.settings.search.controller = new AbortController();
+    search.controller?.abort();
+    const controller = search.controller = new AbortController();
+
+    const params = search.params ? `&${search.params}` : '';
 
     // get the data
-    return module.request(`/search.frame?q=${encodeURIComponent(query)}`, { signal: controller.signal })
+    return module.request(`/search.frame?q=${encodeURIComponent(query)}${params}`, { signal: controller.signal })
     .then(response => {
       if(response.ok){
         pos.modules.debug(module.settings.debug, module.settings.id, 'Query run successfull', response);
@@ -1279,7 +1324,8 @@ window.pos.modules.chat = function(userSettings = {}){
         return;
       }
 
-      module.settings.search.results.innerHTML = data;
+      search.results.innerHTML = data;
+      search.onResults?.();
 
       pos.modules.debug(module.settings.debug, module.settings.id, 'Applied serach results HTML to the page', data);
     })
@@ -1303,46 +1349,49 @@ window.pos.modules.chat = function(userSettings = {}){
       item.className = 'pos-chat-search-error';
       item.setAttribute('role', 'alert');
       item.textContent = window.pos.translations.chat.searchFailed;
-      module.settings.search.results.replaceChildren(item);
+      search.results.replaceChildren(item);
     })
     .finally(() => {
-      if(module.settings.search.controller === controller){
-        module.settings.search.controller = null;
+      if(search.controller === controller){
+        search.controller = null;
       }
     });
   };
 
 
   // purpose:		clears search results
+  // arguments:	the search to clear, the sidebar's by default (object, optional)
   // ------------------------------------------------------------------------
-  module.search.clear = () => {
-    module.settings.search.controller?.abort();
-    module.settings.search.input.value = '';
-    module.settings.search.results.innerHTML = '';
+  module.search.clear = (search = module.settings.search) => {
+    search.controller?.abort();
+    search.input.value = '';
+    search.results.innerHTML = '';
   };
 
 
-  // purpose:		gets the currently rendered search result links
-  // returns:		the result links, in DOM order (array of dom nodes)
+  // purpose:		gets the currently rendered search results - links in the sidebar, buttons in the picker
+  // arguments:	the search they're of, the sidebar's by default (object, optional)
+  // returns:		the results, in DOM order (array of dom nodes)
   // ------------------------------------------------------------------------
-  module.search.focusableResults = () => Array.from(module.settings.search.results.querySelectorAll('a'));
+  module.search.focusableResults = (search = module.settings.search) => Array.from(search.results.querySelectorAll('a, button'));
 
 
   // purpose:		moves focus between the search input and its results with the keyboard,
   //				    wrapping from the last link back to the first and vice versa
-  // arguments:	the keydown event fired on the search input or the results list (event)
+  // arguments:	the keydown event fired on the search input or the results list (event),
+  //				    the search it's for, the sidebar's by default (object, optional)
   // ------------------------------------------------------------------------
-  module.search.keyboard = (event) => {
-    const links = module.search.focusableResults();
+  module.search.keyboard = (event, search = module.settings.search) => {
+    const links = module.search.focusableResults(search);
 
     // handles the input
-    if(event.target === module.settings.search.input){
+    if(event.target === search.input){
       if(event.key === 'Escape'){
         event.preventDefault();
 
         pos.modules.debug(module.settings.debug, module.settings.id, 'Clearing search results');
         
-        module.search.clear();
+        module.search.clear(search);
       }
     }
 
@@ -1359,12 +1408,12 @@ window.pos.modules.chat = function(userSettings = {}){
 
         if(currentIndex !== -1){
           event.preventDefault();
-          module.search.clear();
-          module.settings.search.input?.focus();
+          module.search.clear(search);
+          search.input?.focus();
         }
         break;
       case 'ArrowDown':
-        if(event.target === module.settings.search.input){
+        if(event.target === search.input){
           pos.modules.debug(module.settings.debug, module.settings.id, 'Focusing first search result');
 
           event.preventDefault();
@@ -1408,6 +1457,254 @@ window.pos.modules.chat = function(userSettings = {}){
         }
         break;
     }
+  };
+
+
+
+  // people picker - "New conversation", see views/partials/picker.liquid
+  // ------------------------------------------------------------------------
+  module.picker = {};
+
+
+  // purpose:		starts the picker when the page has one
+  // ------------------------------------------------------------------------
+  module.picker.init = () => {
+    const picker = module.settings.picker;
+
+    if(!picker.root){
+      return;
+    }
+
+    // the people picked already, rendered by the server
+    picker.selected = Array.from(picker.selectedList.querySelectorAll('[data-uuid]')).map(person => ({
+      uuid: person.dataset.uuid,
+      name: person.querySelector('.pos-chat-picker-person-name')?.textContent.trim()
+    }));
+
+    // the + button opens the popover (popovertarget), Escape or a click outside closes it - the
+    // search starts empty each time it's opened
+    picker.popover.addEventListener('toggle', event => {
+      if(event.newState === 'open'){
+        picker.input.focus();
+      } else if(!picker.navigating){
+        module.search.clear(picker);
+      }
+    });
+
+    // search for people the same way the sidebar does
+    let pickerTimeout = '';
+    picker.input.addEventListener('input', event => {
+      clearTimeout(pickerTimeout);
+      pickerTimeout = setTimeout(() => {
+        if(event.target.value.trim().length > 0){
+          module.search.run(event.target.value.trim(), picker);
+        } else {
+          module.search.clear(picker);
+        }
+      }, 300);
+    });
+
+    picker.input.addEventListener('keydown', event => {
+      // Backspace in the empty input takes the last person picked off
+      if(event.key === 'Backspace' && picker.input.value === '' && picker.selected.length){
+        event.preventDefault();
+        module.picker.remove(picker.selected[picker.selected.length - 1].uuid);
+        return;
+      }
+
+      // Enter with nothing typed goes on to the message
+      if(event.key === 'Enter' && picker.input.value.trim() === '' && module.settings.messageInput && !module.settings.messageInput.disabled){
+        event.preventDefault();
+        picker.popover.hidePopover();
+        module.settings.messageInput.focus();
+        return;
+      }
+
+      module.search.keyboard(event, picker);
+    });
+    picker.results.addEventListener('keydown', event => module.search.keyboard(event, picker));
+
+    // picking a person - a click, or Enter / Space on a focused result (it's a button)
+    picker.results.addEventListener('click', event => {
+      const result = event.target.closest('.pos-chat-picker-result');
+
+      if(result){
+        module.picker.add({ uuid: result.dataset.uuid, name: result.dataset.name, avatar: result.querySelector('.pos-avatar') });
+      }
+    });
+
+    picker.selectedList.addEventListener('click', event => {
+      const person = event.target.closest('.pos-chat-picker-person-remove')?.closest('[data-uuid]');
+
+      if(person){
+        module.picker.remove(person.dataset.uuid);
+      }
+    });
+
+    module.picker.update();
+
+    // right after a pick the picker keeps the focus, so more people can be picked one after another -
+    // otherwise the message is next once somebody is picked
+    const picking = window.location.hash === picker.focusHash;
+    if(picking){
+      const url = new URL(window.location.href);
+      url.hash = '';
+      window.history.replaceState(window.history.state, '', url);
+    }
+
+    if(picking || !picker.selected.length){
+      if(!picker.input.disabled){
+        module.picker.show();
+      }
+    } else if(module.settings.messageInput && !module.settings.messageInput.disabled){
+      module.settings.messageInput.focus();
+    }
+  };
+
+
+  // purpose:		adds a person to the people picked, and opens the conversation with them all
+  // arguments:	the person (object { uuid, name })
+  // ------------------------------------------------------------------------
+  module.picker.add = ({ uuid, name, avatar = null }) => {
+    const picker = module.settings.picker;
+
+    if(picker.navigating || !uuid || picker.selected.some(person => person.uuid === uuid) || picker.selected.length >= picker.maxSelected){
+      return;
+    }
+
+    picker.selected.push({ uuid, name });
+
+    // shown right away, while the page with them loads - like the server renders the people picked
+    // (partials/picker), with the avatar of the search result
+    const person = picker.personTemplate.content.firstElementChild.cloneNode(true);
+    person.dataset.uuid = uuid;
+    person.querySelector('.pos-chat-picker-person-name').textContent = name;
+    if(avatar){
+      person.prepend(module.picker.headerAvatar(avatar));
+
+      // and in the avatars stacked on mobile (at most 4)
+      let stack = picker.root.querySelector('.pos-chat-conversation-header-avatars');
+      if(!stack){
+        stack = document.createElement('span');
+        stack.className = 'pos-chat-conversation-header-avatars';
+        stack.setAttribute('aria-hidden', 'true');
+        picker.selectedList.before(stack);
+      }
+      if(stack.querySelectorAll('.pos-avatar').length < 4){
+        stack.append(module.picker.headerAvatar(avatar));
+      }
+    }
+    picker.selectedList.append(person);
+
+    pos.modules.debug(module.settings.debug, module.settings.id, 'Picked a person', uuid);
+
+    module.search.clear(picker);
+    module.picker.open();
+  };
+
+
+  // purpose:		copies a search result's avatar for the header - the results show it in the
+  //				    sidebar's size, the header in a smaller one (partials/picker renders it with size 's')
+  // arguments:	the result's avatar (dom node)
+  // returns:		the copy (dom node)
+  // ------------------------------------------------------------------------
+  module.picker.headerAvatar = (avatar) => {
+    const copy = avatar.cloneNode(true);
+
+    Array.from(copy.classList).forEach(name => {
+      if(name.startsWith('pos-avatar-')){
+        copy.classList.remove(name);
+      }
+    });
+    copy.classList.add('pos-avatar-s');
+    copy.querySelector('img')?.removeAttribute('width');
+    copy.querySelector('img')?.removeAttribute('height');
+
+    return copy;
+  };
+
+
+  // purpose:		takes a person off the people picked, and opens the conversation with the rest
+  // arguments:	the person's uuid (string)
+  // ------------------------------------------------------------------------
+  module.picker.remove = (uuid) => {
+    const picker = module.settings.picker;
+
+    if(picker.navigating){
+      return;
+    }
+
+    picker.selected = picker.selected.filter(person => person.uuid !== uuid);
+    picker.selectedList.querySelectorAll('[data-uuid]').forEach(person => {
+      if(person.dataset.uuid === uuid){
+        person.remove();
+      }
+    });
+
+    module.picker.open();
+  };
+
+
+  // purpose:		opens the inbox with the people picked - pages/inbox shows the conversation of
+  //				    exactly them, or an empty one that's created with its first message (see
+  //				    module.startConversation); replaces the page in the history, so Back doesn't
+  //				    step through every pick
+  // ------------------------------------------------------------------------
+  module.picker.open = () => {
+    const picker = module.settings.picker;
+    const url = new URL('/inbox', window.location.origin);
+
+    url.searchParams.set('new', 'true');
+    if(picker.selected.length === 1){
+      url.searchParams.set('to_uuid', picker.selected[0].uuid);
+    } else {
+      picker.selected.forEach(person => url.searchParams.append('to_uuids[]', person.uuid));
+    }
+    url.hash = picker.focusHash;
+
+    picker.navigating = true;
+    module.picker.update();
+
+    window.location.replace(url);
+  };
+
+
+  // purpose:		leaves the people picked already out of the search results
+  // ------------------------------------------------------------------------
+  module.picker.filterResults = () => {
+    const picker = module.settings.picker;
+
+    picker.results.querySelectorAll('.pos-chat-picker-result').forEach(result => {
+      if(picker.selected.some(person => person.uuid === result.dataset.uuid)){
+        result.closest('li')?.remove();
+      }
+    });
+  };
+
+
+  // purpose:		brings the input up to date with the people picked
+  // ------------------------------------------------------------------------
+  module.picker.update = () => {
+    const picker = module.settings.picker;
+    const full = picker.selected.length >= picker.maxSelected;
+
+    picker.input.disabled = full || picker.navigating;
+    picker.root.classList.toggle('pos-chat-picker-full', full);
+    picker.addButton.hidden = full;
+  };
+
+
+  // purpose:		opens the popover with the search for more people, and puts the focus in it - it's
+  //				    opened on its own while nobody is picked, and right after a pick
+  // ------------------------------------------------------------------------
+  module.picker.show = () => {
+    const picker = module.settings.picker;
+
+    if(!picker.popover.matches(':popover-open')){
+      // the + button is what it's anchored to (and what gets the focus back when it closes)
+      picker.popover.showPopover({ source: picker.addButton });
+    }
+    picker.input.focus();
   };
 
 
