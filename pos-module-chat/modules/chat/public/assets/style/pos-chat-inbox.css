@@ -4,6 +4,8 @@
   layout
   search
   converstations list
+  new conversation button
+  people picker
   conversation
   uploader
 */
@@ -14,7 +16,9 @@
 ============================================================================ */
 #pos-chat-inbox {
   display: grid;
-  grid-template-columns: auto 1fr;
+  /* minmax: the conversation's column is never wider than the space left, so a long line in it
+     (like the header's people, scrolled on their own) can't widen the whole layout */
+  grid-template-columns: auto minmax(0, 1fr);
   overflow: hidden;
   flex-grow: 1;
 }
@@ -22,7 +26,7 @@
   /* when conversation is opened just show the conversation on mobile */
   @media (max-width: 768px) {
     #pos-chat-inbox {
-      grid-template-columns: auto;
+      grid-template-columns: minmax(0, 1fr);
     }
   }
 
@@ -54,8 +58,17 @@
 
 /* search
 ============================================================================ */
+/* the input and the new conversation button in one row */
+.pos-chat-search {
+  display: flex;
+  align-items: center;
+  gap: var(--pos-gap-button-button-small);
+}
+
 /* input */
 .pos-chat-search-input-container {
+  flex: 1;
+  min-width: 0;
   width: 100%;
   position: relative;
   display: flex;
@@ -230,12 +243,84 @@
     background-color: var(--pos-color-highlight-background);
   }
 
-.pos-chat-conversationCard .pos-avatar {
+/* a group's avatars (up to 4) are stacked in the space of one: the more there are, the smaller
+   each one, and each next one overlaps the previous - always as wide as a single avatar
+   (--pos-chat-avatars-width = size + (count - 1) * step) */
+.pos-chat-conversationCard-avatars {
+  --pos-chat-avatars-width: 48px;
+  --pos-chat-avatar-size: var(--pos-chat-avatars-width);
+  --pos-chat-avatar-step: 0px;
+
+  width: var(--pos-chat-avatars-width);
   grid-row: 1 / 3;
   align-self: center;
   justify-self: center;
+  display: flex;
+  align-items: center;
 }
 
+  .pos-chat-conversationCard-avatars[data-count="2"] {
+    --pos-chat-avatar-size: 34px;
+    --pos-chat-avatar-step: 14px;
+  }
+
+  .pos-chat-conversationCard-avatars[data-count="3"] {
+    --pos-chat-avatar-size: 28px;
+    --pos-chat-avatar-step: 10px;
+  }
+
+  .pos-chat-conversationCard-avatars[data-count="4"] {
+    --pos-chat-avatar-size: 24px;
+    --pos-chat-avatar-step: 8px;
+  }
+
+  .pos-chat-conversationCard-avatars .pos-avatar {
+    width: var(--pos-chat-avatar-size);
+    height: var(--pos-chat-avatar-size);
+
+    /* the initials shrink with the avatar */
+    font-size: calc(var(--pos-chat-avatar-size) / 3);
+  }
+
+    .pos-chat-conversationCard-avatars .pos-avatar img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+
+  .pos-chat-conversationCard-avatars .pos-avatar:not(:first-child) {
+    margin-inline-start: calc(var(--pos-chat-avatar-step) - var(--pos-chat-avatar-size));
+
+    box-shadow: 0 0 0 2px var(--pos-chat-avatar-ring);
+    transition: box-shadow .1s linear;
+  }
+
+/* the ring around the stacked avatars is the color behind the card, so they look cut out of it.
+   The highlight is half transparent over the sidebar, the ring can't be - it would show the avatar
+   under it - so it's the same color mixed with the sidebar's background instead */
+.pos-chat-conversationCard {
+  --pos-chat-avatar-ring: var(--pos-color-page-background);
+}
+
+  .pos-chat-conversationCard:hover,
+  .pos-chat-sidebar li:hover .pos-chat-conversationCard,
+  .pos-chat-sidebar a:focus-visible .pos-chat-conversationCard {
+    --pos-chat-avatar-ring: color-mix(in srgb, var(--pos-color-highlight-background) 50%, var(--pos-color-page-background) 50%);
+  }
+
+  /* the open conversation is highlighted too while no other card is hovered (see the list hover effect) */
+  @supports (anchor-name: --pos-chat-conversation-active) {
+    .pos-chat-sidebar:not(:has(.pos-chat-conversationCard:hover)) .pos-chat-conversationCard-active {
+      --pos-chat-avatar-ring: color-mix(in srgb, var(--pos-color-highlight-background) 50%, var(--pos-color-page-background) 50%);
+    }
+  }
+
+  .pos-chat-conversationCard.active {
+    --pos-chat-avatar-ring: var(--pos-color-highlight-background);
+  }
+
+/* one line, cut with an ellipsis - a group is named by all of its people. The sidebar's column is
+   sized by its content (auto), so without max-width a long name would widen the sidebar instead */
 .pos-chat-conversationCard-name {
   max-width: 220px;
   overflow: hidden;
@@ -297,6 +382,16 @@
 }
 
 
+
+/* new conversation button (next to the search input)
+============================================================================ */
+/* icon only - common-styling hides a .pos-button's .pos-label for all but screen readers */
+.pos-chat-tools-new {
+  flex-shrink: 0;
+}
+
+
+
 /* conversation
 ============================================================================ */
 .pos-chat-inbox-empty {
@@ -336,6 +431,7 @@
 
 .pos-chat-conversation {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto 1fr auto;
   overflow: auto;
   position: relative;
@@ -369,6 +465,253 @@
   .pos-chat-conversation-header-back {
     padding-inline: .7em;
   }
+
+  .pos-chat-conversation-header-name {
+    min-width: 0;
+    overflow: hidden;
+
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+/* a group's people, each one's avatar before their name - also the people picked in the picker.
+   Scrolled sideways on its own when they don't fit (the picker's + button stays outside it) */
+.pos-chat-conversation-header-people {
+  min-width: 0;
+  display: flex;
+  gap: var(--pos-gap-card-elements);
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+
+  white-space: nowrap;
+}
+
+  .pos-chat-conversation-header-people::-webkit-scrollbar {
+    display: none;
+  }
+
+  /* flex, so the whitespace between the name and the comma after it (on mobile) isn't shown */
+  .pos-chat-conversation-header-person {
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+  }
+
+    .pos-chat-conversation-header-person .pos-avatar {
+      margin-inline-end: .4em;
+      display: inline-flex;
+      vertical-align: middle;
+    }
+
+/* on mobile the people's avatars (at most 4) are stacked before the names instead, like a group's
+   sidebar card (.pos-chat-conversationCard-avatars), so the list takes less room */
+.pos-chat-conversation-header-avatars {
+  --pos-chat-avatar-size: 28px;
+  --pos-chat-avatar-step: 12px;
+  /* the ring around the stacked avatars is the header's background, so they look cut out of it */
+  --pos-chat-avatar-ring: var(--pos-color-page-background);
+
+  display: none;
+  flex-shrink: 0;
+  align-items: center;
+}
+
+  .pos-chat-conversation-header-avatars .pos-avatar {
+    width: var(--pos-chat-avatar-size);
+    height: var(--pos-chat-avatar-size);
+
+    /* the initials shrink with the avatar */
+    font-size: calc(var(--pos-chat-avatar-size) / 3);
+  }
+
+    .pos-chat-conversation-header-avatars .pos-avatar img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+
+  .pos-chat-conversation-header-avatars .pos-avatar:not(:first-child) {
+    margin-inline-start: calc(var(--pos-chat-avatar-step) - var(--pos-chat-avatar-size));
+
+    box-shadow: 0 0 0 2px var(--pos-chat-avatar-ring);
+  }
+
+  @media (max-width: 768px) {
+    .pos-chat-conversation-header-avatars {
+      display: flex;
+    }
+
+    .pos-chat-conversation-header-person .pos-avatar {
+      display: none;
+    }
+
+    /* the names separated by commas */
+    .pos-chat-conversation-header-people {
+      gap: 0;
+    }
+
+      .pos-chat-conversation-header-person:not(:last-child)::after {
+        content: ",\00a0";
+      }
+  }
+
+/* people picker (new conversation, in the header)
+============================================================================ */
+.pos-chat-picker {
+  min-width: 0;
+  display: flex;
+  flex-grow: 1;
+  align-items: center;
+  gap: calc(var(--pos-gap-card-elements) / 2);
+  position: relative;
+}
+
+/* the people picked, shown like a group's header (each one's avatar before their name), then
+   the + button that opens the search for more */
+.pos-chat-picker-people {
+  min-width: 0;
+  display: flex;
+  flex-grow: 1;
+  align-items: center;
+  gap: calc(var(--pos-gap-card-elements) / 2);
+}
+
+  .pos-chat-picker-person:hover {
+    background-color: var(--pos-color-content-background);
+    border-radius: var(--pos-radius-panel);
+  }
+
+  /* room for the remove button sticking out of a person's corner - the list's overflow would
+     clip it otherwise */
+  .pos-chat-picker-selected {
+    padding-block: .5rem;
+    padding-inline-end: .5rem;
+    margin-block: -.5rem;
+  }
+
+  .pos-chat-picker-person {
+    position: relative;
+  }
+
+  /* taking a person off: the round button in the corner, like the one of an attached file
+     (.pos-chat-uploader-list-item-remove, which it shares the looks with) - shown on hover and
+     keyboard focus, hidden by opacity, not display, so it stays in the tab order (scoped to the
+     person, to win over the shared rules further down) */
+  .pos-chat-picker-person .pos-chat-picker-person-remove {
+    opacity: 0;
+    scale: .5;
+    pointer-events: none;
+
+    transition-property: background-color, color, scale, opacity;
+    transition-duration: .1s, .1s, .3s, .1s;
+    transition-timing-function: linear, linear, var(--pos-transition-ui-detail), linear;
+  }
+
+    .pos-chat-picker-person:hover .pos-chat-picker-person-remove,
+    .pos-chat-picker-person .pos-chat-picker-person-remove:focus-visible {
+      opacity: 1;
+      scale: 1;
+      pointer-events: auto;
+    }
+
+    .pos-chat-picker-person .pos-chat-picker-person-remove:hover {
+      scale: 1.1;
+    }
+
+    .pos-chat-picker-person .pos-chat-picker-person-remove:active {
+      scale: .95;
+    }
+
+.pos-chat-picker-popover-container {
+  /* the + button at the end of the header, however short or long the list is */
+  margin-inline-start: auto;
+  flex-shrink: 0;
+}
+
+.pos-chat-picker-add {
+  padding-inline: .5em;
+}
+
+  .pos-chat-picker-add .pos-label {
+    position: absolute;
+    inset-inline-start: -200vw;
+  }
+
+  /* no more people can be picked */
+  .pos-chat-picker-add[hidden] {
+    display: none;
+  }
+
+/* the search for more people, opened with the + button - a small version of the sidebar: the
+   input on top, the people found below it (positioned by common-styling's pos-popover) */
+.pos-chat-picker-popover {
+  width: 320px;
+  padding: calc(var(--pos-padding-page) / 2);
+  flex-direction: column;
+  gap: calc(var(--pos-padding-page) / 2);
+
+  font-weight: 400;
+}
+
+  .pos-chat-picker-popover:popover-open {
+    display: flex;
+  }
+
+/* named for screen readers only, the placeholder says what to type */
+.pos-chat-picker-label {
+  position: absolute;
+  inset-inline-start: -200vw;
+}
+
+.pos-chat-picker-results {
+  max-height: min(50vh, 360px);
+  overflow: auto;
+}
+
+  .pos-chat-picker-results:empty {
+    display: none;
+  }
+
+  .pos-chat-picker-result {
+    width: 100%;
+    display: block;
+
+    color: inherit;
+    text-align: start;
+  }
+
+  /* the cards are smaller than in the sidebar */
+  .pos-chat-picker-results .pos-chat-conversationCard {
+    padding: calc(var(--pos-padding-page) / 2);
+    grid-template-columns: 32px minmax(0, 1fr);
+    column-gap: calc(var(--pos-padding-cell) / 1.5);
+  }
+
+    .pos-chat-picker-results .pos-chat-conversationCard-avatars {
+      --pos-chat-avatars-width: 32px;
+    }
+
+    .pos-chat-picker-result:focus-visible {
+      outline: none;
+    }
+
+    .pos-chat-picker-result:focus-visible .pos-chat-conversationCard {
+      background-color: color-mix(in srgb, var(--pos-color-highlight-background) 50%, transparent 50%);
+
+      color: var(--pos-color-interactive-hover);
+    }
+
+.pos-chat-picker-hint {
+  padding: var(--pos-padding-page);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+
+  color: var(--pos-color-content-text-supplementary);
+  text-align: center;
+}
 
 .pos-chat-conversation-messagesContainer {
   position: relative;
@@ -643,7 +986,8 @@
     display: none;
   }
 
-.pos-chat-uploader-list-item-remove {
+.pos-chat-uploader-list-item-remove,
+.pos-chat-picker-person-remove {
   width: 1.5rem;
   height: 1.5rem;
   position: absolute;
@@ -664,7 +1008,8 @@
   transition-timing-function: linear, linear, var(--pos-transition-ui-detail);
 }
 
-  .pos-chat-uploader-list-item-remove:hover {
+  .pos-chat-uploader-list-item-remove:hover,
+  .pos-chat-picker-person-remove:hover {
     background-color: var(--pos-color-button-secondary-hover-background);
 
     color: var(--pos-color-button-secondary-hover-text);
@@ -676,12 +1021,14 @@
     scale: .95;
   }
 
-  .pos-chat-uploader-list-item-remove .pos-label {
+  .pos-chat-uploader-list-item-remove .pos-label,
+  .pos-chat-picker-person-remove .pos-label {
     position: absolute;
     inset-inline-start: -200vw;
   }
 
-  .pos-chat-uploader-list-item-remove svg {
+  .pos-chat-uploader-list-item-remove svg,
+  .pos-chat-picker-person-remove svg {
     width: 50%;
     height: 50%;
 

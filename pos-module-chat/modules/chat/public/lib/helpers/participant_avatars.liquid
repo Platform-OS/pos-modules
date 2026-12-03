@@ -1,0 +1,28 @@
+{% doc %}
+  The avatars of a group conversation's people, other than the current user, for its card's
+  stack (partials/conversation) - at most 4, however many people it has. In the order they were
+  added; a profile that no longer exists is left out.
+
+  Returns an array of { name, image_src }.
+
+  @param {array} participants - the conversation's profiles, as queries/participants/profiles returns them
+  @param {string} current_profile_id - the current user's profile id, left out
+{% enddoc %}
+{% liquid
+  assign avatars = []
+  for profile in participants
+    if avatars.size >= 4
+      break
+    endif
+    if profile == blank or profile.id == current_profile_id
+      continue
+    endif
+
+    # without first and last name this is a single space, which `default` doesn't replace
+    assign name = profile.first_name | append: ' ' | append: profile.last_name | strip | default: profile.name
+    assign avatar = { "name": name, "image_src": profile.avatar.photo.versions.sm }
+    assign avatars << avatar
+  endfor
+
+  return avatars
+%}

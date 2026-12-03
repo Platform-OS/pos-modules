@@ -4,11 +4,13 @@ import { ChannelClient } from './pages/channel';
 
 /*
   Group conversations, through their endpoints (POST /api/chat/groups, POST and DELETE
-  /api/chat/groups/participants) - there's no UI for them yet. A group's messages are sent from
-  the inbox opened on it, which works for any conversation.
+  /api/chat/groups/participants), and the "New conversation" picker that starts them - the rest
+  of their UI isn't there yet. A group's messages are sent from the inbox opened on it, which
+  works for any conversation.
 
-  No other test talks to Dummy21 to Dummy28 (seeded by tests/post_import, password "password"),
+  No other test talks to Dummy21 to Dummy29 (seeded by tests/post_import, password "password"),
   and each test here has people of its own, as they run at the same time. Texts are unique per run.
+  The picker's test (as Dummy29) is the only one talking to Dummy11 and Dummy12.
 */
 
 const person = (n: number) => ({ email: `dummy${n}@example.com`, name: `Dummy${n} User` });
@@ -237,6 +239,104 @@ test.describe('Group conversations', () => {
     const tooMany = await createGroup(page, many);
     expect(tooMany.status).toBe(422);
     expect(JSON.stringify(tooMany.json.errors.participant_uuids)).toContain('50');
+
+    await user.context.close();
+  });
+
+  test('"New conversation" picks the people in the header, each pick opens the conversation with them, and a new group is created with its first message', async ({ browser }) => {
+    // only this test talks to Dummy11 and Dummy12
+    const user = await logIn(browser, person(29).email);
+    const page = user.page;
+    const [first, second] = [person(11), person(12)];
+    const text = `picked group message ${run}`;
+
+    const inbox = page.locator('#pos-chat-inbox');
+    const picker = page.locator('#pos-chat-picker');
+    const input = picker.locator('.pos-chat-picker-input');
+    const results = picker.locator('.pos-chat-picker-results');
+    const people = picker.locator('.pos-chat-picker-person');
+    const addButton = picker.locator('.pos-chat-picker-add');
+    const messageInput = page.locator('#chat-messageInput');
+
+    // picking opens the inbox with the people picked
+    const pick = async (name: string, url: RegExp) => {
+      await input.fill(name);
+      await results.locator('.pos-chat-picker-result', { hasText: name }).click();
+      await page.waitForURL(url);
+      await expect(people.filter({ hasText: name })).toBeVisible();
+    };
+
+    await test.step('the button opens the picker, with nothing to write in yet', async () => {
+      await page.locator('.pos-chat-tools-new').click();
+      await expect(page).toHaveURL(/[?&]new=true/);
+      await expect(input).toBeFocused();
+      await expect(messageInput).toHaveCount(0);
+    });
+
+    await test.step('one person opens the conversation between the two, the picker stays to pick more', async () => {
+      await pick(first.name, /[?&]to_uuid=/);
+      await expect(messageInput).toBeEnabled();
+      await expect(input).toBeFocused();
+    });
+
+    await test.step('a person picked is left out of the results', async () => {
+      // the search has to have finished (its results placed) before the empty list says anything
+      const searched = page.waitForResponse(response => response.url().includes('/search.frame') && response.url().includes('mode=pick'));
+      await input.fill(first.name);
+      await searched;
+      await page.waitForFunction(() => (window as any).pos.modules.active.chat.settings.picker.controller === null);
+      await expect(results.locator('.pos-chat-picker-result')).toHaveCount(0);
+      await input.fill('');
+    });
+
+    let groupId = '';
+    await test.step('more people open their group, created with the first message', async () => {
+      await pick(second.name, /to_uuids/);
+      await expect(people).toHaveCount(2);
+      await expect(messageInput).toBeEnabled();
+
+      await messageInput.fill(text);
+      await page.locator('#chat-sendButton').click();
+      await expect(page.locator('.pos-chat-message-text', { hasText: text })).toBeVisible();
+      await expect(inbox).toHaveAttribute('data-conversation-id', /\d+/);
+      groupId = (await inbox.getAttribute('data-conversation-id'))!;
+    });
+
+    await test.step('opened again, the people are shown like a heading, and + opens the popover with the search for more', async () => {
+      // without the hash a pick adds, the search is closed
+      await page.goto(page.url().split('#')[0]);
+      await expect(people).toHaveCount(2);
+      await expect(input).toBeHidden();
+      await expect(addButton).toBeVisible();
+
+      await addButton.click();
+      await expect(page.locator('#pos-chat-picker-popover')).toBeVisible();
+      await expect(input).toBeFocused();
+
+      // Escape closes it, and the focus goes back to the + button
+      await input.press('Escape');
+      await expect(input).toBeHidden();
+      await expect(addButton).toBeFocused();
+    });
+
+    await test.step('picking the same people again opens that group, with its messages', async () => {
+      await page.goto('/inbox?new=true');
+      await pick(first.name, /[?&]to_uuid=/);
+      await pick(second.name, /to_uuids/);
+      await expect(inbox).toHaveAttribute('data-conversation-id', groupId);
+      await expect(page.locator('.pos-chat-message-text', { hasText: text })).toBeVisible();
+
+      // its sidebar card is named by all of its people
+      const cardName = page.locator(`#pos-chat-conversations li[data-conversation-id="${groupId}"] .pos-chat-conversationCard-name`);
+      await expect(cardName).toHaveAttribute('title', `${first.name}, ${second.name}`);
+    });
+
+    await test.step('Backspace takes the last person off, back to the conversation between the two', async () => {
+      await input.press('Backspace');
+      await page.waitForURL(/[?&]to_uuid=/);
+      await expect(people).toHaveCount(1);
+      await expect(inbox).not.toHaveAttribute('data-conversation-id', groupId);
+    });
 
     await user.context.close();
   });
