@@ -76,8 +76,9 @@
     assign le['execution_outcome'] = 'denied'
     assign le['error_code'] = -32001
     function _ = 'modules/mcp/commands/ledger/append', entry: le
-    function origin = 'modules/mcp/queries/origin'
-    assign challenge = 'Bearer resource_metadata="' | append: origin | append: '/.well-known/oauth-protected-resource", realm="mcp", error="insufficient_scope", scope="' | append: cfg.oauth.default_scope | append: '"'
+    # The same path-aware metadata URL the 401 advertises (queries/oauth/resource_metadata_url).
+    function rm_url = 'modules/mcp/queries/oauth/resource_metadata_url'
+    assign challenge = 'Bearer resource_metadata="' | append: rm_url | append: '", realm="mcp", error="insufficient_scope", scope="' | append: cfg.oauth.default_scope | append: '"'
     assign headers = { "WWW-Authenticate": challenge }
     assign err = {
       "code": -32001,

@@ -1,12 +1,23 @@
-query for_user($user_id: String!) {
+#  A user's MCP credentials, newest first: personal access tokens and OAuth grants alike.
+#
+#  IT RETURNS total_entries BECAUSE A PAGE SIZE IS NOT A COUNT. This query used to select results
+#  alone under a fixed per_page of 50, so a caller could tell how many rows it had been handed but not
+#  how many exist. A console rendering "50" beside a list of 50 then states its own limit as though it
+#  were the user's credential count, and an account holding more is never told the rest are there.
+#
+#  page AND per_page ARE OPTIONAL, both defaulting to the previous behaviour, so a caller that passes
+#  only user_id gets exactly what it got before and the total alongside it.
+query for_user($user_id: String!, $page: Int = 1, $per_page: Int = 50) {
   records(
-    per_page: 50
+    page: $page
+    per_page: $per_page
     filter: {
       table: { value: "modules/mcp/mcp_token" }
       properties: [{ name: "user_id", value: $user_id }]
     }
     sort: [{ id: { order: DESC } }]
   ) {
+    total_entries
     results {
       id
       label: property(name: "label")

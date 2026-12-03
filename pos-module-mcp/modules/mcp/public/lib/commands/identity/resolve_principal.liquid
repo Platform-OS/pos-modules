@@ -44,9 +44,13 @@
                    failure  (see identity/deny) { authenticated:false, http_status, error_code, message, reason, www_authenticate? }
 {%- endcomment -%}
 {% liquid
-  function origin = 'modules/mcp/queries/origin'
   function cfg = 'modules/mcp/helpers/config'
-  assign rm_url = origin | append: '/.well-known/oauth-protected-resource'
+  # The PATH-AWARE metadata URL (RFC 9728 §3.1), not the root document. This used to append
+  # '/.well-known/oauth-protected-resource' to the origin, which is a different URL from the one a
+  # client derives for a resource that HAS a path — ours is https://<host>/mcp. Both are served, so
+  # a client following the header always worked; one deriving the canonical URL itself was pointed
+  # at an address we never advertised. See queries/oauth/resource_metadata_url.
+  function rm_url = 'modules/mcp/queries/oauth/resource_metadata_url'
   # resource_metadata stays the FIRST parameter (clients and the conformance suite
   # match on it); realm + scope tell the client what to request (RFC 6750 §3).
   assign wa_base = 'Bearer resource_metadata="' | append: rm_url | append: '", realm="mcp", scope="' | append: cfg.oauth.default_scope | append: '"'

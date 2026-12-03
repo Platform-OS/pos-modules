@@ -1,11 +1,22 @@
 ---
 slug: oauth/register
 method: post
-format: json
+layout: ''
 ---
 {%- comment -%}
   Dynamic Client Registration (RFC 7591) — see commands/oauth/register. Per-IP rate
   limited (unauthenticated endpoint that writes a row).
+
+  NO json FORMAT, ON PURPOSE — see well-known-oauth-authorization-server.liquid, which carries the
+  measurement: the Accept header decided whether this page was routed to at all, and a client
+  registering with a header this server did not expect was answered 404 by the router.
+
+  print rather than echo. This is the one response here that reflects client input — RFC 7591 §3.2.1
+  requires the registered metadata back, so client_name (stripped of markup and capped in
+  register/build), client_uri and redirect_uris are echoed. The body is a hash, and for a hash print
+  and echo are identical: the serializer escapes quotes as \" and <, > and & as <, > and
+  &, so neither JSON structure nor markup can be injected through those fields. That is unchanged
+  from the format: json version.
 {%- endcomment -%}
 {%- liquid
   function cfg = 'modules/mcp/helpers/config'
@@ -19,5 +30,5 @@ format: json
     function out = 'modules/mcp/helpers/oauth/error', error: 'slow_down', error_description: 'Too many registrations', http_status: 429
   endif
   response_status out.http_status
-  echo out.body
+  print out.body
 -%}
