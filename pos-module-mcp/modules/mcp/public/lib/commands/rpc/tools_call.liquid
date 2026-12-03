@@ -166,8 +166,11 @@
     assign le['execution_outcome'] = 'denied'
     assign le['error_code'] = -32001
     function _ = 'modules/mcp/commands/ledger/append', entry: le
-    function origin = 'modules/mcp/queries/origin'
-    assign wa = 'Bearer resource_metadata="' | append: origin | append: '/.well-known/oauth-protected-resource", realm="mcp", error="insufficient_scope", scope="' | append: cfg.oauth.default_scope | append: '"'
+    # The same path-aware metadata URL the 401 advertises (queries/oauth/resource_metadata_url).
+    # Built inline here against the origin, this pointed at the ROOT document while the 401 pointed
+    # at /.well-known/oauth-protected-resource/mcp — one server describing itself two ways.
+    function rm_url = 'modules/mcp/queries/oauth/resource_metadata_url'
+    assign wa = 'Bearer resource_metadata="' | append: rm_url | append: '", realm="mcp", error="insufficient_scope", scope="' | append: cfg.oauth.default_scope | append: '"'
     assign hdrs = { "WWW-Authenticate": wa }
     assign out['headers'] = hdrs
     function body = 'modules/mcp/helpers/rpc/error', id: id, code: -32001, message: 'Insufficient scope'

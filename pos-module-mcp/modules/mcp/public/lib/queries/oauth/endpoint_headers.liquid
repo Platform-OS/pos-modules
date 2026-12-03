@@ -1,18 +1,51 @@
-{%- comment -%}
-  Response headers for the machine-facing OAuth endpoints (token, register, revoke,
-  well-known metadata): never cacheable (RFC 6749 §5.1) and readable cross-origin by
-  browser-based MCP clients. `*` is safe — these endpoints never use cookies.
+{% doc %}
+  Response headers for the machine-facing endpoints (token, register, revoke, well-known metadata,
+  and the MCP endpoint itself): the JSON content type, never cacheable (RFC 6749 §5.1) and readable
+  cross-origin by browser-based MCP clients. `*` is safe — these endpoints never use cookies.
+
+  THE CONTENT TYPE IS DECLARED HERE BECAUSE THOSE PAGES NO LONGER DECLARE format: json. A format:
+  json page is routed to only when the request's Accept header resolves to json. Measured on a live
+  instance: `Accept: */*` and `application/json` answer 200, while `application/json, text/plain,
+  */*` (the default of several HTTP clients), any browser Accept, and a request with NO Accept header
+  answer 404 — from the router, before the page runs, so such a request leaves no trace in the log.
+  Discovery and OAuth documents are fetched by clients whose headers we do not control and cannot ask
+  to change, so those pages dropped the format and name the type here instead. A caller that passes
+  its own Content-Type in `base` keeps it.
+
+  ALLOW-ORIGIN ALONE DOES NOT MAKE A HEADER READABLE. A browser exposes only the CORS-safelisted
+  response headers to script; everything else needs naming in Access-Control-Expose-Headers. The one
+  that matters here is WWW-Authenticate: an unauthenticated POST /mcp answers 401 with the pointer to
+  the protected-resource document, and that header IS the OAuth discovery hop. Without exposing it the
+  request succeeds, the browser reads nothing, and the client concludes the server offers no OAuth.
+
+  THIS IS A DOC BLOCK AND NOT A COMMENT BLOCK, ON PURPOSE. platformos-check honours the [optional]
+  bracket syntax only inside a doc block; in a comment block every declared parameter is taken as
+  required, and the preflight page passes neither of these.
+
+  Keep prose clear of the declaration syntax, too: a sentence here that spelled the parameter tag out
+  literally was parsed as a declaration, and every one of the eleven callers was then reported as
+  omitting a required argument named after the next word in the sentence.
 
   @param {boolean} [cacheable] - metadata documents may be cached briefly
+  @param {object} [base] - existing headers to merge the CORS set into, returned merged
   @return {string} JSON for the response_headers tag
-{%- endcomment -%}
+{% enddoc %}
 {% liquid
-  assign h = {
-    "Access-Control-Allow-Origin": "*",
-    "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-    "Access-Control-Allow-Headers": "Authorization, Content-Type, MCP-Protocol-Version",
-    "Access-Control-Max-Age": "600"
-  }
+  assign h = base
+  if h == blank
+    assign h = {}
+  endif
+
+  if h['Content-Type'] == blank
+    assign h['Content-Type'] = 'application/json; charset=utf-8'
+  endif
+
+  assign h['Access-Control-Allow-Origin'] = '*'
+  assign h['Access-Control-Allow-Methods'] = 'GET, POST, OPTIONS'
+  assign h['Access-Control-Allow-Headers'] = 'Authorization, Content-Type, MCP-Protocol-Version'
+  assign h['Access-Control-Expose-Headers'] = 'WWW-Authenticate, MCP-Protocol-Version'
+  assign h['Access-Control-Max-Age'] = '600'
+
   if cacheable
     assign h['Cache-Control'] = 'public, max-age=300'
   else
