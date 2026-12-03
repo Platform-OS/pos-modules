@@ -60,6 +60,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   explicitly, which the format no longer implies; the export is audit data behind an operator gate,
   and a cached liveness answer would report a dead instance as healthy.
 
+  `tests/oauth.test.mjs` now covers all of this against a live instance: each discovery document is
+  fetched with three real `Accept` headers (an API client's, the default of several HTTP libraries, a
+  browser's) and must answer 200 with a JSON content type, and the 401 challenge is followed to the
+  URL it advertises, which must serve this resource's metadata. The suite previously asserted the
+  challenge contained the ROOT metadata URL, which is what failed when the challenge became
+  path-aware — a stale expectation, not a regression; it now asserts the path-aware URL, which is the
+  canonical one under RFC 9728 §3.1.
+
 - **OAuth discovery is reachable from a browser-based client.** A client that cannot complete the
   discovery hops concludes the server offers no OAuth at all, so every one of these failed the same
   way: the connector reported "unable to detect auth" rather than any error a log would show.
