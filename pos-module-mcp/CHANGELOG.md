@@ -33,10 +33,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   It was not only discovery: `POST /oauth/token` and `POST /oauth/register` answered 404 to the same
   headers, so a client that got through discovery would have failed at the token exchange instead.
 
+  This is the platform's documented behaviour, not a quirk: an `Accept` header is "only used if it
+  lists specific types, or is exactly `*/*`", a mixed one such as axios's `application/json,
+  text/plain, */*` "is ignored, and the request is treated as html", and a request with no `Accept`
+  header "is treated as an html request"
+  ([pages documentation](https://documentation.platformos.com/developer-guide/pages/pages)). An html
+  page is therefore exactly what an ordinary HTTP client is asking for, and that is what these pages
+  now are. Worth knowing alongside it: `X-Requested-With: XMLHttpRequest` makes the `Accept` header
+  always count, and an html page answers requests in other formats as a fallback "only if no page in
+  that format exists for the slug" — which is how `Accept: application/json` reaches these pages, and
+  why `app/config.yml`'s `html_format_exact_match` must stay off.
+
   Seven pages dropped the format and now declare their own content type: the four well-known
-  documents, `oauth/token`, `oauth/register` and `oauth/revoke`. Each one is renamed (the format
-  comes from the *filename* as well as the frontmatter — removing `format: json` from the frontmatter
-  alone changed nothing, which was measured), declares `layout: ''` so no layout wraps the JSON, and
+  documents, `oauth/token`, `oauth/register` and `oauth/revoke`. Each one is renamed (the format comes
+  from the filename as well as the frontmatter; removing `format: json` from the frontmatter alone
+  changed nothing, because the `.json` in the name still set it. The documentation gives the
+  frontmatter key precedence when both are present, so `format: html` would have done the job without
+  renaming — the names were changed anyway, so that a file called `.json.liquid` cannot sit there
+  claiming a format it does not have), declares `layout: ''` so no layout wraps the JSON, and
   writes its body with `print` instead of `echo`. Without the json format the page's output is
   sanitized: measured on the instance, a hash is serialized to JSON and not re-escaped, so `echo` and
   `print` are byte-identical for a hash body, while a *string* body is HTML-escaped and would render
