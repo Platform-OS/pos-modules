@@ -43,10 +43,21 @@ tool), found-or-created outside the transaction and UPDATEd as the first operati
 `ledger/append` treats `mcp_chain_lock`. Concurrent retries of one key still serialize against each
 other, which is the whole requirement, and nothing else in the instance waits for them.
 
-**This decision is recorded, not implemented.** It needs its own table, a seed migration, a sweep hook and
-concurrency tests, which is not a patch to carry along with an unrelated fix. The index-write fix shipped
-alongside this ADR removes the measured cost from inside the critical section without touching the
-concurrency design, so the two are genuinely separable.
+**Implemented** (TASK-222): `public/schema/mcp_idem_lock.yml`, `graphql/idempotency/lock_{find,create,bump,sweep}`,
+`commands/idempotency/lock_row` (find-or-create, outside the transaction) and `commands/idempotency/lock_take`
+(the locking UPDATE, inside it), called from `rpc/tools_call` step 8/9. The scope of a lock is
+`sha256(key | principal_id | tool_name)`.
+
+Measured on a consuming instance, four parallel calls to a mutating idempotent tool of ~450 ms:
+
+| | before | after |
+|---|---|---|
+| 4 calls, no idempotency key (control) | 1824 ms | 1825 ms |
+| 4 calls, 4 DIFFERENT keys | **4253 ms** | **2032 ms** |
+
+Before the change the keyed arm cost 2.3x the unkeyed control — four calls serialised one behind another
+on the shared mutex. After it, 11% more than the control, which is the extra lookup and replay record a
+keyed call legitimately pays for. The concurrent same-key case still executes exactly once.
 
 ### Consequences
 
@@ -56,11 +67,17 @@ concurrency design, so the two are genuinely separable.
   first operation in the transaction and `ledger/append` is the last. There is no cycle, so no deadlock.
   A future change that appends to the ledger in the middle of a handler would break that and must not.
 * A bootstrap race can create two lock rows for one key. All callers lock the **lowest-id** row for that
-  key, so they converge on one, the same way `ledger/append` tolerates two chain-lock rows.
-* `mcp_idem_lock` rows outlive the idempotency window and must be swept, next to the existing
-  `idempotency/sweep` in `commands/maintenance/sweep`.
-* Until it is implemented, the comment in `tools_call` step 8/9 says the hold is the handler's duration,
-  because it is.
+  key, so they converge on one, the same way `ledger/append` tolerates two chain-lock rows. Verified by
+  inserting a duplicate row for a live scope: `lock_row` kept returning the lower id.
+* `mcp_idem_lock` rows are swept by `commands/maintenance/sweep`, next to `idempotency/sweep`. Their
+  `expires_at` is the idempotency window **plus an hour**, so a row is never reclaimed while a retry could
+  still need to block on it — and a retry arriving after that finds no replay record either, so
+  re-execution is already the defined behaviour.
+* **If no lock row can be established, `tools_call` falls back to the ledger mutex** rather than running
+  unprotected. A slow call is better than a duplicated write.
+* The hold is still the handler's duration, now on a row only that key's retries contend for. Releasing
+  it earlier would mean executing outside the transaction that keeps the mutation, its replay record and
+  its ledger entry atomic, which is the trade this ADR rejects below.
 
 ## Pros and Cons of the Options
 

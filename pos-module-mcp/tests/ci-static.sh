@@ -33,6 +33,29 @@ if [ -n "$offenders" ]; then
 fi
 echo "no engine write feeds the legacy records search index ✓"
 
+# LOCK ORDERING inside the mutating tools/call transaction (docs/decisions/0002).
+#
+# Two row locks are taken in there: the per-key idempotency lock first, and the ledger chain
+# lock last, when ledger/append writes the attestation. Taken in that order by every
+# transaction there is no cycle, so no deadlock. An append moved ABOVE the key lock would mean
+# one transaction holding the chain lock while waiting for a key lock another holds — and that
+# deadlocks under concurrency only, which is the hardest way to find out.
+order=$(awk '
+  /^    transaction$/    { inblock = 1 }
+  /^    endtransaction$/ { inblock = 0 }
+  inblock && /idempotency\/lock_take/ && !lock { lock = NR }
+  inblock && /ledger\/append/        && !app  { app  = NR }
+  END {
+    if (!lock)           print "the per-key lock is not taken inside the mutating transaction at all"
+    else if (app && app < lock) print "ledger/append (line " app ") runs BEFORE the per-key lock (line " lock ")"
+  }
+' modules/mcp/public/lib/commands/rpc/tools_call.liquid)
+if [ -n "$order" ]; then
+  echo "tools_call takes its locks out of order: $order"
+  exit 1
+fi
+echo "tools_call takes the per-key lock before the ledger mutex ✓"
+
 # Every harness/suite parses.
 find tests -name '*.mjs' -exec node --check {} \;
 echo "harnesses parse ✓"

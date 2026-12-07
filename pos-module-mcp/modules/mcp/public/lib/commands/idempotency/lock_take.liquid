@@ -1,0 +1,25 @@
+{%- comment -%}
+  Take the per-key idempotency lock (docs/decisions/0002). The row id comes from
+  commands/idempotency/lock_row, which must have run OUTSIDE this transaction.
+
+  MUST be called INSIDE a {% transaction %}: the UPDATE holds a Postgres row-write-lock until
+  that transaction commits or rolls back, so a concurrent retry of the same key blocks here and
+  then sees everything we committed — including the replay record that tells it not to run.
+
+  LOCK ORDERING, which is what keeps this deadlock-free: this is the FIRST lock a tools/call
+  transaction takes and ledger/append's chain-lock bump is the LAST, so every transaction
+  acquires them in the same order, key-then-chain, and no cycle can form. A change that appends
+  to the ledger before this point would introduce one. tests/ci-static.sh enforces the order.
+
+  @param {string} id - the lock row id, or blank when none could be established
+  @return {boolean} true when the lock was taken
+{%- endcomment -%}
+{% liquid
+  if id == blank
+    return false
+  endif
+  # A unique token so the UPDATE is never a no-op (a no-op update would take no lock).
+  assign lock_token = '' | uuid
+  graphql _held = 'modules/mcp/idempotency/lock_bump', id: id, token: lock_token
+  return true
+%}

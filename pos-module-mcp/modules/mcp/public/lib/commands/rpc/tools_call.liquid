@@ -379,19 +379,35 @@
     # `committed`, never from exec alone (see below).
     assign committed = false
     assign raced = null
+    # The PER-KEY lock row is established BEFORE the transaction opens, and that placement is
+    # the load-bearing part: a row created inside this transaction stays invisible to the
+    # concurrent retry that needs to block on it, so both callers would create their own row,
+    # lock different rows and execute in parallel (docs/decisions/0002).
+    assign idem_lock_id = ''
+    if idem_store
+      function idem_lock_id = 'modules/mcp/commands/idempotency/lock_row', key: idem_key, principal_id: auth.principal.id, tool_name: tool_name, window: cfg.defaults.idempotency_window_seconds
+    endif
     transaction
       # Concurrent retries (§16.3): the lookup above is not atomic with execution, so
-      # two in-flight calls with the same key can both miss it. Take the ledger mutex
+      # two in-flight calls with the same key can both miss it. Take the lock for THIS KEY
       # (held until this transaction ends) and look again — a retry that lost the race
       # blocks here, then finds the winner's committed replay record and does not run.
-      # Cost, and it is INSTANCE-WIDE: this is the one mutex every ledger append takes, so
-      # while this handler runs, every other principal's call waits to attest. Measured in
-      # the 2026-12-05 load incident as transactions open up to 11.6 s.
-      # docs/decisions/0002 decides this becomes a per-key lock row, which serializes only
-      # the retries of one key — not done here, because it needs its own table, sweep and
-      # concurrency tests. Until then the hold really is the handler's duration.
+      #
+      # Scoped to (key, principal, tool), so only the retries of one call wait for each other.
+      # This used to take the ledger mutex, the single row EVERY append serializes on, which
+      # made one caller's slow handler block every other caller's attestation instance-wide —
+      # measured in the 2026-12-05 load incident as transactions open up to 11.6 s.
+      #
+      # Still held for the handler's duration, deliberately: the mutation, its replay record
+      # and its ledger entry commit together (§11.1), and releasing the lock earlier would
+      # mean executing outside that transaction.
       if idem_store
-        function _locked = 'modules/mcp/commands/ledger/mutex'
+        function _locked = 'modules/mcp/commands/idempotency/lock_take', id: idem_lock_id
+        unless _locked
+          # No lock row could be established. Fall back to the instance-wide ledger mutex
+          # rather than run unprotected: a slow call is better than a duplicated write.
+          function _locked = 'modules/mcp/commands/ledger/mutex'
+        endunless
         function hit2 = 'modules/mcp/queries/idempotency/lookup', key: idem_key, principal_id: auth.principal.id, tool_name: tool_name
         if hit2.found
           assign raced = hit2

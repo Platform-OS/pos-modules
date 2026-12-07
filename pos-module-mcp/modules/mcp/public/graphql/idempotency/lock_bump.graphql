@@ -1,0 +1,12 @@
+mutation lock_bump($id: ID!, $token: String!) {
+  # UPDATE the per-key lock row → Postgres row-write-lock held until the surrounding
+  # {% transaction %} commits. `token` is always a fresh unique value so ActiveRecord never
+  # skips the write (a no-op update would take no lock). Serializes the retries of ONE key,
+  # where ledger/lock_bump serializes every append on the instance.
+  record: record_update(id: $id, _index_update: false, record: {
+    table: "modules/mcp/mcp_idem_lock"
+    properties: [{ name: "token", value: $token }]
+  }) {
+    id
+  }
+}

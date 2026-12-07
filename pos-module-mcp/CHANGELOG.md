@@ -30,12 +30,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `records_update_all` omits the opt-out — which is how the sixteenth call site, a
   `records_update_all` spelled across several lines, was found after a hand grep had reported fifteen.
 
-### Changed
+- **A keyed mutating `tools/call` no longer blocks every other caller on the instance.** It took the
+  single `mcp_chain_lock` row — the mutex every ledger append serialises on — before running its
+  handler and held it until the transaction committed, so one caller's slow tool stalled every other
+  caller's attestation. platformOS measured transactions open up to 11.6 s during the 2026-12-05 load
+  incident.
 
-- `docs/decisions/0002-serialize-keyed-retries-on-a-per-key-lock.md` records what should replace the
-  ledger mutex in `tools_call` step 8/9, where a keyed mutating call currently holds the
-  instance-wide mutex for its handler's whole duration. Decision only; not implemented. The comment
-  in `tools_call` now points at it instead of stating the cost without the remedy.
+  It now locks one row per (key, principal, tool) in the new `mcp_idem_lock` table, so only the retries
+  of one call wait for each other. Measured on a consuming instance, four parallel calls to a ~450 ms
+  mutating tool: with four DIFFERENT keys 4253 ms before and 2032 ms after, against an unkeyed control
+  of 1825 ms that did not move. The concurrent same-key case still executes exactly once.
+
+  The guarantee is unchanged and so is its shape: the lock is taken as the first operation inside the
+  transaction and held to commit, so the mutation, its replay record and its ledger entry stay atomic
+  (§11.1). The lock row is found-or-created OUTSIDE that transaction, because a row created inside it is
+  invisible to the concurrent retry that needs to block on it — both callers would then create a row,
+  lock different rows and execute in parallel. Two callers that race to create one converge on the
+  lowest id, as `ledger/append` already does for the chain lock, and if no lock row can be established
+  the call falls back to the ledger mutex rather than running unprotected.
+
+  Rows are swept by `commands/maintenance/sweep`; they expire an hour after the idempotency window they
+  protect. `tests/ci-static.sh` now fails if `ledger/append` is ever moved above the key lock, which
+  would make the two locks acquirable in opposite orders and deadlock only under concurrency.
+  Design, alternatives and what was rejected: `docs/decisions/0002-serialize-keyed-retries-on-a-per-key-lock.md`.
 
 - **The OAuth and discovery endpoints answer whatever `Accept` header the client sends.** This was
   the cause of the connector failure the entries below were chasing, and they did not fix it. A page
