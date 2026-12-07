@@ -384,8 +384,12 @@
       # two in-flight calls with the same key can both miss it. Take the ledger mutex
       # (held until this transaction ends) and look again — a retry that lost the race
       # blocks here, then finds the winner's committed replay record and does not run.
-      # Cost: keyed mutating calls hold the mutex for the handler's duration, not
-      # just the ledger append.
+      # Cost, and it is INSTANCE-WIDE: this is the one mutex every ledger append takes, so
+      # while this handler runs, every other principal's call waits to attest. Measured in
+      # the 2026-12-05 load incident as transactions open up to 11.6 s.
+      # docs/decisions/0002 decides this becomes a per-key lock row, which serializes only
+      # the retries of one key — not done here, because it needs its own table, sweep and
+      # concurrency tests. Until then the hold really is the handler's duration.
       if idem_store
         function _locked = 'modules/mcp/commands/ledger/mutex'
         function hit2 = 'modules/mcp/queries/idempotency/lookup', key: idem_key, principal_id: auth.principal.id, tool_name: tool_name
