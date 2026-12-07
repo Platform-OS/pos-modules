@@ -9,6 +9,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **No engine write feeds the deprecated legacy records search index any more.** All 16 of the
+  module's bookkeeping writes — the chain lock, the rate counter, the token lifecycle (touch, claim,
+  rotate, suspend, revoke, bulk revoke, ui_apps), the approval and oauth lock rows and the agent
+  setting — now pass `_index_update: false`. The argument defaults to `true`, so every one of them was
+  also indexing the row into Elasticsearch, with a refresh, *inside the statement*. Nothing reads that
+  index: its only reader is the deprecated `customizations` query, which the engine does not use, and
+  the platform's own schema describes the argument as "Deprecated… can get very slow for larger
+  amounts of data".
+
+  It is worst on the ledger mutex, where `ledger/append` makes two such updates to the same row while
+  holding the lock every other append queues behind — so the index write was paid inside an
+  instance-wide critical section. From the platformOS analysis of the 2026-12-05 load incident on the
+  shared `ps-01` stack: that `record_update` went from 2.0 ms to 667 ms, open transactions reached
+  11.6 s, and 1.1–1.8k index operations a minute were attributed to it.
+
+  What it saves is **per-instance** and `tests/perf/index-update-bench.mjs` is how to find out: on a
+  busy instance the index was ~55 ms of every bookkeeping `record_update`, on a smaller one the
+  difference was inside the noise. `tests/ci-static.sh` now fails if any engine `record_update` or
+  `records_update_all` omits the opt-out — which is how the sixteenth call site, a
+  `records_update_all` spelled across several lines, was found after a hand grep had reported fifteen.
+
+### Changed
+
+- `docs/decisions/0002-serialize-keyed-retries-on-a-per-key-lock.md` records what should replace the
+  ledger mutex in `tools_call` step 8/9, where a keyed mutating call currently holds the
+  instance-wide mutex for its handler's whole duration. Decision only; not implemented. The comment
+  in `tools_call` now points at it instead of stating the cost without the remedy.
+
 - **The OAuth and discovery endpoints answer whatever `Accept` header the client sends.** This was
   the cause of the connector failure the entries below were chasing, and they did not fix it. A page
   declared `format: json` is routed to only when the request's `Accept` header resolves to json.
