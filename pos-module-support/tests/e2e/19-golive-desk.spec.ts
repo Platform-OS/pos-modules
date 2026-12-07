@@ -74,10 +74,18 @@ const unassign = (ticketId: string) => liquid(`{% liquid
 
 // waits until the page's live channel has confirmed a subscription
 async function liveReady(page: Page, url: string) {
-  let ready = false;
-  page.on('websocket', (ws) => ws.on('framereceived', (f) => { if (String(f.payload).includes('confirm_subscription')) ready = true; }));
+  // the live script can reconnect once while the page loads, so wait for the
+  // personal room (profile-…, which carries the bulk result and assignment
+  // toasts) on the newest connection
+  let sockets = 0;
+  let ready = 0;
+  page.on('websocket', (ws) => {
+    const n = ++sockets;
+    ws.on('framereceived', (f) => { const p = String(f.payload); if (p.includes('confirm_subscription') && p.includes('profile-')) ready = n; });
+  });
   await page.goto(desk(url));
-  await expect.poll(() => ready, { timeout: 20000 }).toBe(true);
+  await page.waitForLoadState('networkidle');
+  await expect.poll(() => ready > 0 && ready === sockets, { timeout: 20000 }).toBe(true);
 }
 
 // ---------------------------------------------------------------- DES-8

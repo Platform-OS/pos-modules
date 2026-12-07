@@ -234,7 +234,7 @@ Expected:
 Validation:
 - E2E 18-ux-review › U1.
 - Unit account_emails_test, branding_test (email sender name)
-- E2E NEW: in `18-ux-review.spec.ts`, request a password reset and send a team invite, then assert both stub bodies have the brand bar, steps, fallback link, expiry and a `text/plain` part (U1 covers only the join email).
+- E2E: `19-golive-desk.spec.ts` (DES-8): request a password reset and send a team invite, then assert both stub bodies have the brand bar, steps, fallback link, expiry and a `text/plain` part (U1 covers only the join email).
 
 ---
 
@@ -290,7 +290,7 @@ Validation:
 - E2E 18-team-page › T1., T2.
 - E2E 18-ux-review › U1., U2.
 - Unit team_test (unconfirmed address cannot ask; one pending request; approved role/source)
-- E2E NEW: in `18-team-page.spec.ts`, decline a pending request from the Access requests tab; assert the request is `declined`, the stub has the decline email to the requester, and the requester still gets the no-access page.
+- E2E: `19-golive-access.spec.ts` (ONB-4): decline a pending request from the Access requests tab; assert the request is `declined`, the stub has the decline email to the requester, and the requester still gets the no-access page.
 
 ### ONB-5 · Invites: accept, expire, resend, revoke
 Old IDs: A12 (partly)
@@ -305,7 +305,7 @@ Validation:
 - E2E 04-access › 12.
 - E2E 18-team-page › T5.
 - Unit access_test, team_test, team_page_test
-- E2E NEW: in `18-team-page.spec.ts`, Resend an open invite (stub gets a new link, old token refused) and Revoke another (link shows the generic page, membership disabled).
+- E2E: `19-golive-access.spec.ts` (ONB-5): Resend an open invite (stub gets a new link, old token refused) and Revoke another (link shows the generic page, membership disabled).
 
 ### ONB-6 · Disabled members and offboarding
 Old IDs: —
@@ -317,7 +317,7 @@ Expected:
 - [ ] Team shows the member on the Disabled tab; the audit row is written.
 Validation:
 - Unit offboard_test, team_test (last admin kept; open ticket re-assigned; disabled member refused), resolve_member_test, access_test, team_page_test
-- E2E NEW: in `04-access.spec.ts`, disable a throwaway agent in Settings → Team while their browser is on the queue; assert their next navigation is refused and their open ticket gets another assignee.
+- E2E: `19-golive-access.spec.ts` (ONB-6): disable a throwaway agent in Settings → Team while their browser is on the queue; assert their next navigation is refused and their open ticket gets another assignee.
 
 ### ONB-7 · Impersonation and 2FA
 Old IDs: —
@@ -328,7 +328,7 @@ Expected:
 - [ ] Accepting an invite never skips 2FA.
 Validation:
 - Unit access_test (impersonated session gets no desk member)
-- E2E NEW: in `04-access.spec.ts`, enable TOTP for a throwaway member (secret set through `liquid()`, codes generated in the test), sign in at the desk and assert the 2FA step appears and a valid code reaches the queue.
+- E2E: `19-golive-access.spec.ts` (ONB-7): enable TOTP for a throwaway member (secret set through `liquid()`, codes generated in the test), sign in at the desk and assert the 2FA step appears and a valid code reaches the queue.
 
 ### ONB-8 · Sign-out and redirect safety
 Old IDs: —
@@ -338,7 +338,7 @@ Expected:
 - [ ] Off-site and backslash `redirect_to` values go to `/`, never off-site, never 500 (pos-module-user #148).
 - [ ] A `return_to` with `/\` or control characters after sign-in stays on the site (pos-module-core #151).
 Validation:
-- E2E NEW: in `07-plan.spec.ts` (access and security), post Log out with the three bad values and one local path, and sign in with a `/\` return_to; assert local redirects and no 500. Needs the user/core versions from INS-5 deployed on support-dev.
+- E2E: `19-golive-access.spec.ts` (ONB-8): in `07-plan.spec.ts` (access and security), post Log out with the three bad values and one local path, and sign in with a `/\` return_to; assert local redirects and no 500. Needs the user/core versions from INS-5 deployed on support-dev.
 
 ---
 
@@ -356,7 +356,7 @@ Validation:
 - E2E 07-plan › B2–B3.
 - E2E 13-board-assignee › B3.
 - Unit can_desk_test, units_test, settings_test (managers cannot open settings), ticket_commands_test (agent cannot assign others; agent may unassign their own), board_test (agent can close)
-- E2E NEW: in `07-plan.spec.ts`, add a manager user to the setup and assert 403 on `/support-desk/settings/departments` and a working merge.
+- E2E: `19-golive-access.spec.ts` (ROL-1): add a manager user to the setup and assert 403 on `/support-desk/settings/departments` and a working merge.
 
 ### ROL-2 · Department scope everywhere
 Old IDs: B3
@@ -371,7 +371,7 @@ Expected:
 Validation:
 - E2E 07-plan › B2–B3.
 - Unit scoping_test, queue_test, ticket_categories_test (category filter keeps department scoping), ticket_stats_test, contacts_test
-- E2E NEW: in `07-plan.spec.ts`, as the agent search the queue for the `#number` of a ticket in `testscope` and open a ticket whose requester also has a `testscope` ticket; assert neither number nor subject appears (queue, Other tickets, contact page).
+- E2E: `19-golive-access.spec.ts` (ROL-2): as the agent search the queue for the `#number` of a ticket in `testscope` and open a ticket whose requester also has a `testscope` ticket; assert neither number nor subject appears (queue, Other tickets, contact page).
 
 ### ROL-3 · Contact identity changes are manager/admin only
 Old IDs: B26 (partly)
@@ -382,7 +382,7 @@ Expected:
 Validation:
 - Unit contacts_test (agent cannot add an email; manager adds an email), contacts_pages_test
 - E2E 07-plan › B26.
-- E2E NEW: in `07-plan.spec.ts` (settings, contacts, profile), as the agent post `change=add_email` to `/support-desk/contacts/<id>` with a valid token; assert refusal and no new address.
+- E2E: `19-golive-access.spec.ts` (ROL-3): in `07-plan.spec.ts` (settings, contacts, profile), as the agent post `change=add_email` to `/support-desk/contacts/<id>` with a valid token; assert refusal and no new address.
 
 ### ROL-4 · CSRF on every POST
 Old IDs: B4
@@ -391,7 +391,7 @@ Expected:
 - [ ] Refused (422 or sign-in) and nothing changes for: ticket update, messages, bulk, board move, settings save, blocklist (existing), and profile update, team save, contacts update, organisations update, email setup, blocklist update, agent alerts reset, category and SLA policy saves, request access, join, invite accept, password forms.
 Validation:
 - E2E 07-plan › B4.
-- E2E NEW: extend B4 in `07-plan.spec.ts` with `/support-desk/profile/update`, `/support-desk/settings/team`, `/support-desk/contacts/<id>`, `/support-desk/organizations/<id>`, `/support-desk/settings/email-update`, `/support-desk/settings/blocklist-update`, `/support-desk/settings/agents/<id>/reset`, `/support-desk/request-access`; assert non-200 and unchanged records.
+- E2E: `19-golive-access.spec.ts` (ROL-4): extend B4 in `07-plan.spec.ts` with `/support-desk/profile/update`, `/support-desk/settings/team`, `/support-desk/contacts/<id>`, `/support-desk/organizations/<id>`, `/support-desk/settings/email-update`, `/support-desk/settings/blocklist-update`, `/support-desk/settings/agents/<id>/reset`, `/support-desk/request-access`; assert non-200 and unchanged records.
 
 ### ROL-5 · Webhook secrets and rotation
 Old IDs: B5, B25
@@ -419,7 +419,7 @@ Expected:
 Validation:
 - E2E 07-plan › B13–B14, B22, B31
 - Unit settings_test (duplicate department name; from address off the sending domain; inbound name format/unique), department_colors_test, inactive_department_test
-- E2E NEW: in `18-settings-ux.spec.ts`, submit the department form with a duplicate name and an off-domain From address and assert the desk's error messages and unchanged rows.
+- E2E: `19-golive-desk.spec.ts` (SET-1): submit the department form with a duplicate name and an off-domain From address and assert the desk's error messages and unchanged rows.
 
 ### SET-2 · Statuses and confirmation mode
 Old IDs: —
@@ -521,7 +521,7 @@ Expected:
 Validation:
 - E2E 10-round2-fixes › FIX-20
 - Unit settings_test (watchdog leaves a running sweep alone / restarts a stopped sweep)
-- E2E NEW: in `10-round2-fixes.spec.ts`, click Restart on Integrations and assert `sweep_started_at` changes and `sweep_heartbeat` advances within 6 minutes.
+- E2E: `19-golive-desk.spec.ts` (SET-9): click Restart on Integrations and assert `sweep_started_at` changes and `sweep_heartbeat` advances within 6 minutes.
 
 ### SET-10 · Blocklist
 Old IDs: A16 (settings part)
@@ -547,7 +547,7 @@ Validation:
 - E2E 15-ux-polish › U4., U8.
 - E2E 00-smoke › S3.
 - E2E 07-plan › B7–B8.
-- E2E NEW: extend the page list in B7 (`07-plan.spec.ts`) with `/support-desk/settings/sla/<default id>`, `/support-desk/settings/agents/<agent id>`, `/support-desk/organizations/<id>`, each Team tab, and the signed-out pages `/support-desk/join`, `/support-desk/password`, `/support-desk/invites/<id>` (generic page).
+- E2E: `19-golive-desk.spec.ts` (SET-11): extend the page list in B7 (`07-plan.spec.ts`) with `/support-desk/settings/sla/<default id>`, `/support-desk/settings/agents/<agent id>`, `/support-desk/organizations/<id>`, each Team tab, and the signed-out pages `/support-desk/join`, `/support-desk/password`, `/support-desk/invites/<id>` (generic page).
 
 ---
 
@@ -601,7 +601,7 @@ Validation:
 - E2E 07-plan › B9–B11.
 - E2E 08-p0-audit › P0-B.
 - Unit queue_test, ticket_stats_test
-- E2E NEW: in `08-p0-audit.spec.ts`, post 201 ids to `/support-desk/tickets/bulk` and assert 422 with the message and an unchanged ticket at position 1.
+- E2E: `19-golive-desk.spec.ts` (TIC-4): post 201 ids to `/support-desk/tickets/bulk` and assert 422 with the message and an unchanged ticket at position 1.
 
 ### TIC-5 · Keyboard
 Old IDs: B11
@@ -612,7 +612,7 @@ Expected:
 Validation:
 - E2E 07-plan › B9–B11.
 - E2E 17-keyboard-safari › K1., K2., K3.
-- E2E NEW: in `17-keyboard-safari.spec.ts`, press `k`, `x` and `/` on the queue and assert focus moves up, the row checkbox is ticked and the search field has focus.
+- E2E: `19-golive-desk.spec.ts` (TIC-5): press `k`, `x` and `/` on the queue and assert focus moves up, the row checkbox is ticked and the search field has focus.
 
 ### TIC-6 · Live updates
 Old IDs: A3 (live row), A15 (other boards), B29
@@ -627,7 +627,7 @@ Validation:
 - E2E 07-plan › B29.
 - E2E 05-board-blocklist › 15.
 - E2E 10-round2-fixes › FIX-05
-- E2E NEW: in `07-plan.spec.ts` (live and mobile), with the Unassigned view open, assign the shown ticket from another browser and assert its row disappears without reload.
+- E2E: `19-golive-desk.spec.ts` (TIC-6): in `07-plan.spec.ts` (live and mobile), with the Unassigned view open, assign the shown ticket from another browser and assert its row disappears without reload.
 
 ### TIC-7 · Board
 Old IDs: A15, A15b
@@ -691,7 +691,7 @@ Expected:
 Validation:
 - E2E 02-ticket-work › 5.
 - Unit ticket_commands_test (a newer customer message is detected)
-- E2E NEW: in `02-ticket-work.spec.ts`, post `/support-desk/tickets/<id>/messages` (valid token) with `seen_message_id` of an older message after a newer customer message arrived and no `acknowledged=1`; assert the reply is refused (`newer_message_refused`) and not stored, then accepted with `acknowledged=1`.
+- E2E: `19-golive-desk.spec.ts` (TIC-10): post `/support-desk/tickets/<id>/messages` (valid token) with `seen_message_id` of an older message after a newer customer message arrived and no `acknowledged=1`; assert the reply is refused (`newer_message_refused`) and not stored, then accepted with `acknowledged=1`.
 
 ### TIC-11 · Properties sidebar
 Old IDs: B12
@@ -768,7 +768,7 @@ Expected:
 Validation:
 - E2E 07-plan › B26.
 - Unit contacts_test, contacts_pages_test, sla_policies_test (organisation policy)
-- E2E NEW: in `07-plan.spec.ts` (settings, contacts, profile), as admin open an organisation page, set its SLA policy and a domain, merge two contacts from the contact page; assert the target contact holds both tickets and the organisation shows the policy.
+- E2E: `19-golive-desk.spec.ts` (TIC-15): in `07-plan.spec.ts` (settings, contacts, profile), as admin open an organisation page, set its SLA policy and a domain, merge two contacts from the contact page; assert the target contact holds both tickets and the organisation shows the policy.
 
 ### TIC-16 · Least-loaded assignment, caps and availability
 Old IDs: A1, B27
@@ -791,7 +791,7 @@ Expected:
 - [ ] Unassigned alert to managers after `unassigned_alert_minutes` (P0 after its own minutes); after `escalate_after_minutes` the ticket goes to the on-duty manager (an available one first).
 Validation:
 - Unit reassign_test, notifications_test (reassigned notice goes to the previous assignee), assignment_test (escalation scheduled and logged; alert stage publishes)
-- E2E NEW: in `02-ticket-work.spec.ts`, flag a manager `on_duty_manager`, run `commands/assignment/escalate` with `stage: 'assign_on_duty'` through `liquid()` for an unassigned E2E ticket; assert the manager is assignee with the on-duty reason, and the alert stage sends the stub an "Ticket waiting for an agent" email.
+- E2E: `19-golive-email-sla.spec.ts` (TIC-17): flag a manager `on_duty_manager`, run `commands/assignment/escalate` with `stage: 'assign_on_duty'` through `liquid()` for an unassigned E2E ticket; assert the manager is assignee with the on-duty reason, and the alert stage sends the stub an "Ticket waiting for an agent" email.
 
 ---
 
@@ -830,7 +830,7 @@ Expected:
 Validation:
 - E2E 07-plan › B18–B20
 - Unit inbound_rules_test, mail_loop_test, email_outbound_test (mail loop alert), customer_emails_test
-- E2E NEW: in `07-plan.spec.ts` (inbound and delivery), post 24 emails from one address in parallel batches of 4 and assert exactly one "Mail loop detected" request in the stub (fails until the open defect is fixed).
+- E2E: `19-golive-email-sla.spec.ts` (EML-3): in `07-plan.spec.ts` (inbound and delivery), post 24 emails from one address in parallel batches of 4 and assert exactly one "Mail loop detected" request in the stub (fails until the open defect is fixed).
 
 ### EML-4 · Blocklist on inbound
 Old IDs: A16
@@ -851,7 +851,7 @@ Expected:
 Validation:
 - E2E 09-new-status-and-attachments › an attachment we failed to store
 - Unit inbound_to_ticket_test, inbound_parse_test
-- E2E NEW: in `09-new-status-and-attachments.spec.ts`, post an inbound email with a 3 MB and a 7 MB attachment and assert 200, one ticket, two attachments with decoded sizes.
+- E2E: `19-golive-email-sla.spec.ts` (EML-5): post an inbound email with a 3 MB and a 7 MB attachment and assert 200, one ticket, two attachments with decoded sizes.
 
 ### EML-6 · Inactive and quiet departments
 Old IDs: —
@@ -861,7 +861,7 @@ Expected:
 - [ ] Quiet department keeps its mail, notifies nobody, sends no customer email.
 Validation:
 - Unit inactive_department_test, customer_emails_test (quiet department skipped)
-- E2E NEW: in `01-email-flow.spec.ts`, create an inactive non-quiet department through `liquid()`, post mail to its address, and assert the ticket is in the default department with the "routed from" activity line.
+- E2E: `19-golive-email-sla.spec.ts` (EML-6): create an inactive non-quiet department through `liquid()`, post mail to its address, and assert the ticket is in the default department with the "routed from" activity line.
 
 ### EML-7 · Parsing and quote stripping
 Old IDs: B31
@@ -903,7 +903,7 @@ Expected:
 - [ ] Neither: refused with `non_production_recipient_blocked`, reason shown; setup test email (to the admin) and inbound check (desk domain only) always go out.
 Validation:
 - Unit email_safety_test
-- E2E NEW: in `01-email-flow.spec.ts`, set `email_redirect_to` with `setSetting()`, send a reply, assert the stub body's recipient is the redirect address with `X-Support-Original-To`, then clear both settings and assert the reply is refused; restore the setup values in `finally`.
+- E2E: `19-golive-email-sla.spec.ts` (EML-10): set `email_redirect_to` with `setSetting()`, send a reply, assert the stub body's recipient is the redirect address with `X-Support-Original-To`, then clear both settings and assert the reply is refused; restore the setup values in `finally`.
 
 ### EML-11 · Agent alert emails
 Old IDs: A8 (email part), A14 (notification)
@@ -914,7 +914,7 @@ Validation:
 - E2E 02-ticket-work › 8.
 - E2E 04-access › 14.
 - Unit notifications_test, email_outbound_test (mail loop alert)
-- E2E NEW: in `16-qa-round.spec.ts` next to Q6, save a note mentioning the agent and assert the stub gets "You were mentioned in a note" addressed to the agent.
+- E2E: `19-golive-email-sla.spec.ts` (EML-11): in `16-qa-round.spec.ts` next to Q6, save a note mentioning the agent and assert the stub gets "You were mentioned in a note" addressed to the agent.
 
 ### EML-12 · Mail-client rendering and threading matrix
 Old IDs: — (manual matrix)
@@ -965,7 +965,7 @@ Expected:
 Validation:
 - Unit sla_test
 - E2E 12-design-review › G. card hover (overdue display)
-- E2E NEW: in `18-sla-policies.spec.ts`, create the 2-minute calendar policy through the editor, assign it to the E2E department, deliver a ticket and assert within 5 minutes the stub has the breach email and the row shows Overdue; restore the department's policy afterwards.
+- E2E: `19-golive-email-sla.spec.ts` (SLA-3): create the 2-minute calendar policy through the editor, assign it to the E2E department, deliver a ticket and assert within 5 minutes the stub has the breach email and the row shows Overdue; restore the department's policy afterwards.
 
 ### SLA-4 · Confirmation flow
 Old IDs: A7
@@ -986,7 +986,7 @@ Expected:
 Validation:
 - Unit settings_test (watchdog)
 - E2E 10-round2-fixes › FIX-20
-- E2E NEW: in `07-plan.spec.ts` next to B12/B15, snooze a ticket until one minute ahead and assert within 7 minutes that `snoozed_until` is cleared and the row is back in the Active view (covers the sweep end to end).
+- E2E: `19-golive-email-sla.spec.ts` (SLA-5): in `07-plan.spec.ts` next to B12/B15, snooze a ticket until one minute ahead and assert within 7 minutes that `snoozed_until` is cleared and the row is back in the Active view (covers the sweep end to end).
 
 ---
 
@@ -1060,7 +1060,7 @@ Steps: request the queue, a ticket, Settings, a redirect after a POST, the attac
 Expected:
 - [ ] `Content-Security-Policy` and `Permissions-Policy` present; private pages `Cache-Control: private, no-store`.
 Validation:
-- E2E NEW: in `07-plan.spec.ts` (access and security), fetch those URLs as the admin and assert the three headers (values from `views/layouts/support.liquid`).
+- E2E: `19-golive-access.spec.ts` (SEC-2): in `07-plan.spec.ts` (access and security), fetch those URLs as the admin and assert the three headers (values from `views/layouts/support.liquid`).
 
 ### SEC-3 · Malformed parameters and oversized requests
 Old IDs: —
@@ -1068,7 +1068,7 @@ Steps: post array/hash values (`tags[a][b]=1`, `assignee_id[]=1`, `body[]=x`, `t
 Expected:
 - [ ] No 500 anywhere; arrays read as blank; nothing stored stringified; bulk over 200 refused (TIC-4).
 Validation:
-- E2E NEW: in `07-plan.spec.ts` (access and security), post each malformed form with a valid token and assert status < 500 and the contact name unchanged.
+- E2E: `19-golive-access.spec.ts` (SEC-3): in `07-plan.spec.ts` (access and security), post each malformed form with a valid token and assert status < 500 and the contact name unchanged.
 
 ### SEC-4 · Sign-in hardening
 Old IDs: —
@@ -1089,7 +1089,7 @@ Expected:
 - [ ] **Open defect** "Saving an invited member's edit form makes the membership active without the invitation being accepted": saving Edit on a pending row keeps it invited; the State control does not offer Active for an invited membership.
 Validation:
 - Unit access_test, team_test
-- E2E NEW: in `18-team-page.spec.ts`, invite an address, open Edit on the pending row, set a job title and save; assert the membership state is still `invited` and the invite has no `accepted_at` (fails until the open defect is fixed).
+- E2E: `19-golive-access.spec.ts` (SEC-5): invite an address, open Edit on the pending row, set a job title and save; assert the membership state is still `invited` and the invite has no `accepted_at` (fails until the open defect is fixed).
 
 ### SEC-6 · Department scope leaks
 Old IDs: B3
@@ -1119,7 +1119,7 @@ Expected:
 - [ ] **Open defect** "The 'Unverified sender' badge doesn't appear on the ticket page" (`graphql/tickets/page.graphql` does not fetch `auth_results`).
 Validation:
 - Unit ticket_page_test (badge on an unverified sender — renders the partial with `messages/search`, so it passes despite the defect)
-- E2E NEW: in `01-email-flow.spec.ts`, extend `helpers.ts › inbound()` with `spf`/`dkim`/`envelopeFrom` options, post the spoofed reply and assert the badge on the ticket page (fails until fixed).
+- E2E: `19-golive-email-sla.spec.ts` (SEC-9): extend `helpers.ts › inbound()` with `spf`/`dkim`/`envelopeFrom` options, post the spoofed reply and assert the badge on the ticket page (fails until fixed).
 
 ### SEC-10 · Branding SVG uploads
 Old IDs: —
@@ -1129,7 +1129,7 @@ Expected:
 - [ ] **Open defect** "The branding SVG check still accepts a script with a non-ASCII namespace prefix and CSS-escaped or image-set() external loads".
 Validation:
 - Unit branding_test (namespaced script, encoded javascript link, protocol-relative image and @import refused)
-- E2E NEW: extend `branding_test` cases through the upload form in `11-branding.spec.ts` (next to BR-4) with the four defect files; assert each is refused (fails until fixed).
+- E2E: `19-golive-desk.spec.ts` (SEC-10): extend `branding_test` cases through the upload form in `11-branding.spec.ts` (next to BR-4) with the four defect files; assert each is refused (fails until fixed).
 
 ### SEC-11 · Secrets and test endpoints on staging and production
 Old IDs: —
@@ -1151,7 +1151,7 @@ Expected:
 - [ ] Only members who can see the ticket are redirected to the file; others get sign-in or 404; inline images use signed file URLs, not the session-only link.
 Validation:
 - Unit message_escaping_test (inline image uses the signed file URL)
-- E2E NEW: in `07-plan.spec.ts` (access and security), request `/support-desk/attachments/<id>` anonymously and as an agent outside the department; assert no redirect to the file.
+- E2E: `19-golive-access.spec.ts` (SEC-12): in `07-plan.spec.ts` (access and security), request `/support-desk/attachments/<id>` anonymously and as an agent outside the department; assert no redirect to the file.
 
 ### SEC-13 · Non-production email and staging mail
 Old IDs: —
@@ -1234,7 +1234,7 @@ Steps: read `x-runtime` for the queue (list and board), a ticket with 30+ messag
 Expected:
 - [ ] Queue and ticket pages under 0.5 s server time on support-dev data; redirects do not render the rail; attachment redirect does not render the layout.
 Validation:
-- E2E NEW: in `08-p0-audit.spec.ts`, request each page five times as the admin and assert the median `x-runtime` under 0.5 s (thresholds from the 30 Oct audit fixes).
+- E2E: `19-golive-desk.spec.ts` (PERF-2): request each page five times as the admin and assert the median `x-runtime` under 0.5 s (thresholds from the 30 Oct audit fixes).
 
 ### TRN-1 · Translations
 Old IDs: B7
@@ -1297,6 +1297,22 @@ Test-side problems found and fixed while building the suite (not module defects)
 
 All drafts fixed and deployed; 26/26 Liquid unit tests pass. Full suite, two consecutive runs: **35 passed, 1 skipped (A11), 0 failed** (16 and 17.5 min).
 
-### Run 3 — go-live
+### Run 3 — go-live, 2026-12-07 (support-dev, commit 25603709 + suites 0bcad825)
 
-(not run yet)
+The 46 new tests (`19-golive-access`, `19-golive-email-sla`, `19-golive-desk`) cover the 33 cases that were `E2E NEW`; A11Y-1 is still to be automated. Full suite, one worker, 1.4 h: **187 passed, 7 failed, 1 skipped**. The skipped test is `06-fresh-install` (INS-1), which has no fresh instance. TIC-4 first failed because of a test race: the queue's live script reconnects once while the page loads, and the test sent the bulk change before the new connection had joined the personal room. The test now waits for the newest connection, and the case passed twice after the change.
+
+Each failure is a product defect with a Project 28 item in Todo. None is fixed yet (not fixed by decision, 2026-12-07):
+
+| Case | Failure | Project 28 item |
+|---|---|---|
+| ONB-8 | Host sign-in answers 500 to a `return_to` with a backslash; the fix is in pos-module-core #151, not yet released or deployed | Host sign-in 500 on backslash return_to |
+| SEC-2 | Redirects after a form save and the attachment link lack CSP, Permissions-Policy and `Cache-Control: private, no-store` | Redirect pages missing security headers |
+| SEC-5 | Saving Edit on an invited membership makes it active and accepts the invite | open defect (known) |
+| SEC-9 | A reply threaded by References from an unverified sender has no "Unverified sender" badge | open defect (known) |
+| SEC-10 | Four SVG uploads with scripts, handlers, encoded links or external loads are accepted | open defect (known) |
+| EML-3 | 24 emails from one sender in a burst raise no mail-loop alert | open defect (known) |
+| PERF-2 | Median `x-runtime` 0.53–0.80 s for the queue list and board, a 30+ message ticket and Settings → Team (target 0.5 s) | PERF-2 server render times |
+
+Also recorded from this run as items in Todo: two delivery attempts of one Message-ID at the same moment can create two tickets (EML-5, seen once while building the suite), and the decisions DES-8 (no "what happens next" steps in the reset and invite emails) and SET-11 (inline labels on the blocklist search and the SLA holiday row).
+
+Still to run: every case that needs a resource in the table above (fresh instances, published module releases, SendGrid with DNS, mail clients, real devices, screen readers, production access, the hosting rate limit).
