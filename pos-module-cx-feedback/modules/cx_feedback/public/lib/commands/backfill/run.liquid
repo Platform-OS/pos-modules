@@ -1,0 +1,56 @@
+{% doc %}
+  Background job: walks every pending review (cursor, no cap) that is not
+  waiting in a Message Batch. Up to `batch_threshold` (500) reviews → jobs of
+  20 (live API). More → Message Batches API (50% price) in batches of
+  `batch_size` (1,000), custom_id = review id; the reviews are marked
+  analysis_error = batched and backfill/poll runs every 5 minutes.
+  Progress is kept in settings.backfill. Returns the backfill state.
+  @param {number} [batch_threshold] - Default 500
+  @param {number} [batch_size] - Default 1000
+{% enddoc %}
+{% liquid
+  assign batch_threshold = batch_threshold | default: 500
+  assign batch_size = batch_size | default: 1000
+  function settings = 'modules/cx_feedback/helpers/settings'
+  assign now = 'now' | to_time | to_time: 'UTC' | strftime: '%Y-%m-%dT%H:%M:%SZ'
+
+  assign f = { "table": { "value": "modules/cx_feedback/cx_review" }, "properties": [{ "name": "analysis_status", "value": "pending" }, { "name": "analysis_error", "not_value": "batched" }] }
+  function rows = 'modules/cx_feedback/helpers/fetch_all', query: 'modules/cx_feedback/reviews/for_analysis', filter: f
+
+  assign state = { "mode": null, "total": 0, "started_at": null, "finished_at": null, "batches": [] }
+  assign state.total = rows.size
+  assign state.started_at = now
+
+  if rows.size <= batch_threshold
+    assign ids = []
+    for r in rows
+      assign ids << r.id
+    endfor
+    function jobs = 'modules/cx_feedback/commands/analysis/queue_ids', ids: ids
+    assign state.mode = 'jobs'
+    assign state.jobs = jobs
+    assign state.finished_at = now
+    function _ = 'modules/cx_feedback/commands/settings/set', key: 'backfill', value: state
+    return state
+  endif
+
+  assign state.mode = 'batch'
+  function topics = 'modules/cx_feedback/queries/topics/all_active'
+  assign model = settings.model | default: 'claude-haiku-5-5'
+  assign chunk = []
+  for r in rows
+    assign chunk << r
+    if chunk.size == batch_size or forloop.last
+      function batch = 'modules/cx_feedback/commands/backfill/create_batch', reviews: chunk, topics: topics, model: model
+      if batch != null
+        assign state.batches << batch
+      endif
+      assign chunk = []
+    endif
+  endfor
+  function _ = 'modules/cx_feedback/commands/settings/set', key: 'backfill', value: state
+  if state.batches.size > 0
+    background _job = 'modules/cx_feedback/commands/backfill/poll', delay: 5, priority: 'low', max_attempts: 1
+  endif
+  return state
+%}

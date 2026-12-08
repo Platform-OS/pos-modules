@@ -1,0 +1,61 @@
+{% doc %}
+  Background job: checks the Message Batches in settings.backfill. For an
+  ended batch it downloads the results (JSONL) and stores up to `slice`
+  results per run (validate + store, exactly like a live analysis), then
+  continues at once; otherwise it polls again in 5 minutes. Results for a
+  review that is no longer pending are skipped; errored/expired requests
+  become failed (transient) and can be retried. Returns the state.
+  @param {number} [slice] - Results stored per run (default 200)
+{% enddoc %}
+{%- capture newline %}
+{% endcapture -%}
+{% liquid
+  assign slice = slice | default: 200
+  function settings = 'modules/cx_feedback/helpers/settings'
+  assign state = settings.backfill
+  if state.mode != 'batch' or state.finished_at != blank
+    return state
+  endif
+
+  assign again_now = false
+  assign open = 0
+  for batch in state.batches
+    if batch.status == 'done'
+      continue
+    endif
+    assign open = open | plus: 1
+    assign path = 'messages/batches/' | append: batch.id
+    function st = 'modules/cx_feedback/commands/anthropic/messages', payload: null, path: path, method: 'GET', expect: 'json', log_ref: 'backfill-poll'
+    if st.ok != true or st.body.processing_status != 'ended'
+      continue
+    endif
+    assign rpath = path | append: '/results'
+    function res = 'modules/cx_feedback/commands/anthropic/messages', payload: null, path: rpath, method: 'GET', expect: 'text', log_ref: 'backfill-results'
+    if res.ok != true
+      continue
+    endif
+    assign lines = res.text | split: newline
+    function processed = 'modules/cx_feedback/commands/backfill/store_results', lines: lines, offset: batch.offset, limit: slice
+    assign batch.offset = batch.offset | plus: processed.read
+    if processed.more
+      assign again_now = true
+    else
+      assign batch.status = 'done'
+      assign open = open | minus: 1
+    endif
+    break
+  endfor
+
+  if open == 0
+    assign state.finished_at = 'now' | to_time | to_time: 'UTC' | strftime: '%Y-%m-%dT%H:%M:%SZ'
+  endif
+  function _ = 'modules/cx_feedback/commands/settings/set', key: 'backfill', value: state
+  if open > 0
+    if again_now
+      background _job = 'modules/cx_feedback/commands/backfill/poll', delay: 0, priority: 'low', max_attempts: 1
+    else
+      background _job = 'modules/cx_feedback/commands/backfill/poll', delay: 5, priority: 'low', max_attempts: 1
+    endif
+  endif
+  return state
+%}

@@ -1,0 +1,76 @@
+{% doc %}
+  Backfill (CX-10): batch creation and result storage with a stubbed API.
+  @param {object} contract - The test contract object
+{% enddoc %}
+{% liquid
+  function _ = 'cx_test/reset'
+  function topics = 'modules/cx_feedback/queries/topics/all_active'
+  assign ids = []
+  assign comments = 'Arrived late.|Clear report.|' | split: '|'
+  for i in (1..3)
+    assign ext = 'b' | append: i
+    assign ov = { "comment": null }
+    assign ov.comment = comments[forloop.index0] | default: ''
+    function o = 'cx_test/review', external_id: ext, overrides: ov
+    function up = 'modules/cx_feedback/commands/reviews/upsert', object: o
+    assign ids << up.review_id
+  endfor
+
+  # create a batch (stubbed): blank comment → no_text, others marked batched
+  assign f = { "table": { "value": "modules/cx_feedback/cx_review" }, "properties": [{ "name": "source", "value": "unit_test" }, { "name": "analysis_status", "value": "pending" }] }
+  function rows = 'modules/cx_feedback/helpers/fetch_all', query: 'modules/cx_feedback/reviews/for_analysis', filter: f
+  assign responses = { "messages/batches": { "status": 200, "body": null } }
+  assign create_body = '{"id":"msgbatch_ut","processing_status":"in_progress"}'
+  assign responses['messages/batches'].body = create_body
+  export responses, namespace: 'cx_feedback_anthropic_stub'
+  function batch = 'modules/cx_feedback/commands/backfill/create_batch', reviews: rows, topics: topics, model: 'claude-haiku-5-5'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: batch.id, expected: 'msgbatch_ut', field_name: 'batch created'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: batch.count, expected: 2, field_name: 'blank comment not sent'
+  function r1 = 'modules/cx_feedback/queries/reviews/find', id: ids[0]
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: r1.analysis_error, expected: 'batched', field_name: 'sent reviews marked batched'
+  function r3 = 'modules/cx_feedback/queries/reviews/find', id: ids[2]
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: r3.analysis_status, expected: 'no_text', field_name: 'blank comment no_text'
+  function stale = 'modules/cx_feedback/queries/analysis/stale_ids'
+  assign in_stale = false
+  if stale contains ids[0]
+    assign in_stale = true
+  endif
+  function contract = 'modules/tests/assertions/not_true', contract: contract, value: in_stale, object: null, field_name: 'batched reviews are not re-queued as stale'
+
+  # results: one succeeded, one errored, one for a review that is not pending
+  assign out = { "topics": [] }
+  assign it = { "topic_id": null, "sentiment": "negative", "quote": "Arrived late", "confidence": 0.9 }
+  assign it.topic_id = topics[1].id
+  assign out.topics << it
+  assign text = out | json
+  assign msg = { "id": "msg_b1", "stop_reason": "end_turn", "content": [{ "type": "text", "text": null }] }
+  assign msg.content[0].text = text
+  assign l1 = { "custom_id": null, "result": { "type": "succeeded", "message": null } }
+  assign l1.custom_id = ids[0]
+  assign l1.result.message = msg
+  assign l2 = { "custom_id": null, "result": { "type": "errored" } }
+  assign l2.custom_id = ids[1]
+  assign l3 = { "custom_id": null, "result": { "type": "succeeded", "message": null } }
+  assign l3.custom_id = ids[2]
+  assign l3.result.message = msg
+  assign lines = []
+  assign s1 = l1 | json
+  assign s2 = l2 | json
+  assign s3 = l3 | json
+  assign lines << s1
+  assign lines << s2
+  assign lines << s3
+  function res = 'modules/cx_feedback/commands/backfill/store_results', lines: lines, offset: 0, limit: 2
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: res.read, expected: 2, field_name: 'slice limit respected'
+  function contract = 'modules/tests/assertions/true', contract: contract, value: res.more, object: null, field_name: 'more lines left'
+  function res2 = 'modules/cx_feedback/commands/backfill/store_results', lines: lines, offset: 2, limit: 2
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: res2.stored, expected: 0, field_name: 'non-pending review skipped'
+  function r1 = 'modules/cx_feedback/queries/reviews/find', id: ids[0]
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: r1.analysis_status, expected: 'analysed', field_name: 'succeeded result stored'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: r1.mentions_negative, expected: 1, field_name: 'mention stored from batch'
+  function r2 = 'modules/cx_feedback/queries/reviews/find', id: ids[1]
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: r2.analysis_status, expected: 'failed', field_name: 'errored result → failed (retryable)'
+
+  assign responses = null
+  export responses, namespace: 'cx_feedback_anthropic_stub'
+%}

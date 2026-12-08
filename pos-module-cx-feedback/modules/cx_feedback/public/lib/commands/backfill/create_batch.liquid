@@ -1,0 +1,43 @@
+{% doc %}
+  Sends one Message Batch for the given reviews (blank comments are set to
+  no_text instead) and marks the sent reviews analysis_error = batched.
+  Returns { id, count, status: in_progress, offset: 0 } or null on error.
+  @param {object} reviews - Rows from reviews/for_analysis
+  @param {object} topics - Active topics
+  @param {string} model - Model id
+{% enddoc %}
+{% liquid
+  assign requests = []
+  assign ids = []
+  for r in reviews
+    if r.comment == blank
+      function _ = 'modules/cx_feedback/commands/analysis/mark', review_id: r.id, status: 'no_text', error: null
+      continue
+    endif
+    function params = 'modules/cx_feedback/commands/analysis/build_request', comment: r.comment, topics: topics, model: model
+    assign req = { "custom_id": null, "params": null }
+    assign req.custom_id = r.id | append: ''
+    assign req.params = params
+    assign requests << req
+    assign ids << req.custom_id
+  endfor
+  if requests.size == 0
+    return null
+  endif
+  assign payload = { "requests": null }
+  assign payload.requests = requests
+  function res = 'modules/cx_feedback/commands/anthropic/messages', payload: payload, path: 'messages/batches', expect: 'json', log_ref: 'backfill-batch'
+  if res.ok != true or res.body.id == blank
+    return null
+  endif
+
+  assign f = { "table": { "value": "modules/cx_feedback/cx_review" }, "id": { "value_in": null } }
+  assign f.id.value_in = ids
+  assign rec = { "properties": [{ "name": "analysis_error", "value": "batched" }] }
+  graphql u = 'modules/cx_feedback/records/update_all', table: 'modules/cx_feedback/cx_review', filter: f, record: rec
+
+  assign batch = { "id": null, "count": 0, "status": "in_progress", "offset": 0 }
+  assign batch.id = res.body.id
+  assign batch.count = requests.size
+  return batch
+%}

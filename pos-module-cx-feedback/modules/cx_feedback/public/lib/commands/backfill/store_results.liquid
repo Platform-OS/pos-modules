@@ -1,0 +1,50 @@
+{% doc %}
+  Stores batch results lines[offset, offset+limit). Each line is one JSON
+  result { custom_id, result: { type, message } }. Returns { read, stored, failed, more }.
+  @param {object} lines - JSONL lines
+  @param {number} offset - First line to read
+  @param {number} limit - Lines to read
+{% enddoc %}
+{% liquid
+  function settings = 'modules/cx_feedback/helpers/settings'
+  function topics = 'modules/cx_feedback/queries/topics/all_active'
+  assign model = settings.model | default: 'claude-haiku-5-5'
+  assign out = { "read": 0, "stored": 0, "failed": 0, "more": false }
+  assign stop = offset | plus: limit
+  for line in lines offset: offset limit: limit
+    assign out.read = out.read | plus: 1
+    if line == blank
+      continue
+    endif
+    try
+      assign item = line | parse_json
+    catch e
+      assign item = null
+    endtry
+    if item == null
+      continue
+    endif
+    function review = 'modules/cx_feedback/queries/reviews/find', id: item.custom_id
+    if review == null or review.analysis_status != 'pending'
+      continue
+    endif
+    if item.result.type == 'succeeded'
+      function parsed = 'modules/cx_feedback/commands/anthropic/parse_message', body: item.result.message
+      if parsed.ok
+        function mentions = 'modules/cx_feedback/commands/analysis/validate', output: parsed.output, comment: review.comment, topics: topics, confidence_min: settings.confidence_min
+        function _ = 'modules/cx_feedback/commands/analysis/store', review: review, mentions: mentions, model: model, dictionary_version: settings.dictionary_version
+        assign out.stored = out.stored | plus: 1
+      else
+        function _ = 'modules/cx_feedback/commands/analysis/mark', review_id: review.id, status: 'failed', error: parsed.error_type
+        assign out.failed = out.failed | plus: 1
+      endif
+    else
+      function _ = 'modules/cx_feedback/commands/analysis/mark', review_id: review.id, status: 'failed', error: 'transient'
+      assign out.failed = out.failed | plus: 1
+    endif
+  endfor
+  if lines.size > stop
+    assign out.more = true
+  endif
+  return out
+%}
