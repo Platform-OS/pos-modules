@@ -1529,6 +1529,15 @@ window.pos.modules.chat = function(userSettings = {}){
       }, 300);
     });
 
+    // the arrows move through the results like in the sidebar's search, but Escape is left to the
+    // browser, which closes the popover (the toggle listener above clears the search) and gives the
+    // focus back to the + button - the search's own Escape prevents that default, to only clear it
+    module.picker.keyboard = (event) => {
+      if(event.key !== 'Escape'){
+        module.search.keyboard(event, picker);
+      }
+    };
+
     picker.input.addEventListener('keydown', event => {
       // Backspace in the empty input takes the last person picked off (nobody is taken off a group here)
       if(event.key === 'Backspace' && picker.input.value === '' && picker.selected.length && picker.mode === 'new'){
@@ -1545,9 +1554,9 @@ window.pos.modules.chat = function(userSettings = {}){
         return;
       }
 
-      module.search.keyboard(event, picker);
+      module.picker.keyboard(event);
     });
-    picker.results.addEventListener('keydown', event => module.search.keyboard(event, picker));
+    picker.results.addEventListener('keydown', event => module.picker.keyboard(event));
 
     // picking a person - a click, or Enter / Space on a focused result (it's a button)
     picker.results.addEventListener('click', event => {
@@ -1748,12 +1757,22 @@ window.pos.modules.chat = function(userSettings = {}){
   // ------------------------------------------------------------------------
   module.picker.filterResults = () => {
     const picker = module.settings.picker;
+    const found = picker.results.querySelectorAll('.pos-chat-picker-result');
 
-    picker.results.querySelectorAll('.pos-chat-picker-result').forEach(result => {
+    found.forEach(result => {
       if(picker.selected.some(person => person.uuid === result.dataset.uuid)){
         result.closest('li')?.remove();
       }
     });
+
+    // nobody left to pick - said so, instead of an empty list that looks like nothing happened
+    if(!picker.results.querySelector('.pos-chat-picker-result')){
+      const item = document.createElement('li');
+      item.className = 'pos-chat-picker-empty';
+      item.setAttribute('role', 'status');
+      item.textContent = found.length ? window.pos.translations.chat.allPicked : window.pos.translations.chat.noPeopleFound;
+      picker.results.replaceChildren(item);
+    }
   };
 
 

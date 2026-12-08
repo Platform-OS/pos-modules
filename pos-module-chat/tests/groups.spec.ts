@@ -376,6 +376,11 @@ test.describe('Group conversations', () => {
       await searched;
       await page.waitForFunction(() => (window as any).pos.modules.active.chat.settings.picker.controller === null);
       await expect(results.locator('.pos-chat-picker-result')).toHaveCount(0);
+      await expect(results.locator('.pos-chat-picker-empty')).toHaveText('Everyone found is already in the conversation.');
+
+      // and says so when it finds nobody at all
+      await input.fill(`nobody ${run}`);
+      await expect(results.locator('.pos-chat-picker-empty')).toHaveText('No people found.');
     });
 
     await test.step('picking a person adds them, and the search is open again for the next one', async () => {
