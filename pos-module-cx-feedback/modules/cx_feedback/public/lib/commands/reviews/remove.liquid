@@ -1,0 +1,24 @@
+{% doc %}
+  Host → module: a review was deleted in the host. Deletes the review and
+  its mention rows and recounts the stats of its (day, agency).
+  Returns { removed, review_id }.
+  @param {string} source - Host source name
+  @param {string} external_id - Host review id
+{% enddoc %}
+{% liquid
+  assign out = { "removed": false, "review_id": null }
+  function review = 'modules/cx_feedback/queries/reviews/find_by_external', source: source, external_id: external_id
+  if review == null
+    return out
+  endif
+  assign out.review_id = review.id
+  function _ = 'modules/cx_feedback/commands/review_topics/delete_for_review', review_id: review.id
+  graphql r = 'modules/cx_feedback/records/delete', table: 'modules/cx_feedback/cx_review', id: review.id
+  assign out.removed = true
+  assign ev = { "review_id": null, "day": null, "agency_id": null }
+  assign ev.review_id = review.id
+  assign ev.day = review.review_day
+  assign ev.agency_id = review.agency_id
+  function _ = 'modules/core/commands/events/publish', type: 'cx_feedback_review_removed', object: ev
+  return out
+%}

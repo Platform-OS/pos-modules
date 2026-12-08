@@ -1,0 +1,63 @@
+{% doc %}
+  Normalises the host review and computes the derived fields:
+  comment_hash (sha256 of the trimmed comment), search_text, properties
+  (only configured keys, in configured order; all keys when none are
+  configured), property_pairs ("key=value"), reviewed_at (UTC ISO) and
+  review_day (in the settings time zone).
+  @param {object} object - The review from the host
+{% enddoc %}
+{% liquid
+  function settings = 'modules/cx_feedback/helpers/settings'
+  assign o = { "valid": false }
+  assign o.raw_reviewed_at = object.reviewed_at
+  assign text_fields = 'source,external_id,customer_name,inspector_name,agency_name,agency_id,project_number' | split: ','
+  for name in text_fields
+    assign v = object[name] | append: '' | strip
+    assign o[name] = v
+  endfor
+  assign o.comment = object.comment | append: '' | strip
+  if object.comment == null
+    assign o.comment = ''
+  endif
+
+  assign o.raw_score = object.score
+  assign o.raw_score_max = object.score_max | default: 5
+
+  if o.comment == blank
+    assign o.comment_hash = ''
+  else
+    assign o.comment_hash = o.comment | digest: 'sha256'
+  endif
+  assign joined = o.comment | append: ' ' | append: o.customer_name
+  function st = 'modules/cx_feedback/helpers/normalise_text', text: joined
+  assign o.search_text = st
+
+  assign props = {}
+  assign pairs = []
+  assign raw_props = object.properties
+  assign kind = raw_props | type_of
+  if kind == 'Hash'
+    if settings.property_keys.size > 0
+      for pk in settings.property_keys
+        assign pv = raw_props[pk.key] | append: '' | strip
+        if pv != blank
+          assign props[pk.key] = pv
+        endif
+      endfor
+    else
+      for pair in raw_props
+        assign pv = pair[1] | append: '' | strip
+        if pv != blank
+          assign props[pair[0]] = pv
+        endif
+      endfor
+    endif
+  endif
+  for pair in props
+    assign kv = pair[0] | append: '=' | append: pair[1]
+    assign pairs << kv
+  endfor
+  assign o.properties = props
+  assign o.property_pairs = pairs
+  return o
+%}

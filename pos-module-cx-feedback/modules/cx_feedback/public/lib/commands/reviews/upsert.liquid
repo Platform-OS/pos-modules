@@ -1,0 +1,18 @@
+{% doc %}
+  Host → module contract (CX-04). Creates or updates one review by
+  (source, external_id). Returns { valid, errors, review_id, changed, analysis_queued }.
+  See README "Host contract" for the fields.
+  @param {object} object - The review from the host
+{% enddoc %}
+{% liquid
+  function object = 'modules/cx_feedback/commands/reviews/upsert/build', object: object
+  function object = 'modules/cx_feedback/commands/reviews/upsert/check', object: object
+  if object.valid
+    function object = 'modules/cx_feedback/commands/reviews/upsert/execute', object: object
+  else
+    assign out = { "valid": false, "changed": false, "analysis_queued": false, "review_id": null }
+    assign out.errors = object.errors
+    return out
+  endif
+  return object
+%}

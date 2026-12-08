@@ -1,0 +1,17 @@
+{% doc %}
+  Search normalisation shared by stored search_text and the `q` filter:
+  lower-case, common Latin accents folded (é → e), whitespace collapsed,
+  trimmed. (platformOS has no transliterate filter.)
+  @param {string} text - Text to normalise
+{% enddoc %}
+{% liquid
+  if text == blank
+    return ''
+  endif
+  assign s = text | append: '' | downcase
+  assign s = s | replace_regex: '[àáâãäåā]', 'a' | replace_regex: '[çćč]', 'c' | replace_regex: '[èéêëēęě]', 'e' | replace_regex: '[ìíîïī]', 'i'
+  assign s = s | replace_regex: '[ñńň]', 'n' | replace_regex: '[òóôõöøō]', 'o' | replace_regex: '[ùúûüūů]', 'u' | replace_regex: '[ýÿ]', 'y'
+  assign s = s | replace_regex: '[śšş]', 's' | replace_regex: '[źżž]', 'z' | replace_regex: 'ł', 'l' | replace_regex: 'ß', 'ss' | replace_regex: 'æ', 'ae' | replace_regex: 'œ', 'oe'
+  assign s = s | replace_regex: '\s+', ' ' | strip
+  return s
+%}

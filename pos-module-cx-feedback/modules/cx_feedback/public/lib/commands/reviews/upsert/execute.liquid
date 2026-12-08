@@ -1,0 +1,137 @@
+{% doc %}
+  Creates or updates the review. Skips the write when nothing changed.
+  New review or changed comment → analysis_status pending (no_text when the
+  comment is blank), old mentions dropped, event cx_feedback_review_pending
+  (not in import mode: the backfill picks pending reviews up). Changed
+  filter fields → the review's mention rows get the new denormalised values.
+  Stats are recounted for the old and the new (day, agency).
+  @param {object} object - Output of check
+{% enddoc %}
+{% liquid
+  function settings = 'modules/cx_feedback/helpers/settings'
+  function existing = 'modules/cx_feedback/queries/reviews/find_by_external', source: object.source, external_id: object.external_id
+
+  assign v = { "source": object.source, "external_id": object.external_id, "score": object.score, "score_max": object.score_max, "comment": object.comment, "comment_hash": object.comment_hash, "customer_name": object.customer_name, "inspector_name": object.inspector_name, "agency_name": object.agency_name, "project_number": object.project_number, "agency_id": object.agency_id, "reviewed_at": object.reviewed_at, "review_day": object.review_day, "properties": object.properties, "property_pairs": object.property_pairs, "search_text": object.search_text }
+
+  assign out = { "valid": true, "errors": {}, "review_id": null, "changed": false, "analysis_queued": false }
+  assign comment_changed = true
+  assign filter_changed = false
+
+  if existing
+    assign out.review_id = existing.id
+    assign changes = {}
+    assign old_at = existing.reviewed_at | to_time: 'UTC' | strftime: '%Y-%m-%dT%H:%M:%S.000Z'
+    assign old_pairs = existing.property_pairs | join: '|'
+    assign new_pairs = object.property_pairs | join: '|'
+    for pair in v
+      assign name = pair[0]
+      case name
+        when 'reviewed_at'
+          assign same = false
+          if old_at == pair[1]
+            assign same = true
+          endif
+        when 'properties'
+          # stored as JSON (key order not kept); property_pairs carries the same
+          # values in configured order and is compared instead
+          assign same = false
+          if old_pairs == new_pairs
+            assign same = true
+          endif
+        when 'property_pairs'
+          assign same = false
+          if old_pairs == new_pairs
+            assign same = true
+          endif
+        else
+          assign a = existing[name] | append: ''
+          assign b = pair[1] | append: ''
+          assign same = false
+          if a == b
+            assign same = true
+          endif
+      endcase
+      unless same
+        assign changes[name] = pair[1]
+      endunless
+    endfor
+
+    if changes.size == 0
+      return out
+    endif
+    assign comment_changed = false
+    if changes.comment_hash != nil
+      assign comment_changed = true
+    endif
+    assign filter_names = 'reviewed_at,review_day,agency_id,score,property_pairs,search_text' | split: ','
+    for name in filter_names
+      if changes[name] != nil
+        assign filter_changed = true
+      endif
+    endfor
+    assign write = changes
+  else
+    assign write = v
+  endif
+
+  if comment_changed
+    if object.comment == blank
+      assign write.analysis_status = 'no_text'
+    else
+      assign write.analysis_status = 'pending'
+    endif
+    assign write.analysis_error = null
+    assign write.analysis_attempts = 0
+    assign write.topic_ids = []
+    assign write.topic_sentiments = []
+    assign write.sentiments = []
+    assign write.mentions_positive = 0
+    assign write.mentions_neutral = 0
+    assign write.mentions_negative = 0
+  endif
+
+  function props = 'modules/cx_feedback/helpers/props', values: write
+  if existing
+    graphql r = 'modules/cx_feedback/records/update', id: existing.id, properties: props
+  else
+    graphql r = 'modules/cx_feedback/records/create', table: 'modules/cx_feedback/cx_review', properties: props
+    assign out.review_id = r.record.id
+  endif
+  if r.errors
+    log r.errors, type: 'cx_feedback upsert error'
+    assign out.valid = false
+    assign out.errors = { "base": "write failed" }
+    return out
+  endif
+  assign out.changed = true
+
+  if existing and comment_changed
+    function _ = 'modules/cx_feedback/commands/review_topics/delete_for_review', review_id: existing.id
+  elsif existing and filter_changed
+    function _ = 'modules/cx_feedback/commands/review_topics/sync_filter_fields', review_id: existing.id
+  endif
+
+  if comment_changed and write.analysis_status == 'pending'
+    if settings.import_mode != true
+      assign ev = { "review_id": null }
+      assign ev.review_id = out.review_id
+      function _ = 'modules/core/commands/events/publish', type: 'cx_feedback_review_pending', object: ev
+      assign out.analysis_queued = true
+    endif
+  endif
+
+  # stats: the new key always (counts, scores); the old key when it moved.
+  # Import mode skips this: install/import_finished rebuilds all stats once.
+  if settings.import_mode == true
+    return out
+  endif
+  function _ = 'modules/cx_feedback/commands/stats/schedule', day: object.review_day, agency_id: object.agency_id
+  if existing
+    assign old_day = existing.review_day | append: ''
+    assign old_agency = existing.agency_id | append: ''
+    if old_day != object.review_day or old_agency != object.agency_id
+      function _ = 'modules/cx_feedback/commands/stats/schedule', day: old_day, agency_id: old_agency
+    endif
+  endif
+  return out
+%}

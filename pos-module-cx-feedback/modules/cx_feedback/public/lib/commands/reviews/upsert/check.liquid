@@ -1,0 +1,56 @@
+{% doc %}
+  Required: source, external_id, agency_id, reviewed_at (ISO 8601). score: integer
+  within 1..score_max; score_max: integer 1..10. Converts score, score_max
+  and reviewed_at / review_day when valid.
+  @param {object} object - Output of build
+{% enddoc %}
+{% liquid
+  assign c = { "errors": {}, "valid": true }
+  function c = 'modules/core/validations/presence', c: c, object: object, field_name: 'source'
+  function c = 'modules/core/validations/presence', c: c, object: object, field_name: 'external_id'
+  # part of every stat key (D-07)
+  function c = 'modules/core/validations/presence', c: c, object: object, field_name: 'agency_id'
+
+  assign max_s = object.raw_score_max | append: ''
+  assign max_ok = max_s | matches: '^[0-9]{1,2}$'
+  if max_ok
+    assign score_max = max_s | plus: 0
+    if score_max < 1 or score_max > 10
+      assign max_ok = false
+    endif
+  endif
+  if max_ok
+    assign object.score_max = score_max
+  else
+    function c = 'modules/core/helpers/register_error', contract: c, field_name: 'score_max', message: 'must be an integer from 1 to 10'
+  endif
+
+  assign score_s = object.raw_score | append: ''
+  assign score_ok = score_s | matches: '^[0-9]{1,2}$'
+  if score_ok and max_ok
+    assign score = score_s | plus: 0
+    if score < 1 or score > score_max
+      assign score_ok = false
+    endif
+  endif
+  if score_ok and max_ok
+    assign object.score = score
+  else
+    function c = 'modules/core/helpers/register_error', contract: c, field_name: 'score', message: 'must be an integer from 1 to score_max'
+  endif
+
+  assign at_s = object.raw_reviewed_at | append: ''
+  assign at_ok = at_s | matches: '^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?)?$'
+  if at_ok
+    function settings = 'modules/cx_feedback/helpers/settings'
+    assign utc = at_s | to_time
+    assign object.reviewed_at = utc | to_time: 'UTC' | strftime: '%Y-%m-%dT%H:%M:%S.000Z'
+    assign object.review_day = utc | to_time: settings.timezone | strftime: '%Y-%m-%d'
+  else
+    function c = 'modules/core/helpers/register_error', contract: c, field_name: 'reviewed_at', message: 'must be an ISO 8601 date-time'
+  endif
+
+  assign object.valid = c.valid
+  assign object.errors = c.errors
+  return object
+%}

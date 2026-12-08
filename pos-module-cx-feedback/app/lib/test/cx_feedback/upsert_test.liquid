@@ -1,0 +1,110 @@
+{% doc %}
+  Review sync (CX-04).
+  @param {object} contract - The test contract object
+{% enddoc %}
+{% liquid
+  function _ = 'cx_test/reset'
+
+  # checks
+  assign bad = { "score": 6 }
+  function o = 'cx_test/review', external_id: 'u-bad', overrides: bad
+  function r = 'modules/cx_feedback/commands/reviews/upsert', object: o
+  function contract = 'modules/tests/assertions/not_valid_object', contract: contract, object: r, field_name: 'score above score_max'
+  function contract = 'modules/tests/assertions/presence', contract: contract, object: r.errors, field_name: 'score'
+  assign bad = { "score": "4.5" }
+  function o = 'cx_test/review', external_id: 'u-bad', overrides: bad
+  function r = 'modules/cx_feedback/commands/reviews/upsert', object: o
+  function contract = 'modules/tests/assertions/not_valid_object', contract: contract, object: r, field_name: 'non-integer score'
+  assign bad = { "reviewed_at": "yesterday" }
+  function o = 'cx_test/review', external_id: 'u-bad', overrides: bad
+  function r = 'modules/cx_feedback/commands/reviews/upsert', object: o
+  function contract = 'modules/tests/assertions/presence', contract: contract, object: r.errors, field_name: 'reviewed_at'
+  assign bad = { "source": "" }
+  function o = 'cx_test/review', external_id: 'u-bad', overrides: bad
+  function r = 'modules/cx_feedback/commands/reviews/upsert', object: o
+  function contract = 'modules/tests/assertions/presence', contract: contract, object: r.errors, field_name: 'source'
+  assign bad = { "agency_id": "" }
+  function o = 'cx_test/review', external_id: 'u-bad', overrides: bad
+  function r = 'modules/cx_feedback/commands/reviews/upsert', object: o
+  function contract = 'modules/tests/assertions/presence', contract: contract, object: r.errors, field_name: 'agency_id'
+  function none = 'modules/cx_feedback/queries/reviews/find_by_external', source: 'unit_test', external_id: 'u-bad'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: none, expected: null, field_name: 'invalid review not stored'
+
+  # create
+  function o = 'cx_test/review', external_id: 'u1'
+  function r = 'modules/cx_feedback/commands/reviews/upsert', object: o
+  function contract = 'modules/tests/assertions/valid_object', contract: contract, object: r, field_name: 'created'
+  function contract = 'modules/tests/assertions/true', contract: contract, value: r.changed, object: null, field_name: 'create is a change'
+  function rv = 'modules/cx_feedback/queries/reviews/find', id: r.review_id
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: rv.analysis_status, expected: 'pending', field_name: 'new review pending'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: rv.review_day, expected: '2001-02-03', field_name: 'review_day in settings time zone'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: rv.search_text, expected: 'the inspector arrived late but the report was clear. zoe example', field_name: 'search_text'
+  assign hash = o.comment | digest: 'sha256'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: rv.comment_hash, expected: hash, field_name: 'comment_hash'
+  assign pairs = rv.property_pairs | join: ','
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: pairs, expected: 'project_type=New building,ward=6', field_name: 'only configured keys, configured order'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: rv.properties.junk, expected: nil, field_name: 'unknown property dropped'
+
+  # same payload again: no write
+  function r2 = 'modules/cx_feedback/commands/reviews/upsert', object: o
+  function contract = 'modules/tests/assertions/not_true', contract: contract, value: r2.changed, object: null, field_name: 'identical upsert writes nothing'
+  function rv2 = 'modules/cx_feedback/queries/reviews/find', id: r.review_id
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: rv2.analysis_status, expected: 'pending', field_name: 'status untouched'
+
+  # mentions exist after an analysis (stored directly)
+  function topics = 'modules/cx_feedback/queries/topics/all_active'
+  assign m = { "topic_id": null, "topic_name": null, "sentiment": "negative", "quote": "arrived late" }
+  assign m.topic_id = topics[1].id
+  assign m.topic_name = topics[1].name
+  assign ms = []
+  assign ms << m
+  function _ = 'modules/cx_feedback/commands/analysis/store', review: rv2, mentions: ms, model: 'stub', dictionary_version: 1
+
+  # display-only change: no re-analysis
+  assign ch = { "agency_name": "UT Agency Renamed" }
+  function o2 = 'cx_test/review', external_id: 'u1', overrides: ch
+  function r3 = 'modules/cx_feedback/commands/reviews/upsert', object: o2
+  function contract = 'modules/tests/assertions/true', contract: contract, value: r3.changed, object: null, field_name: 'agency name change written'
+  function contract = 'modules/tests/assertions/not_true', contract: contract, value: r3.analysis_queued, object: null, field_name: 'agency name change does not re-analyse'
+  function rv3 = 'modules/cx_feedback/queries/reviews/find', id: r.review_id
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: rv3.analysis_status, expected: 'analysed', field_name: 'still analysed'
+
+  # filter change: mention rows follow
+  assign ch = { "agency_name": "UT Agency Renamed", "score": 2 }
+  function o3 = 'cx_test/review', external_id: 'u1', overrides: ch
+  function _ = 'modules/cx_feedback/commands/reviews/upsert', object: o3
+  assign f = { "table": { "value": "modules/cx_feedback/cx_review_topic" }, "properties": [{ "name": "review_id", "value": null }, { "name": "score", "value_int": 2 }] }
+  assign f.properties[0].value = r.review_id
+  graphql c = 'modules/cx_feedback/records/count', filter: f
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: c.records.total_entries, expected: 1, field_name: 'mention rows get the new score'
+
+  # comment change: back to pending, old mentions removed
+  assign ch = { "agency_name": "UT Agency Renamed", "score": 2, "comment": "Report took three weeks." }
+  function o4 = 'cx_test/review', external_id: 'u1', overrides: ch
+  function r4 = 'modules/cx_feedback/commands/reviews/upsert', object: o4
+  function rv4 = 'modules/cx_feedback/queries/reviews/find', id: r.review_id
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: rv4.analysis_status, expected: 'pending', field_name: 'changed comment re-analyses'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: rv4.topic_ids.size, expected: 0, field_name: 'old topics cleared'
+  assign f = { "table": { "value": "modules/cx_feedback/cx_review_topic" }, "properties": [{ "name": "review_id", "value": null }] }
+  assign f.properties[0].value = r.review_id
+  graphql c = 'modules/cx_feedback/records/count', filter: f
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: c.records.total_entries, expected: 0, field_name: 'old mentions removed'
+
+  # blank comment: no_text
+  assign ch = { "comment": "   " }
+  function o5 = 'cx_test/review', external_id: 'u2', overrides: ch
+  function r5 = 'modules/cx_feedback/commands/reviews/upsert', object: o5
+  function rv5 = 'modules/cx_feedback/queries/reviews/find', id: r5.review_id
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: rv5.analysis_status, expected: 'no_text', field_name: 'blank comment is no_text'
+  function contract = 'modules/tests/assertions/not_true', contract: contract, value: r5.analysis_queued, object: null, field_name: 'blank comment not queued'
+
+  # remove
+  function rm = 'modules/cx_feedback/commands/reviews/remove', source: 'unit_test', external_id: 'u2'
+  function contract = 'modules/tests/assertions/true', contract: contract, value: rm.removed, object: null, field_name: 'removed'
+  function gone = 'modules/cx_feedback/queries/reviews/find', id: r5.review_id
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: gone, expected: null, field_name: 'review deleted'
+  function rm = 'modules/cx_feedback/commands/reviews/remove', source: 'unit_test', external_id: 'u2'
+  function contract = 'modules/tests/assertions/not_true', contract: contract, value: rm.removed, object: null, field_name: 'second remove is a no-op'
+  function rm = 'modules/cx_feedback/commands/reviews/remove', source: '', external_id: ''
+  function contract = 'modules/tests/assertions/not_true', contract: contract, value: rm.removed, object: null, field_name: 'blank key removes nothing'
+%}
