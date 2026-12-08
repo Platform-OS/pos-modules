@@ -1,6 +1,7 @@
 {% doc %}
   Ends import mode: rebuilds the stats of the last 400 days (chained jobs)
-  and starts the backfill of pending reviews (CX-10).
+  rebuilds the filter values (CX-13) and starts the backfill of pending
+  reviews (CX-10).
 {% enddoc %}
 {% liquid
   function _ = 'modules/cx_feedback/commands/settings/set', key: 'import_mode', value: false
@@ -11,6 +12,7 @@
   assign to_day = 'now' | to_time: tz | add_to_time: -390, 'd' | strftime: '%Y-%m-%d'
   assign run_id = 'import-' | append: stop_day
   background _job = 'modules/cx_feedback/commands/stats/recount_range', day_from: from_day, day_to: to_day, chain: true, stop_day: stop_day, run_id: run_id, priority: 'low', max_attempts: 3
+  background _facets = 'modules/cx_feedback/commands/facets/rebuild', priority: 'low', max_attempts: 3
   function _ = 'modules/cx_feedback/commands/backfill/start'
   return true
 %}

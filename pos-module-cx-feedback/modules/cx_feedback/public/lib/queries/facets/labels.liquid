@@ -1,0 +1,30 @@
+{% doc %}
+  Labels of the given filter values (the selected agencies are shown as tags
+  even when they are not in the first page of options).
+  Returns { "<value>": "<label>" }.
+  @param {string} kind - agency | prop
+  @param {string} [key] - Property key (kind prop)
+  @param {object} values - Values to look up (≤ 100)
+{% enddoc %}
+{% liquid
+  assign out = {}
+  if values == blank or values.size == 0
+    return out
+  endif
+  assign uids = []
+  for v in values limit: 100
+    if kind == 'agency'
+      assign uid = 'agency|' | append: v
+    else
+      assign uid = 'prop|' | append: key | append: '|' | append: v
+    endif
+    assign uids << uid
+  endfor
+  assign f = { "table": { "value": "modules/cx_feedback/cx_facet" }, "properties": [{ "name": "uid", "value_in": null }] }
+  assign f.properties[0].value_in = uids
+  graphql r = 'modules/cx_feedback/facets/search', filter: f, per_page: 100, page: 1
+  for row in r.records.results
+    assign out[row.value] = row.label
+  endfor
+  return out
+%}

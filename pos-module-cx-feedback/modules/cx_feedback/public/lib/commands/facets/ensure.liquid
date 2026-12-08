@@ -1,0 +1,78 @@
+{% doc %}
+  Keeps the list of filter values (agencies and property values) that the
+  Reviews page offers: creates the missing cx_facet rows for one review and
+  updates an agency label that changed. One read; writes only what is new.
+  Called by reviews/upsert (CX-13) and facets/rebuild.
+  @param {object} review - { agency_id, agency_name, properties: { key: value } }
+{% enddoc %}
+{% liquid
+  assign wanted = {}
+  assign agency_id = review.agency_id | append: '' | strip
+  if agency_id != blank
+    assign uid = 'agency|' | append: agency_id
+    assign label = review.agency_name | append: '' | strip | default: agency_id
+    assign row = { "kind": "agency", "key": "agency", "value": null, "label": null }
+    assign row.value = agency_id
+    assign row.label = label
+    assign wanted[uid] = row
+  endif
+  assign kind = review.properties | type_of
+  if kind contains 'Hash'
+    for pair in review.properties
+      assign v = pair[1] | append: '' | strip
+      if v != blank
+        assign uid = 'prop|' | append: pair[0] | append: '|' | append: v
+        assign row = { "kind": "prop", "key": null, "value": null, "label": null }
+        assign row.key = pair[0]
+        assign row.value = v
+        assign row.label = v
+        assign wanted[uid] = row
+      endif
+    endfor
+  endif
+  if wanted.size == 0
+    return 0
+  endif
+
+  assign uids = wanted | hash_keys
+  assign f = { "table": { "value": "modules/cx_feedback/cx_facet" }, "properties": [{ "name": "uid", "value_in": null }] }
+  assign f.properties[0].value_in = uids
+  graphql r = 'modules/cx_feedback/facets/search', filter: f, per_page: 100
+  assign found = {}
+  for row in r.records.results
+    assign found[row.uid] = row
+  endfor
+
+  assign created = 0
+  assign batch = []
+  for pair in wanted
+    assign row = pair[1]
+    assign have = found[pair[0]]
+    if have == nil
+      assign v = { "uid": null, "kind": null, "key": null, "facet_value": null, "value_key": null, "label": null }
+      assign v.uid = pair[0]
+      assign v.kind = row.kind
+      assign v.key = row.key
+      assign v.facet_value = row.value
+      assign v.label = row.label
+      assign v.value_key = row.label | downcase
+      assign rec = { "table": "modules/cx_feedback/cx_facet", "properties": null }
+      assign rec.properties = v
+      assign batch << rec
+    elsif have.label != row.label
+      # an agency renamed in the host: one row, rare
+      assign v = { "label": null, "value_key": null }
+      assign v.label = row.label
+      assign v.value_key = row.label | downcase
+      function props = 'modules/cx_feedback/helpers/props', values: v
+      # platformos-check-disable NestedGraphQLQuery
+      graphql u = 'modules/cx_feedback/records/update', id: have.id, properties: props
+      # platformos-check-enable NestedGraphQLQuery
+    endif
+  endfor
+  if batch.size > 0
+    graphql c = 'modules/cx_feedback/records/create_many', records: batch
+    assign created = batch.size
+  endif
+  return created
+%}

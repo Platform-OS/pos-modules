@@ -1,0 +1,90 @@
+{% doc %}
+  Reviews filter panel (CX-13, REV-05..REV-12). A GET form: pos-cx.js
+  applies every change at once and keeps the URL in step; without JS the
+  "Apply filters" button submits it. Counts reflect the date and agencies
+  only (stats rows), so they stay stable while the user clicks.
+  @param {object} filters - helpers/filters_from_params
+  @param {object} score_counts - { "1".."5": n }
+  @param {object} topic_items - [{ id, name, count, deleted }] ordered for display
+  @param {object} agency - { options, more, labels }
+  @param {object} prop_blocks - [{ key, label, options, more, labels, selected, clear_url }]
+  @param {object} clear - { score, agency, topic, sentiment, all } URLs
+  @param {boolean} embed - Embedded in the host shell
+{% enddoc %}
+{% liquid
+  assign topic_visible = 5
+  assign hidden_selected = false
+  for t in topic_items
+    if forloop.index > topic_visible and filters.topics contains t.id
+      assign hidden_selected = true
+    endif
+  endfor
+  assign sentiments = 'positive|Positive,neutral|Neutral,negative|Negative' | split: ','
+%}
+<form class="pos-cx-card pos-cx-filters" id="pos-cx-filters" action="/cx-feedback/reviews" method="get" data-cx-filters data-cx-swap aria-label="Filters">
+  {% if embed %}<input type="hidden" name="embed" value="1">{% endif %}
+  <div class="pos-cx-fg">
+    {% render 'modules/cx_feedback/ui/date_filter', filters: filters, id: 'cx-f' %}
+  </div>
+
+  <div class="pos-cx-fg">
+    <fieldset>
+      <legend><span>Score</span>{% if filters.scores.size > 0 %}<a class="pos-cx-link" href="{{ clear.score | raw_escape_string }}">Clear<span class="pos-cx-sr"> score</span></a>{% endif %}</legend>
+      {% for i in (1..5) reversed %}
+        {% assign k = i | append: '' %}
+        {% assign stars = '' %}
+        {% for j in (1..i) %}{% assign stars = stars | append: '★' %}{% endfor %}
+        <label class="pos-cx-check"><input type="checkbox" id="cx-f-score-{{ k | raw_escape_string }}" name="score[]" value="{{ k | raw_escape_string }}"{% if filters.scores contains k %} checked{% endif %}><span class="pos-cx-stars" aria-hidden="true">{{ stars | raw_escape_string }}</span> {{ k | raw_escape_string }}<span class="pos-cx-count">{{ score_counts[k] | default: 0 | raw_escape_string }}</span></label>
+      {% endfor %}
+    </fieldset>
+  </div>
+
+  <div class="pos-cx-fg">
+    {% render 'modules/cx_feedback/ui/multiselect', id: 'cx-f-agency', name: 'agency[]', label: 'Agency', options: agency.options, selected: filters.agencies, labels: agency.labels, more: agency.more, remote: '/cx-feedback/reviews/values.json?kind=agency', placeholder: 'Search agencies…', clear_url: clear.agency, all_label: 'All agencies' %}
+  </div>
+
+  <div class="pos-cx-fg">
+    <fieldset>
+      <legend><span>Topics</span>{% if filters.topics.size > 0 %}<a class="pos-cx-link" href="{{ clear.topic | raw_escape_string }}">Clear<span class="pos-cx-sr"> topics</span></a>{% endif %}</legend>
+      {% if topic_items.size == 0 %}<p class="pos-cx-ms-note">No topics yet.</p>{% endif %}
+      {% for t in topic_items limit: topic_visible %}
+        <label class="pos-cx-check{% if t.deleted %} pos-cx-check--deleted{% endif %}"><input type="checkbox" id="cx-f-topic-{{ t.id | raw_escape_string }}" name="topic[]" value="{{ t.id | raw_escape_string }}"{% if filters.topics contains t.id %} checked{% endif %}> {{ t.name | raw_escape_string }}{% if t.deleted %} (deleted){% endif %}<span class="pos-cx-count">{{ t.count | raw_escape_string }}</span></label>
+      {% endfor %}
+      {% if topic_items.size > topic_visible %}
+        <div class="pos-cx-more" id="cx-f-topics-more"{% unless hidden_selected %} hidden{% endunless %}>
+          {% for t in topic_items offset: topic_visible %}
+            <label class="pos-cx-check{% if t.deleted %} pos-cx-check--deleted{% endif %}"><input type="checkbox" id="cx-f-topic-{{ t.id | raw_escape_string }}" name="topic[]" value="{{ t.id | raw_escape_string }}"{% if filters.topics contains t.id %} checked{% endif %}> {{ t.name | raw_escape_string }}{% if t.deleted %} (deleted){% endif %}<span class="pos-cx-count">{{ t.count | raw_escape_string }}</span></label>
+          {% endfor %}
+        </div>
+        {% assign open_label = 'Show fewer' %}
+        {% assign closed_label = 'Show all ' | append: topic_items.size %}
+        <button type="button" class="pos-cx-link" data-cx-showall aria-controls="cx-f-topics-more" aria-expanded="{% if hidden_selected %}true{% else %}false{% endif %}" data-open="{{ open_label | raw_escape_string }}" data-closed="{{ closed_label | raw_escape_string }}">{% if hidden_selected %}{{ open_label | raw_escape_string }}{% else %}{{ closed_label | raw_escape_string }}{% endif %}</button>
+      {% endif %}
+    </fieldset>
+  </div>
+
+  <div class="pos-cx-fg">
+    <fieldset>
+      <legend><span>Sentiment per topic</span>{% if filters.sentiments.size > 0 %}<a class="pos-cx-link" href="{{ clear.sentiment | raw_escape_string }}">Clear<span class="pos-cx-sr"> sentiment</span></a>{% endif %}</legend>
+      {% for s in sentiments %}
+        {% assign kv = s | split: '|' %}
+        <label class="pos-cx-check"><input type="checkbox" id="cx-f-sentiment-{{ kv[0] | raw_escape_string }}" name="sentiment[]" value="{{ kv[0] | raw_escape_string }}"{% if filters.sentiments contains kv[0] %} checked{% endif %}> {{ kv[1] | raw_escape_string }}</label>
+      {% endfor %}
+    </fieldset>
+  </div>
+
+  {% if prop_blocks.size > 0 %}
+    <div class="pos-cx-fg">
+      <p class="pos-cx-fg-head">Properties</p>
+      {% for b in prop_blocks %}
+        {% assign pid = 'cx-f-prop-' | append: forloop.index %}
+        {% assign pname = 'prop[' | append: b.key | append: '][]' %}
+        {% assign premote = '/cx-feedback/reviews/values.json?kind=prop&key=' | append: b.key_encoded %}
+        {% render 'modules/cx_feedback/ui/multiselect', id: pid, name: pname, label: b.label, options: b.options, selected: b.selected, labels: b.labels, more: b.more, remote: premote, placeholder: 'Search…', clear_url: b.clear_url, sublabel: true %}
+      {% endfor %}
+    </div>
+  {% endif %}
+
+  <a class="pos-cx-link pos-cx-clear-all" href="{{ clear.all | raw_escape_string }}">Clear all</a>
+  <p class="pos-cx-apply"><button class="pos-cx-btn pos-cx-btn--small" type="submit">Apply filters</button></p>
+</form>

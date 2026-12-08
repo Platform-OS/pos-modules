@@ -1,0 +1,111 @@
+{% doc %}
+  UI helpers (CX-12, CX-13): URL state round trip, the plain-language filter
+  summary, the "this year" range, filter values (facets) and card chip order.
+  @param {object} contract - The test contract object
+{% enddoc %}
+{% liquid
+  function _ = 'cx_test/reset'
+
+  # URL state: params → filters → query string (REV-13)
+  assign params = { "range": "7d", "score": ["5", "4"], "agency": ["a 1", "b&c"], "topic": ["t1"], "sentiment": ["negative", "bogus"], "q": "Late Report", "embed": "1" }
+  function f = 'modules/cx_feedback/helpers/filters_from_params', params: params
+  function qs = 'modules/cx_feedback/helpers/filters_to_query', filters: f
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: qs, expected: 'range=7d&score%5B%5D=5&score%5B%5D=4&agency%5B%5D=a+1&agency%5B%5D=b%26c&topic%5B%5D=t1&sentiment%5B%5D=negative&q=late+report', field_name: 'query string'
+  function qs = 'modules/cx_feedback/helpers/filters_to_query', filters: f, except: 'score,q', embed: true, cursor: '2001-01-01T00:00:00.000Z|5'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: qs, expected: 'range=7d&agency%5B%5D=a+1&agency%5B%5D=b%26c&topic%5B%5D=t1&sentiment%5B%5D=negative&cursor=2001-01-01T00%3A00%3A00.000Z%7C5&embed=1', field_name: 'query without score and q, with cursor and embed'
+  assign custom = { "from": "2001-02-10", "to": "2001-02-01" }
+  function fc = 'modules/cx_feedback/helpers/filters_from_params', params: custom
+  function qs = 'modules/cx_feedback/helpers/filters_to_query', filters: fc
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: qs, expected: 'from=2001-02-01&to=2001-02-10', field_name: 'custom range kept (and ordered)'
+  assign none = {}
+  function fd = 'modules/cx_feedback/helpers/filters_from_params', params: none
+  function qs = 'modules/cx_feedback/helpers/filters_to_query', filters: fd
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: qs, expected: '', field_name: 'default 30d leaves no params'
+
+  # this year
+  assign y = { "range": "year" }
+  function fy = 'modules/cx_feedback/helpers/filters_from_params', params: y
+  assign jan1 = fy.from | slice: 4, 6
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: jan1, expected: '-01-01', field_name: 'this year starts Jan 1'
+
+  # filter summary text
+  assign names = { "t1": "Communication" }
+  assign agencies = { "a 1": "Capital" }
+  assign keys = [{ "key": "ward", "label": "Ward" }]
+  assign f.props = { "ward": ["2"] }
+  function text = 'modules/cx_feedback/helpers/filters_text', filters: f, topic_names: names, agency_labels: agencies, property_keys: keys, q: 'Late'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: text, expected: 'Last 7 days · Score 5, 4 · Agency: Capital, b&c · Topic: Communication · Sentiment: Negative · Ward: 2 · Search: “Late”', field_name: 'filter summary'
+
+  # facets: one row per agency and per property value, labels follow renames
+  assign r1 = { "agency_id": "ut-ag1", "agency_name": "UT Agency One", "properties": { "ut_ward": "6", "ut_type": "New building" } }
+  function n = 'modules/cx_feedback/commands/facets/ensure', review: r1
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: n, expected: 3, field_name: 'facet rows created'
+  function n = 'modules/cx_feedback/commands/facets/ensure', review: r1
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: n, expected: 0, field_name: 'facets idempotent'
+  assign r1.agency_name = 'UT Agency Renamed'
+  function n = 'modules/cx_feedback/commands/facets/ensure', review: r1
+  assign ids = []
+  assign ids << 'ut-ag1'
+  function labels = 'modules/cx_feedback/queries/facets/labels', kind: 'agency', values: ids
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: labels['ut-ag1'], expected: 'UT Agency Renamed', field_name: 'agency label updated'
+  function vals = 'modules/cx_feedback/queries/facets/values', kind: 'prop', key: 'ut_ward'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: vals.values[0].value, expected: '6', field_name: 'property value listed'
+  function vals = 'modules/cx_feedback/queries/facets/values', kind: 'agency', q: 'renamed'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: vals.values.size, expected: 1, field_name: 'type-ahead finds agency'
+  function vals = 'modules/cx_feedback/queries/facets/values', kind: 'prop', key: ''
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: vals.values.size, expected: 0, field_name: 'blank property key refused'
+  function vals = 'modules/cx_feedback/queries/facets/values', kind: 'bogus'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: vals.values.size, expected: 0, field_name: 'unknown kind refused'
+  assign uids = 'agency|ut-ag1,prop|ut_ward|6,prop|ut_type|New building' | split: ','
+  assign df = { "table": { "value": "modules/cx_feedback/cx_facet" }, "properties": [{ "name": "uid", "value_in": null }] }
+  assign df.properties[0].value_in = uids
+  graphql _ = 'modules/cx_feedback/records/delete_all', table: 'modules/cx_feedback/cx_facet', filter: df
+
+  # cards: chips in dictionary order, MM/DD/YYYY label, one mentions query
+  function topics = 'modules/cx_feedback/queries/topics/all_active'
+  assign p = { "source": "unit_test", "external_id": "ui-card-1", "agency_id": "ut1", "score": 4, "review_day": "2001-05-06", "reviewed_at": "2001-05-06T12:00:00.000Z", "analysis_status": "analysed", "comment": "<script>alert(1)</script>" }
+  assign rec = { "table": "modules/cx_feedback/cx_review", "properties": null }
+  assign rec.properties = p
+  assign list = []
+  assign list << rec
+  graphql c1 = 'modules/cx_feedback/records/create_many', records: list
+  assign rid = c1.records[0].id
+  assign mentions = []
+  assign m1 = { "review_id": null, "topic_id": null, "topic_name": null, "sentiment": "negative", "review_day": "2001-05-06" }
+  assign m1.review_id = rid
+  assign m1.topic_id = topics[2].id
+  assign m1.topic_name = topics[2].name
+  assign m2 = m1 | hash_merge: {}
+  assign m2.topic_id = topics[0].id
+  assign m2.topic_name = topics[0].name
+  assign m2.sentiment = 'positive'
+  assign x = { "table": "modules/cx_feedback/cx_review_topic", "properties": null }
+  assign x.properties = m1
+  assign mentions << x
+  assign y2 = { "table": "modules/cx_feedback/cx_review_topic", "properties": null }
+  assign y2.properties = m2
+  assign mentions << y2
+  graphql c2 = 'modules/cx_feedback/records/create_many', records: mentions
+  assign cp = { "from": "2001-05-06", "to": "2001-05-06" }
+  function cf = 'modules/cx_feedback/helpers/filters_from_params', params: cp
+  function all_topics = 'modules/cx_feedback/queries/topics/all'
+  function page = 'modules/cx_feedback/queries/reviews/cards', filters: cf, topics: all_topics
+  assign card = page.results.first
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: card.chips[0].topic_id, expected: topics[0].id, field_name: 'first chip in dictionary order'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: card.chips.size, expected: 2, field_name: 'chips'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: card.day_label, expected: '05/06/2001', field_name: 'date label'
+
+  # the card renders user text escaped
+  assign settings_keys = []
+  capture html
+    render 'modules/cx_feedback/reviews/card', card: card, property_keys: settings_keys
+  endcapture
+  assign raw_tag = html | matches: '<script>'
+  function contract = 'modules/tests/assertions/not_true', contract: contract, value: raw_tag, object: null, field_name: 'no raw script tag'
+  assign escaped = html | matches: '&lt;script&gt;'
+  function contract = 'modules/tests/assertions/true', contract: contract, value: escaped, object: null, field_name: 'comment escaped'
+  assign no_props = html | matches: 'pos-cx-props'
+  function contract = 'modules/tests/assertions/not_true', contract: contract, value: no_props, object: null, field_name: 'no Properties toggle without properties'
+
+  function _ = 'cx_test/reset'
+%}

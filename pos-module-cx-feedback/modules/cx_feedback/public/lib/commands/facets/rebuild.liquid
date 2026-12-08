@@ -1,0 +1,32 @@
+{% doc %}
+  Adds the filter values of every stored review (background work: walks all
+  reviews with an id keyset). Run after an import (install/import_finished)
+  and safe to re-run: existing rows are kept.
+{% enddoc %}
+{% liquid
+  assign f = { "table": { "value": "modules/cx_feedback/cx_review" } }
+  function rows = 'modules/cx_feedback/helpers/fetch_all', query: 'modules/cx_feedback/facets/review_values', filter: f, per_page: 2000
+  assign seen = {}
+  assign created = 0
+  for row in rows
+    assign pairs_sig = row.property_pairs | join: '&'
+    assign sig = row.agency_id | append: '|' | append: row.agency_name | append: '|' | append: pairs_sig
+    if seen[sig] == nil
+      assign seen[sig] = true
+      assign props = {}
+      for kv in row.property_pairs
+        assign parts = kv | split: '='
+        assign k = parts | first
+        assign v = kv | remove_first: k | remove_first: '='
+        assign props[k] = v
+      endfor
+      assign review = { "agency_id": null, "agency_name": null, "properties": null }
+      assign review.agency_id = row.agency_id
+      assign review.agency_name = row.agency_name
+      assign review.properties = props
+      function n = 'modules/cx_feedback/commands/facets/ensure', review: review
+      assign created = created | plus: n
+    endif
+  endfor
+  return created
+%}

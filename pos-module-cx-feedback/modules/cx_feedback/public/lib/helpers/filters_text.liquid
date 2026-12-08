@@ -1,0 +1,88 @@
+{% doc %}
+  Plain-language summary of the active filters for the line above the
+  review list (REV-02), e.g.
+  "Last 30 days · Score 5, 4 · Agency: Capital · Topic: Communication · Sentiment: Positive · Ward: 2 · Search: “late”".
+  @param {object} filters - helpers/filters_from_params
+  @param {object} topic_names - topic id → name
+  @param {object} agency_labels - agency id → label
+  @param {object} property_keys - settings.property_keys
+  @param {string} [q] - The search text as typed
+{% enddoc %}
+{% liquid
+  assign parts = []
+  case filters.range
+    when '7d'
+      assign parts << 'Last 7 days'
+    when '30d'
+      assign parts << 'Last 30 days'
+    when '90d'
+      assign parts << 'Last 90 days'
+    when 'year'
+      assign parts << 'This year'
+    when '12m'
+      assign parts << 'Last 12 months'
+    when 'all'
+      assign parts << 'All time'
+    when 'custom'
+      assign a = filters.from | split: '-'
+      assign b = filters.to | split: '-'
+      assign p = a[1] | append: '/' | append: a[2] | append: '/' | append: a[0] | append: '–' | append: b[1] | append: '/' | append: b[2] | append: '/' | append: b[0]
+      assign parts << p
+  endcase
+  if filters.scores.size > 0
+    assign sorted = filters.scores | sort | reverse | join: ', '
+    assign p = 'Score ' | append: sorted
+    assign parts << p
+  endif
+  if filters.agencies.size > 0
+    assign names = []
+    for id in filters.agencies
+      assign n = agency_labels[id] | default: id
+      assign names << n
+    endfor
+    assign joined = names | join: ', '
+    assign p = 'Agency: ' | append: joined
+    assign parts << p
+  endif
+  if filters.topics.size > 0
+    assign names = []
+    for id in filters.topics
+      assign n = topic_names[id] | default: 'Unknown topic'
+      assign names << n
+    endfor
+    assign joined = names | join: ', '
+    assign label = 'Topic: '
+    if names.size > 1
+      assign label = 'Topics: '
+    endif
+    assign p = label | append: joined
+    assign parts << p
+  endif
+  if filters.sentiments.size > 0
+    assign names = []
+    for s in filters.sentiments
+      assign n = s | capitalize
+      assign names << n
+    endfor
+    assign joined = names | join: ', '
+    assign p = 'Sentiment: ' | append: joined
+    assign parts << p
+  endif
+  for pair in filters.props
+    assign label = pair[0]
+    for pk in property_keys
+      if pk.key == pair[0]
+        assign label = pk.label | default: pair[0]
+      endif
+    endfor
+    assign joined = pair[1] | join: ', '
+    assign p = label | append: ': ' | append: joined
+    assign parts << p
+  endfor
+  if q != blank
+    assign p = 'Search: “' | append: q | append: '”'
+    assign parts << p
+  endif
+  assign out = parts | join: ' · '
+  return out
+%}

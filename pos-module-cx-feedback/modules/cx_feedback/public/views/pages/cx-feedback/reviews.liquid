@@ -1,0 +1,31 @@
+---
+slug: cx-feedback/reviews
+layout: modules/cx_feedback/cx
+metadata:
+  permission: cx_feedback.reviews.view
+---
+{% doc %}
+  Reviews page (CX-12, CX-13): filters, summary bar, search and the first 20
+  cards; the next pages come from /cx-feedback/reviews/items. All state is
+  in the URL (REV-13).
+{% enddoc %}
+{% liquid
+  # platformos-check-disable ConvertIncludeToRender, UnreachableCode
+  include 'modules/cx_feedback/helpers/require_access', permission: 'cx_feedback.reviews.view'
+  # platformos-check-enable ConvertIncludeToRender, UnreachableCode
+
+  function filters = 'modules/cx_feedback/helpers/filters_from_params', params: context.params
+  function view = 'modules/cx_feedback/queries/reviews/view', filters: filters, params: context.params
+%}
+{% content_for 'cx_title' %}Reviews{% endcontent_for %}
+{% render 'modules/cx_feedback/ui/header', app_title: view.app_title, section: 'Reviews', banner: view.banner %}
+<div class="pos-cx-reviews">
+  {% render 'modules/cx_feedback/reviews/filters', filters: filters, score_counts: view.score_counts, topic_items: view.topic_items, agency: view.agency, prop_blocks: view.prop_blocks, clear: view.clear, embed: view.embed %}
+  <div>
+    <div class="pos-cx-searchbar" role="search">
+      <label class="pos-cx-sr" for="cx-search">Search comments or customer name</label>
+      <input class="pos-cx-input pos-cx-input--search" type="search" id="cx-search" name="q" form="pos-cx-filters" value="{{ view.q_display | raw_escape_string }}" placeholder="Search comments or customer name…" autocomplete="off" data-cx-search>
+    </div>
+    {% render 'modules/cx_feedback/reviews/results', summary: view.summary, page: view.page, filter_text: view.filter_text, property_keys: view.property_keys, next_url: view.next_url, no_reviews_at_all: view.no_reviews_at_all, no_topics: view.no_topics, clear_all: view.clear.all, dictionary_url: view.dictionary_url %}
+  </div>
+</div>

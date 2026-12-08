@@ -1,0 +1,47 @@
+{% doc %}
+  Filter values offered on the Reviews page, sorted by label.
+  Returns { values: [{ value, label }], total_entries, more }: `more` is
+  true when there are more matches than `limit` (the page then says
+  "type to search" instead of cutting the list silently).
+  @param {string} kind - agency | prop
+  @param {string} [key] - Property key (kind prop)
+  @param {string} [q] - Only labels containing this text (case-insensitive)
+  @param {number} [limit] - Default 200, max 500
+{% enddoc %}
+{% liquid
+  assign limit = limit | default: 200 | at_most: 500 | at_least: 1
+  assign out = { "values": [], "total_entries": 0, "more": false }
+  if kind != 'agency' and kind != 'prop'
+    return out
+  endif
+  assign f = { "table": { "value": "modules/cx_feedback/cx_facet" }, "properties": [{ "name": "kind", "value": null }] }
+  assign f.properties[0].value = kind
+  if kind == 'prop'
+    assign keys = []
+    assign keys << key
+    function ok = 'modules/cx_feedback/helpers/require_filter', values: keys
+    unless ok
+      return out
+    endunless
+    assign c = { "name": "key", "value": null }
+    assign c.value = key | append: ''
+    assign f.properties << c
+  endif
+  if q != blank
+    assign c = { "name": "value_key", "contains": null }
+    assign c.contains = q | append: '' | downcase | strip
+    assign f.properties << c
+  endif
+  graphql r = 'modules/cx_feedback/facets/search', filter: f, per_page: limit, page: 1
+  for row in r.records.results
+    assign v = { "value": null, "label": null }
+    assign v.value = row.value
+    assign v.label = row.label
+    assign out.values << v
+  endfor
+  assign out.total_entries = r.records.total_entries
+  if r.records.total_entries > limit
+    assign out.more = true
+  endif
+  return out
+%}

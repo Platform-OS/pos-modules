@@ -1,0 +1,138 @@
+{% doc %}
+  Everything the Reviews page renders (CX-12, CX-13), so the page stays a
+  thin template: first page of cards, summary bar, filter options with
+  counts (date + agency only, from the stats rows), Clear URLs, the
+  plain-language filter summary and the empty-state flags.
+  Queries: 1 list + 1 mentions + 8 counts + stats rows + topics + filter values.
+  @param {object} filters - helpers/filters_from_params
+  @param {object} params - context.params (raw search text, embed)
+{% enddoc %}
+{% liquid
+  function settings = 'modules/cx_feedback/helpers/settings'
+  function banner = 'modules/cx_feedback/helpers/config_status'
+  assign tz = settings.timezone | default: 'UTC'
+  assign out = { "embed": false }
+  if params.embed == '1'
+    assign out.embed = true
+  endif
+  assign out.app_title = settings.app_title | default: 'CX Feedback'
+  assign out.banner = banner
+  assign out.property_keys = settings.property_keys | default: []
+  function q_display = 'modules/cx_feedback/helpers/param_string', value: params.q
+  assign out.q_display = q_display | slice: 0, 200
+
+  function topics = 'modules/cx_feedback/queries/topics/all'
+  function page = 'modules/cx_feedback/queries/reviews/cards', filters: filters, topics: topics, per_page: 20
+  assign out.page = page
+  function summary = 'modules/cx_feedback/queries/reviews/summary', filters: filters
+  assign out.summary = summary
+
+  assign out.next_url = null
+  if page.next_cursor != blank
+    function qs = 'modules/cx_feedback/helpers/filters_to_query', filters: filters, cursor: page.next_cursor, embed: out.embed
+    assign out.next_url = '/cx-feedback/reviews/items?' | append: qs
+  endif
+
+  # counts for the selected period and agencies (REV-12)
+  assign from = filters.from
+  assign to = filters.to
+  if from == blank
+    assign from = '2000-01-01'
+    assign to = 'now' | to_time: tz | strftime: '%Y-%m-%d'
+  endif
+  function stats = 'modules/cx_feedback/queries/stats/range', from: from, to: to, agencies: filters.agencies
+  assign out.score_counts = {}
+  for i in (1..5)
+    assign k = i | append: ''
+    assign sk = 'score_' | append: k
+    assign out.score_counts[k] = stats.totals[sk] | default: 0
+  endfor
+
+  # topics: active by count, then deleted ones still present in the period
+  assign active = []
+  assign gone = []
+  assign names = {}
+  for t in topics
+    assign names[t.id] = t.name
+    assign n = stats.topics[t.id].mentions | default: 0
+    assign it = { "id": null, "name": null, "count": 0, "deleted": false }
+    assign it.id = t.id
+    assign it.name = t.name
+    assign it.count = n
+    assign inv = 1000000000 | minus: n | prepend: '0000000000' | slice: -10, 10
+    assign pos = t.position | default: 0 | plus: 1000000
+    assign it.k = inv | append: '|' | append: pos
+    if t.status == 'deleted'
+      if n > 0 or filters.topics contains t.id
+        assign it.deleted = true
+        assign gone << it
+      endif
+    else
+      assign active << it
+    endif
+  endfor
+  assign active = active | sort: 'k'
+  assign gone = gone | sort: 'k'
+  assign out.topic_items = active | concat: gone
+  assign out.no_topics = false
+  if active.size == 0
+    assign out.no_topics = true
+  endif
+
+  # agencies and property values (no silent cap: `more` switches to server search)
+  function ag = 'modules/cx_feedback/queries/facets/values', kind: 'agency', limit: 300
+  function ag_labels = 'modules/cx_feedback/queries/facets/labels', kind: 'agency', values: filters.agencies
+  assign out.agency = { "options": null, "more": false, "labels": null }
+  assign out.agency.options = ag.values
+  assign out.agency.more = ag.more
+  assign out.agency.labels = ag_labels
+
+  assign out.prop_blocks = []
+  for pk in out.property_keys
+    function pv = 'modules/cx_feedback/queries/facets/values', kind: 'prop', key: pk.key, limit: 100
+    assign selected = filters.props[pk.key] | default: []
+    function pl = 'modules/cx_feedback/queries/facets/labels', kind: 'prop', key: pk.key, values: selected
+    assign except = 'prop:' | append: pk.key
+    function qs = 'modules/cx_feedback/helpers/filters_to_query', filters: filters, except: except, embed: out.embed
+    assign b = { "key": null, "key_encoded": null, "label": null, "options": null, "more": false, "labels": null, "selected": null, "clear_url": null }
+    assign b.key = pk.key
+    assign b.key_encoded = pk.key | url_encode
+    assign b.label = pk.label | default: pk.key
+    assign b.options = pv.values
+    assign b.more = pv.more
+    assign b.labels = pl
+    assign b.selected = selected
+    assign b.clear_url = '/cx-feedback/reviews?' | append: qs
+    assign out.prop_blocks << b
+  endfor
+
+  # Clear links
+  assign out.clear = {}
+  assign parts = 'score,agency,topic,sentiment' | split: ','
+  for p in parts
+    function qs = 'modules/cx_feedback/helpers/filters_to_query', filters: filters, except: p, embed: out.embed
+    assign out.clear[p] = '/cx-feedback/reviews?' | append: qs
+  endfor
+  assign out.clear.all = '/cx-feedback/reviews'
+  if out.embed
+    assign out.clear.all = '/cx-feedback/reviews?embed=1'
+  endif
+  assign out.dictionary_url = '/cx-feedback/dictionary'
+  if out.embed
+    assign out.dictionary_url = '/cx-feedback/dictionary?embed=1'
+  endif
+
+  # plain-language summary of active filters (REV-02)
+  function text = 'modules/cx_feedback/helpers/filters_text', filters: filters, topic_names: names, agency_labels: ag_labels, property_keys: out.property_keys, q: out.q_display
+  assign out.filter_text = text
+
+  assign out.no_reviews_at_all = false
+  if page.total_entries == 0
+    assign any = { "range": "all", "scores": [], "agencies": [], "topics": [], "sentiments": [], "props": {}, "q": "" }
+    function one = 'modules/cx_feedback/queries/reviews/search', filters: any, per_page: 1
+    if one.total_entries == 0
+      assign out.no_reviews_at_all = true
+    endif
+  endif
+  return out
+%}

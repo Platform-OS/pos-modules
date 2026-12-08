@@ -1,7 +1,7 @@
 {% doc %}
   URL params → normalised filters (Technical PRD §9.1). Every value is
   validated; arrays/hashes where strings are expected become blank.
-    range=7d|30d|90d|12m|all (default 30d) or from=YYYY-MM-DD&to=YYYY-MM-DD
+    range=7d|30d|90d|year|12m|all (default 30d; year = this calendar year) or from=YYYY-MM-DD&to=YYYY-MM-DD
     score[]=1..5   agency[]=<id>   topic[]=<topic id>
     sentiment[]=positive|neutral|negative   prop[<key>][]=<value>   q=<text>
     cursor=<reviewed_at ISO>|<id>
@@ -30,7 +30,7 @@
     assign out.to = to
   else
     function range = 'modules/cx_feedback/helpers/param_string', value: params.range
-    assign ranges = '7d,30d,90d,12m,all' | split: ','
+    assign ranges = '7d,30d,90d,year,12m,all' | split: ','
     unless ranges contains range
       assign range = default_range | default: '30d'
     endunless
@@ -47,7 +47,11 @@
         when '12m'
           assign back = -364
       endcase
-      assign out.from = 'now' | to_time: tz | add_to_time: back, 'd' | strftime: '%Y-%m-%d'
+      if range == 'year'
+        assign out.from = 'now' | to_time: tz | strftime: '%Y-01-01'
+      else
+        assign out.from = 'now' | to_time: tz | add_to_time: back, 'd' | strftime: '%Y-%m-%d'
+      endif
     endif
   endif
 
@@ -72,7 +76,7 @@
 
   assign keys = settings.property_keys | map: 'key'
   assign kind = params.prop | type_of
-  if kind == 'Hash'
+  if kind contains 'Hash'
     for pair in params.prop
       if keys contains pair[0]
         function values = 'modules/cx_feedback/helpers/param_list', value: pair[1], max: 50

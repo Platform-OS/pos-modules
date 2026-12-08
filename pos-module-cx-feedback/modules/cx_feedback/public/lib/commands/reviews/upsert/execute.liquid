@@ -121,9 +121,14 @@
   endif
 
   # stats: the new key always (counts, scores); the old key when it moved.
-  # Import mode skips this: install/import_finished rebuilds all stats once.
+  # Import mode skips this: install/import_finished rebuilds all stats and
+  # filter values once.
   if settings.import_mode == true
     return out
+  endif
+  # filter values (agencies, property values) offered on the Reviews page
+  if existing == nil or changes.agency_id != nil or changes.agency_name != nil or changes.property_pairs != nil
+    function _ = 'modules/cx_feedback/commands/facets/ensure', review: object
   endif
   function _ = 'modules/cx_feedback/commands/stats/schedule', day: object.review_day, agency_id: object.agency_id
   if existing

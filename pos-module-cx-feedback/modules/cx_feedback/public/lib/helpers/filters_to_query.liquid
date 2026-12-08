@@ -1,0 +1,88 @@
+{% doc %}
+  Normalised filters → URL query string (no leading "?"), the inverse of
+  helpers/filters_from_params. Used for "Clear" links, the next-page URL
+  and shareable links (REV-13). Values are URL-encoded.
+  @param {object} filters - Output of helpers/filters_from_params
+  @param {string} [except] - Comma-separated parts to leave out: date, score, agency, topic, sentiment, prop, prop:<key>, q
+  @param {boolean} [embed] - Adds embed=1
+  @param {string} [cursor] - Adds cursor=<value>
+  @param {object} [extra] - More name → value pairs (strings)
+{% enddoc %}
+{% liquid
+  assign skip = except | default: '' | split: ','
+  assign parts = []
+  unless skip contains 'date'
+    if filters.range == 'custom'
+      assign p = 'from=' | append: filters.from
+      assign parts << p
+      assign p = 'to=' | append: filters.to
+      assign parts << p
+    elsif filters.range != blank and filters.range != '30d'
+      assign p = 'range=' | append: filters.range
+      assign parts << p
+    endif
+  endunless
+  unless skip contains 'score'
+    for v in filters.scores
+      assign p = 'score%5B%5D=' | append: v
+      assign parts << p
+    endfor
+  endunless
+  unless skip contains 'agency'
+    for v in filters.agencies
+      assign enc = v | url_encode
+      assign p = 'agency%5B%5D=' | append: enc
+      assign parts << p
+    endfor
+  endunless
+  unless skip contains 'topic'
+    for v in filters.topics
+      assign enc = v | url_encode
+      assign p = 'topic%5B%5D=' | append: enc
+      assign parts << p
+    endfor
+  endunless
+  unless skip contains 'sentiment'
+    for v in filters.sentiments
+      assign p = 'sentiment%5B%5D=' | append: v
+      assign parts << p
+    endfor
+  endunless
+  unless skip contains 'prop'
+    for pair in filters.props
+      assign one = 'prop:' | append: pair[0]
+      unless skip contains one
+        assign k = pair[0] | url_encode
+        for v in pair[1]
+          assign enc = v | url_encode
+          assign p = 'prop%5B' | append: k | append: '%5D%5B%5D=' | append: enc
+          assign parts << p
+        endfor
+      endunless
+    endfor
+  endunless
+  unless skip contains 'q'
+    if filters.q != blank
+      assign enc = filters.q | url_encode
+      assign p = 'q=' | append: enc
+      assign parts << p
+    endif
+  endunless
+  if cursor != blank
+    assign enc = cursor | url_encode
+    assign p = 'cursor=' | append: enc
+    assign parts << p
+  endif
+  for pair in extra
+    if pair[1] != blank
+      assign enc = pair[1] | append: '' | url_encode
+      assign p = pair[0] | append: '=' | append: enc
+      assign parts << p
+    endif
+  endfor
+  if embed
+    assign parts << 'embed=1'
+  endif
+  assign out = parts | join: '&'
+  return out
+%}
