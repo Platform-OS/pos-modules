@@ -1,0 +1,45 @@
+{% doc %}
+  One page of review cards for the Reviews page and its infinite scroll
+  (CX-12): reviews/search plus the topic chips of the page (one query),
+  chips in dictionary order. Each card is the review hash plus
+  { chips: [{ topic_id, topic_name, sentiment, quote }], day_label: "MM/DD/YYYY" }.
+  Returns { results, total_entries, next_cursor }.
+  @param {object} filters - Output of helpers/filters_from_params
+  @param {object} topics - Output of queries/topics/all (positions for chip order)
+  @param {number} [per_page] - Default 20
+{% enddoc %}
+{% liquid
+  function page = 'modules/cx_feedback/queries/reviews/search', filters: filters, per_page: per_page
+  assign ids = page.results | map: 'id'
+  function by_review = 'modules/cx_feedback/queries/reviews/mentions', review_ids: ids
+
+  assign positions = {}
+  for t in topics
+    assign positions[t.id] = t.position
+  endfor
+
+  assign cards = []
+  for r in page.results
+    assign card = r | hash_merge: {}
+    assign list = by_review[r.id] | default: []
+    assign keyed = []
+    for m in list
+      assign pos = positions[m.topic_id] | default: 99999 | plus: 100000
+      assign k = pos | append: '|' | append: m.topic_name
+      assign item = m | hash_merge: {}
+      assign item.sort_key = k
+      assign keyed << item
+    endfor
+    assign card.chips = keyed | sort: 'sort_key'
+    assign d = r.review_day | append: '' | split: '-'
+    if d.size == 3
+      assign card.day_label = d[1] | append: '/' | append: d[2] | append: '/' | append: d[0]
+    endif
+    assign cards << card
+  endfor
+  assign out = { "results": null, "total_entries": 0, "next_cursor": null }
+  assign out.results = cards
+  assign out.total_entries = page.total_entries
+  assign out.next_cursor = page.next_cursor
+  return out
+%}

@@ -1,0 +1,30 @@
+---
+slug: cx-feedback/reviews/items
+layout: ''
+metadata:
+  permission: cx_feedback.reviews.view
+---
+{% doc %}
+  Next page of review cards for infinite scroll (CX-12): an HTML fragment
+  with the cards and the next pager. Same filters as the page plus cursor.
+{% enddoc %}
+{% liquid
+  # platformos-check-disable ConvertIncludeToRender, UnreachableCode
+  include 'modules/cx_feedback/helpers/require_access', permission: 'cx_feedback.reviews.view'
+  # platformos-check-enable ConvertIncludeToRender, UnreachableCode
+
+  function filters = 'modules/cx_feedback/helpers/filters_from_params', params: context.params
+  function settings = 'modules/cx_feedback/helpers/settings'
+  function topics = 'modules/cx_feedback/queries/topics/all'
+  function page = 'modules/cx_feedback/queries/reviews/cards', filters: filters, topics: topics, per_page: 20
+  assign embed = false
+  if context.params.embed == '1'
+    assign embed = true
+  endif
+  assign next_url = null
+  if page.next_cursor != blank
+    function qs = 'modules/cx_feedback/helpers/filters_to_query', filters: filters, cursor: page.next_cursor, embed: embed
+    assign next_url = '/cx-feedback/reviews/items?' | append: qs
+  endif
+%}
+{% render 'modules/cx_feedback/reviews/list', cards: page.results, property_keys: settings.property_keys, next_url: next_url %}

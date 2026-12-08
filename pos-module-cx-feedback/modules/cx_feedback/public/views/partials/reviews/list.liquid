@@ -1,0 +1,19 @@
+{% doc %}
+  Cards of one page plus the pager for infinite scroll (CX-12). The pager
+  is a real link (works without JS); pos-cx.js loads it when it comes near
+  the viewport and replaces the pager with the next one.
+  @param {object} cards - queries/reviews/cards results
+  @param {object} property_keys - settings.property_keys
+  @param {string} [next_url] - Items endpoint URL of the next page
+{% enddoc %}
+{% for card in cards %}
+  {% render 'modules/cx_feedback/reviews/card', card: card, property_keys: property_keys %}
+{% endfor %}
+{% if next_url != blank %}
+  <div class="pos-cx-loadmore" data-cx-pager>
+    <p data-cx-loading hidden role="status">Loading more reviews…</p>
+    <a href="{{ next_url | raw_escape_string }}" data-cx-next="{{ next_url | raw_escape_string }}">Load more reviews</a>
+  </div>
+{% elsif cards.size > 0 %}
+  <div class="pos-cx-loadmore" data-cx-pager><p>You have reached the end</p></div>
+{% endif %}

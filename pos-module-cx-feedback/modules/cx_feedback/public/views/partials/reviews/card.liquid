@@ -1,0 +1,88 @@
+{% doc %}
+  One review card (CX-12, Product PRD §6.1). Read-only. Every value is
+  printed escaped; the comment keeps its line breaks through CSS.
+  @param {object} card - A result of queries/reviews/cards
+  @param {object} property_keys - settings.property_keys ([{ key, label }])
+{% enddoc %}
+{% liquid
+  assign s = card.score | default: 0
+  assign cls = 'low'
+  if s >= 4
+    assign cls = 'high'
+  elsif s == 3
+    assign cls = 'mid'
+  endif
+  assign stars = ''
+  for i in (1..5)
+    if i <= s
+      assign stars = stars | append: '★'
+    else
+      assign stars = stars | append: '☆'
+    endif
+  endfor
+  assign props = card.properties
+  assign props_kind = props | type_of
+  assign prop_rows = []
+  if props_kind contains 'Hash'
+    assign done = []
+    for pk in property_keys
+      if props[pk.key] != blank
+        assign row = { "label": null, "value": null }
+        assign row.label = pk.label | default: pk.key
+        assign row.value = props[pk.key]
+        assign prop_rows << row
+        assign done << pk.key
+      endif
+    endfor
+    for pair in props
+      unless done contains pair[0]
+        if pair[1] != blank
+          assign row = { "label": null, "value": null }
+          assign row.label = pair[0]
+          assign row.value = pair[1]
+          assign prop_rows << row
+        endif
+      endunless
+    endfor
+  endif
+%}
+<article class="pos-cx-card pos-cx-review" data-cx-card id="cx-review-{{ card.id | raw_escape_string }}" aria-label="Review by {{ card.customer_name | default: 'a customer' | raw_escape_string }}, score {{ s | raw_escape_string }} of 5">
+  <div class="pos-cx-score"><b class="pos-cx-s-{{ cls | raw_escape_string }}">{{ s | raw_escape_string }}</b><span class="pos-cx-stars" aria-hidden="true">{{ stars | raw_escape_string }}</span></div>
+  <div>
+    <p class="pos-cx-meta">
+      {%- if card.customer_name != blank -%}<strong>{{ card.customer_name | raw_escape_string }}</strong>{%- endif -%}
+      {%- if card.day_label != blank -%}{% if card.customer_name != blank %} · {% endif %}{{ card.day_label | raw_escape_string }}{%- endif -%}
+      {%- if card.agency_name != blank %} · Agency: {{ card.agency_name | raw_escape_string }}{%- endif -%}
+      {%- if card.project_number != blank %} · Project #{{ card.project_number | raw_escape_string }}{%- endif -%}
+      {%- if card.inspector_name != blank %} · Inspector: {{ card.inspector_name | raw_escape_string }}{%- endif -%}
+    </p>
+    {%- if card.comment != blank -%}
+      <p class="pos-cx-comment">{{ card.comment | raw_escape_string }}</p>
+    {%- else -%}
+      <p class="pos-cx-comment pos-cx-comment--empty">No comment</p>
+    {%- endif -%}
+    {%- case card.analysis_status -%}
+      {%- when 'pending' -%}
+        <p class="pos-cx-state" role="status"><span class="pos-cx-spin" aria-hidden="true"></span>Analysing topics… (refresh in a few seconds)</p>
+      {%- when 'failed' -%}
+        <p class="pos-cx-state">Topics could not be analysed</p>
+      {%- when 'analysed' -%}
+        {%- if card.chips.size > 0 -%}
+          <ul class="pos-cx-chips" aria-label="Topics">
+            {%- for m in card.chips -%}
+              {%- assign sentiment = m.sentiment | default: 'neutral' -%}
+              <li><span class="pos-cx-chip pos-cx-chip--{{ sentiment | raw_escape_string }}" tabindex="0" aria-describedby="cx-tip-{{ card.id | raw_escape_string }}-{{ forloop.index | raw_escape_string }}">{{ m.topic_name | raw_escape_string }}<span class="pos-cx-sr">, {{ sentiment | raw_escape_string }}</span><span class="pos-cx-tip" role="tooltip" id="cx-tip-{{ card.id | raw_escape_string }}-{{ forloop.index | raw_escape_string }}"><b>{{ m.topic_name | raw_escape_string }} · {{ sentiment | capitalize | raw_escape_string }}</b>{% if m.quote != blank %}<q>{{ m.quote | raw_escape_string }}</q>{% endif %}</span></span></li>
+            {%- endfor -%}
+          </ul>
+        {%- endif -%}
+    {%- endcase -%}
+    {%- if prop_rows.size > 0 -%}
+      <details class="pos-cx-props">
+        <summary>Properties</summary>
+        <dl>
+          {%- for row in prop_rows -%}<dt>{{ row.label | raw_escape_string }}</dt><dd>{{ row.value | raw_escape_string }}</dd>{%- endfor -%}
+        </dl>
+      </details>
+    {%- endif -%}
+  </div>
+</article>
