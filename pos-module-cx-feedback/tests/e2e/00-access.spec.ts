@@ -10,7 +10,8 @@ test.describe('access gate', () => {
     expect(headers['cache-control']).toContain('no-store');
     expect(headers['x-content-type-options']).toBe('nosniff');
     expect(headers['referrer-policy']).toBe('same-origin');
-    expect(headers['x-frame-options']).toBe('SAMEORIGIN');
+    // the instance may already send DENY (stricter); either keeps the page out of foreign frames
+    expect(['SAMEORIGIN', 'DENY']).toContain(headers['x-frame-options']);
     expect(await response.text()).not.toContain('cx_feedback');
   });
 
