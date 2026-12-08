@@ -1,0 +1,46 @@
+---
+slug: cx-feedback/dictionary
+layout: modules/cx_feedback/cx
+metadata:
+  permission: cx_feedback.dictionary.manage
+---
+{% doc %}
+  Dictionary (CX-16, DIC-01..06): analysis status strip, the active topics
+  with search, Add/Edit/Delete dialogs.
+{% enddoc %}
+{% liquid
+  # platformos-check-disable ConvertIncludeToRender, UnreachableCode
+  include 'modules/cx_feedback/helpers/require_access', permission: 'cx_feedback.dictionary.manage'
+  # platformos-check-enable ConvertIncludeToRender, UnreachableCode
+
+  function settings = 'modules/cx_feedback/helpers/settings'
+  function banner = 'modules/cx_feedback/helpers/config_status'
+  function status = 'modules/cx_feedback/queries/analysis/status'
+  function topics = 'modules/cx_feedback/queries/topics/all_active'
+  assign app_title = settings.app_title | default: 'CX Feedback'
+  assign queued = false
+  if context.params.retry == 'queued'
+    assign queued = true
+  endif
+  assign saved = null
+  if context.params.saved == '1'
+    assign saved = 'Saved'
+  endif
+%}
+{% content_for 'cx_title' %}Dictionary{% endcontent_for %}
+{% render 'modules/cx_feedback/ui/header', app_title: app_title, section: 'Dictionary', banner: banner %}
+{% render 'modules/cx_feedback/dictionary/status_strip', status: status, csrf: context.authenticity_token, queued: queued %}
+{% if topics.size > 100 %}
+  <p class="pos-cx-notice" role="status">Large dictionaries cost more and can reduce accuracy.</p>
+{% endif %}
+{% if saved %}<p class="pos-cx-notice" role="status">{{ saved | raw_escape_string }}</p>{% endif %}
+<section class="pos-cx-card" aria-label="Topics">
+  <div class="pos-cx-dtool">
+    <label class="pos-cx-sr" for="cx-dict-search">Search topics by name</label>
+    <input class="pos-cx-input pos-cx-input--search" type="search" id="cx-dict-search" placeholder="Search topics…" autocomplete="off" data-cx-dict-search>
+    <button type="button" class="pos-cx-btn pos-cx-btn--primary" data-cx-add-topic>+ Add topic</button>
+  </div>
+  {% render 'modules/cx_feedback/dictionary/table', topics: topics %}
+  <p class="pos-cx-foot">{{ topics.size | raw_escape_string }} {% if topics.size == 1 %}topic{% else %}topics{% endif %}. Changes apply only to reviews analysed after the change; reviews that are already tagged keep their topics.</p>
+</section>
+{% render 'modules/cx_feedback/dictionary/dialogs', csrf: context.authenticity_token %}

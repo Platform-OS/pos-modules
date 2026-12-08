@@ -1,0 +1,20 @@
+{% doc %}
+  The create rules (name required, ≤ 80 characters, unique ignoring case
+  among active topics except this one) plus: the topic exists and is active.
+  @param {object} object - Output of topics/create/build
+  @param {string} id - The topic being edited
+{% enddoc %}
+{% liquid
+  function existing = 'modules/cx_feedback/queries/topics/find', id: id
+  function object = 'modules/cx_feedback/commands/topics/create/check', object: object, except_id: existing.id
+  if existing == null or existing.status != 'active'
+    assign c = { "errors": null, "valid": false }
+    assign c.errors = object.errors
+    function c = 'modules/core/helpers/register_error', contract: c, field_name: 'base', message: 'topic not found'
+    assign object.errors = c.errors
+    assign object.valid = false
+    return object
+  endif
+  assign object.id = existing.id
+  return object
+%}

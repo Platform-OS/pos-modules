@@ -1,0 +1,16 @@
+{% doc %}
+  One topic by id, or null. Refuses a blank id (a null filter matches every row).
+  @param {string} id - cx_topic id
+{% enddoc %}
+{% liquid
+  assign keys = []
+  assign keys << id
+  function ok = 'modules/cx_feedback/helpers/require_filter', values: keys
+  unless ok
+    return null
+  endunless
+  assign f = { "table": { "value": "modules/cx_feedback/cx_topic" }, "id": { "value": null } }
+  assign f.id.value = id | append: ''
+  graphql r = 'modules/cx_feedback/topics/search', filter: f, per_page: 1, page: 1
+  return r.records.results.first
+%}

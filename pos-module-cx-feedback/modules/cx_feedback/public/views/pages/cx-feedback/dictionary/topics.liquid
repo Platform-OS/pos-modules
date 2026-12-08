@@ -1,0 +1,57 @@
+---
+slug: cx-feedback/dictionary/topics
+method: post
+layout: ''
+metadata:
+  permission: cx_feedback.dictionary.manage
+---
+{% doc %}
+  Create, update or delete a topic (CX-16). op=create|update|delete; CSRF.
+  respond=json → { valid, errors, id }; otherwise a redirect back to the
+  Dictionary (no-JS fallback).
+{% enddoc %}
+{% liquid
+  # platformos-check-disable ConvertIncludeToRender, UnreachableCode
+  include 'modules/cx_feedback/helpers/require_access', permission: 'cx_feedback.dictionary.manage'
+  include 'modules/cx_feedback/helpers/require_csrf'
+  # platformos-check-enable ConvertIncludeToRender, UnreachableCode
+
+  function op = 'modules/cx_feedback/helpers/param_string', value: context.params.op
+  function id = 'modules/cx_feedback/helpers/param_string', value: context.params.id
+  function name = 'modules/cx_feedback/helpers/param_string', value: context.params.name
+  function description = 'modules/cx_feedback/helpers/param_string', value: context.params.description
+  assign object = { "name": null, "description": null, "examples": null }
+  assign object.name = name
+  assign object.description = description
+  assign object.examples = context.params.examples
+
+  case op
+    when 'create'
+      function result = 'modules/cx_feedback/commands/topics/create', object: object
+    when 'update'
+      function result = 'modules/cx_feedback/commands/topics/update', id: id, object: object
+    when 'delete'
+      function result = 'modules/cx_feedback/commands/topics/delete', id: id
+    else
+      assign result = { "valid": false, "errors": { "base": ["unknown operation"] } }
+  endcase
+
+  assign out = { "valid": false, "errors": {}, "id": null }
+  assign out.valid = result.valid
+  assign out.errors = result.errors
+  assign out.id = result.id
+  function respond = 'modules/cx_feedback/helpers/param_string', value: context.params.respond
+  if respond == 'json'
+    unless out.valid
+      response_status 422
+    endunless
+    response_headers '{"Content-Type": "application/json"}'
+    echo out | json | html_safe
+  else
+    if out.valid
+      redirect_to '/cx-feedback/dictionary?saved=1'
+    else
+      redirect_to '/cx-feedback/dictionary'
+    endif
+  endif
+%}

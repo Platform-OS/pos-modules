@@ -1,0 +1,70 @@
+{% doc %}
+  Dictionary commands (CX-16): update keeps the uniqueness rule, delete
+  marks the topic deleted (kept for old reviews), both bump the dictionary
+  version, blank or unknown ids are refused.
+  @param {object} contract - The test contract object
+{% enddoc %}
+{% liquid
+  assign keys = 'ut dict a,ut dict b,ut dict renamed' | split: ','
+  assign cf = { "table": { "value": "modules/cx_feedback/cx_topic" }, "properties": [{ "name": "name_key", "value_in": null }] }
+  assign cf.properties[0].value_in = keys
+  graphql _ = 'modules/cx_feedback/records/delete_all', table: 'modules/cx_feedback/cx_topic', filter: cf
+
+  function s0 = 'modules/cx_feedback/helpers/settings'
+  assign v0 = s0.dictionary_version
+  assign a = { "name": "UT Dict A", "description": "first", "examples": ["one"] }
+  function ra = 'modules/cx_feedback/commands/topics/create', object: a
+  assign b = { "name": "UT Dict B" }
+  function rb = 'modules/cx_feedback/commands/topics/create', object: b
+  function contract = 'modules/tests/assertions/valid_object', contract: contract, object: rb, field_name: 'second topic'
+
+  # update: rename to an existing name (any case) is refused
+  assign dup = { "name": "ut dict a" }
+  function r = 'modules/cx_feedback/commands/topics/update', id: rb.id, object: dup
+  function contract = 'modules/tests/assertions/not_valid_object', contract: contract, object: r, field_name: 'duplicate name on update'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: r.errors.name[0], expected: 'already exists', field_name: 'duplicate error'
+  # keeping its own name is fine
+  assign same = { "name": "UT DICT A", "description": "changed", "examples": ["one", "two", ""] }
+  function r = 'modules/cx_feedback/commands/topics/update', id: ra.id, object: same
+  function contract = 'modules/tests/assertions/valid_object', contract: contract, object: r, field_name: 'own name on update'
+  function t = 'modules/cx_feedback/queries/topics/find', id: ra.id
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: t.description, expected: 'changed', field_name: 'description updated'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: t.examples.size, expected: 2, field_name: 'blank examples dropped'
+  assign longname = 'x'
+  for i in (1..81)
+    assign longname = longname | append: 'y'
+  endfor
+  assign too_long = { "name": null }
+  assign too_long.name = longname
+  function r = 'modules/cx_feedback/commands/topics/update', id: ra.id, object: too_long
+  function contract = 'modules/tests/assertions/not_valid_object', contract: contract, object: r, field_name: 'name over 80 characters'
+  assign rn = { "name": "UT Dict Renamed" }
+  function r = 'modules/cx_feedback/commands/topics/update', id: '', object: rn
+  function contract = 'modules/tests/assertions/not_valid_object', contract: contract, object: r, field_name: 'blank id refused on update'
+
+  # delete: status deleted, still listed in topics/all, gone from all_active
+  function r = 'modules/cx_feedback/commands/topics/delete', id: rb.id
+  function contract = 'modules/tests/assertions/valid_object', contract: contract, object: r, field_name: 'delete'
+  function t = 'modules/cx_feedback/queries/topics/find', id: rb.id
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: t.status, expected: 'deleted', field_name: 'status deleted'
+  function active = 'modules/cx_feedback/queries/topics/all_active'
+  assign active_ids = active | map: 'id'
+  assign still = false
+  if active_ids contains rb.id
+    assign still = true
+  endif
+  function contract = 'modules/tests/assertions/not_true', contract: contract, value: still, object: null, field_name: 'not sent to the AI any more'
+  function r = 'modules/cx_feedback/commands/topics/delete', id: rb.id
+  function contract = 'modules/tests/assertions/not_valid_object', contract: contract, object: r, field_name: 'deleting twice'
+  function r = 'modules/cx_feedback/commands/topics/delete', id: ''
+  function contract = 'modules/tests/assertions/not_valid_object', contract: contract, object: r, field_name: 'blank id refused on delete'
+  # a deleted name can be reused
+  function rc = 'modules/cx_feedback/commands/topics/create', object: b
+  function contract = 'modules/tests/assertions/valid_object', contract: contract, object: rc, field_name: 'deleted name reusable'
+
+  function s1 = 'modules/cx_feedback/helpers/settings'
+  assign bumped = s1.dictionary_version | minus: v0
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: bumped, expected: 5, field_name: 'dictionary version bumped per change'
+
+  graphql _ = 'modules/cx_feedback/records/delete_all', table: 'modules/cx_feedback/cx_topic', filter: cf
+%}
