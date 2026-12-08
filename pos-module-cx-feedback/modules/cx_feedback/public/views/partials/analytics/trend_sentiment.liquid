@@ -1,0 +1,51 @@
+{% doc %}
+  Trends chart 2 (TRD-03): stacked bars of negative, neutral and positive
+  mentions per period. Hover/focus: period and the three counts.
+  @param {object} trends - queries/analytics/trends
+{% enddoc %}
+{% liquid
+  assign w = 1000
+  assign h = 240
+  assign left = 44
+  assign right = 44
+  assign top = 14
+  assign bottom = 36
+  assign pw = w | minus: left | minus: right
+  assign ph = h | minus: top | minus: bottom
+  assign n = trends.periods.size
+  assign slot = pw | times: 1.0 | divided_by: n
+  assign bw = slot | times: 0.6
+  assign half = bw | divided_by: 2.0
+  assign ymax = trends.max_mentions | at_least: 1
+  assign every = n | divided_by: 12 | plus: 1
+  assign base_y = top | plus: ph
+  assign mid = ymax | divided_by: 2.0 | round
+%}
+<svg class="pos-cx-svg" viewBox="0 0 {{ w | raw_escape_string }} {{ h | raw_escape_string }}" role="img" aria-labelledby="cx-tr2-h">
+  <line x1="{{ left | raw_escape_string }}" x2="{{ w | minus: right | raw_escape_string }}" y1="{{ top | raw_escape_string }}" y2="{{ top | raw_escape_string }}" class="pos-cx-grid"></line>
+  <line x1="{{ left | raw_escape_string }}" x2="{{ w | minus: right | raw_escape_string }}" y1="{{ base_y | raw_escape_string }}" y2="{{ base_y | raw_escape_string }}" class="pos-cx-axis"></line>
+  <text x="{{ left | minus: 8 | raw_escape_string }}" y="{{ top | plus: 4 | raw_escape_string }}" text-anchor="end">{{ ymax | raw_escape_string }}</text>
+  {% if mid > 0 and mid < ymax %}<text x="{{ left | minus: 8 | raw_escape_string }}" y="{{ ph | divided_by: 2.0 | plus: top | plus: 4 | raw_escape_string }}" text-anchor="end">{{ mid | raw_escape_string }}</text>{% endif %}
+  <text x="{{ left | minus: 8 | raw_escape_string }}" y="{{ base_y | plus: 4 | raw_escape_string }}" text-anchor="end">0</text>
+  {% for p in trends.periods %}
+    {% liquid
+      assign i = forloop.index0
+      assign x0 = slot | times: i | plus: left
+      assign cx = slot | divided_by: 2.0 | plus: x0
+      assign bx = cx | minus: half
+      assign hn = p.negative | times: ph | times: 1.0 | divided_by: ymax
+      assign hu = p.neutral | times: ph | times: 1.0 | divided_by: ymax
+      assign hp = p.positive | times: ph | times: 1.0 | divided_by: ymax
+      assign yn = base_y | minus: hn
+      assign yu = yn | minus: hu
+      assign yp = yu | minus: hp
+      assign tip = p.label | append: ' · Positive: ' | append: p.positive | append: ' · Neutral: ' | append: p.neutral | append: ' · Negative: ' | append: p.negative
+      assign mod = i | modulo: every
+    %}
+    {% if p.negative > 0 %}<rect x="{{ bx | round: 1 | raw_escape_string }}" y="{{ yn | round: 1 | raw_escape_string }}" width="{{ bw | round: 1 | raw_escape_string }}" height="{{ hn | round: 1 | raw_escape_string }}" class="pos-cx-f-neg"></rect>{% endif %}
+    {% if p.neutral > 0 %}<rect x="{{ bx | round: 1 | raw_escape_string }}" y="{{ yu | round: 1 | raw_escape_string }}" width="{{ bw | round: 1 | raw_escape_string }}" height="{{ hu | round: 1 | raw_escape_string }}" class="pos-cx-f-neu"></rect>{% endif %}
+    {% if p.positive > 0 %}<rect x="{{ bx | round: 1 | raw_escape_string }}" y="{{ yp | round: 1 | raw_escape_string }}" width="{{ bw | round: 1 | raw_escape_string }}" height="{{ hp | round: 1 | raw_escape_string }}" class="pos-cx-f-pos"></rect>{% endif %}
+    {% if mod == 0 %}<text x="{{ cx | round: 1 | raw_escape_string }}" y="{{ h | minus: 12 | raw_escape_string }}" text-anchor="middle">{{ p.label | remove: 'Week of ' | raw_escape_string }}</text>{% endif %}
+    <rect class="pos-cx-hit" x="{{ x0 | round: 1 | raw_escape_string }}" y="{{ top | raw_escape_string }}" width="{{ slot | round: 1 | raw_escape_string }}" height="{{ ph | raw_escape_string }}" tabindex="0" data-cx-tip="{{ tip | raw_escape_string }}" aria-label="{{ tip | raw_escape_string }}" data-cx-period="{{ p.key | raw_escape_string }}" data-positive="{{ p.positive | raw_escape_string }}" data-neutral="{{ p.neutral | raw_escape_string }}" data-negative="{{ p.negative | raw_escape_string }}"></rect>
+  {% endfor %}
+</svg>

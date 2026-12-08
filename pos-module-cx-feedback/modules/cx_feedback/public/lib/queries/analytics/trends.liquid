@@ -1,0 +1,118 @@
+{% doc %}
+  Trends tab series (CX-15, Product PRD §7.2) from the stats rows, one
+  period per day, ISO week (Monday start) or month of the instance time zone
+  (stat days are already local days). Periods without reviews are kept
+  (zero bar, no average).
+  With topics selected, a period counts the reviews that mention a selected
+  topic (per-topic stat rows; a review mentioning two selected topics counts
+  once per topic) and only the mentions of the selected topics.
+  Returns { periods: [{ key, label, from, to, reviews, avg, positive, neutral,
+  negative, mentions }], max_reviews, max_mentions, group, clamped }.
+  @param {string} from - YYYY-MM-DD
+  @param {string} to - YYYY-MM-DD
+  @param {object} [agencies] - Agency ids; blank = all
+  @param {object} [topics] - Topic ids; blank = all reviews
+  @param {string} [group] - day (default) | week | month
+{% enddoc %}
+{% liquid
+  assign groups = 'day,week,month' | split: ','
+  unless groups contains group
+    assign group = 'day'
+  endunless
+  assign out = { "periods": [], "max_reviews": 0, "max_mentions": 0, "group": null, "clamped": false }
+  assign out.group = group
+  assign keys = []
+  assign keys << from
+  assign keys << to
+  function ok = 'modules/cx_feedback/helpers/require_filter', values: keys
+  unless ok
+    return out
+  endunless
+
+  # at most ~10 years of days (a custom range could start in year 1)
+  assign start = from | append: ' 12:00' | to_time: 'UTC'
+  assign stop = to | append: ' 12:00' | to_time: 'UTC'
+  assign start_s = start | strftime: '%s' | plus: 0
+  assign stop_s = stop | strftime: '%s' | plus: 0
+  assign n_days = stop_s | minus: start_s | divided_by: 86400
+  if n_days > 3660
+    assign n_days = 3660
+    assign start = stop | add_to_time: -3660, 'd'
+    assign from = start | strftime: '%Y-%m-%d'
+    assign out.clamped = true
+  endif
+
+  function stats = 'modules/cx_feedback/queries/stats/range', from: from, to: to, agencies: agencies, topics: topics
+  assign use_topics = false
+  if topics != blank and topics.size > 0
+    assign use_topics = true
+  endif
+
+  assign periods = []
+  assign current = nil
+  for i in (0..n_days)
+    assign t = start | add_to_time: i, 'd'
+    assign day = t | strftime: '%Y-%m-%d'
+    case group
+      when 'week'
+        assign wd = t | strftime: '%u' | plus: 0
+        assign back = 1 | minus: wd
+        assign monday = t | add_to_time: back, 'd'
+        assign key = monday | strftime: '%Y-%m-%d'
+        assign label = monday | strftime: '%b %-d'
+        assign label = 'Week of ' | append: label
+      when 'month'
+        assign key = t | strftime: '%Y-%m'
+        assign label = t | strftime: '%b %Y'
+      else
+        assign key = day
+        assign label = t | strftime: '%b %-d'
+    endcase
+    if current == nil or current.key != key
+      if current != nil
+        assign periods << current
+      endif
+      assign current = { "key": null, "label": null, "from": null, "to": null, "reviews": 0, "score_sum": 0, "avg": null, "positive": 0, "neutral": 0, "negative": 0, "mentions": 0 }
+      assign current.key = key
+      assign current.label = label
+      assign current.from = day
+    endif
+    assign current.to = day
+    assign d = stats.days[day]
+    if d
+      if use_topics
+        for tp in d.topics
+          assign current.reviews = current.reviews | plus: tp[1].reviews
+          assign current.score_sum = current.score_sum | plus: tp[1].score_sum
+          assign current.positive = current.positive | plus: tp[1].positive
+          assign current.neutral = current.neutral | plus: tp[1].neutral
+          assign current.negative = current.negative | plus: tp[1].negative
+        endfor
+      else
+        assign current.reviews = current.reviews | plus: d.reviews
+        assign current.score_sum = current.score_sum | plus: d.score_sum
+        assign current.positive = current.positive | plus: d.positive
+        assign current.neutral = current.neutral | plus: d.neutral
+        assign current.negative = current.negative | plus: d.negative
+      endif
+    endif
+  endfor
+  if current != nil
+    assign periods << current
+  endif
+
+  for p in periods
+    assign p.mentions = p.positive | plus: p.neutral | plus: p.negative
+    if p.reviews > 0
+      assign p.avg = p.score_sum | times: 1.0 | divided_by: p.reviews | round: 2
+    endif
+    if p.reviews > out.max_reviews
+      assign out.max_reviews = p.reviews
+    endif
+    if p.mentions > out.max_mentions
+      assign out.max_mentions = p.mentions
+    endif
+  endfor
+  assign out.periods = periods
+  return out
+%}

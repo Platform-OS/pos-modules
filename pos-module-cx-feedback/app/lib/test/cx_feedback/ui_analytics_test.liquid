@@ -1,0 +1,96 @@
+{% doc %}
+  Drivers and Trends numbers (CX-14, CX-15) against a hand-calculated
+  fixture of 30 reviews written as stat rows (agency "uta", March 2001).
+  @param {object} contract - The test contract object
+{% enddoc %}
+{% liquid
+  function _ = 'cx_test/reset'
+
+  # 30 reviews over 4 days (one gap day), agency uta.
+  # day        reviews score_sum  pos neu neg
+  # 2001-03-05   10      40       5   1   4      (Mon, ISO week 10)
+  # 2001-03-07    8      24       3   1   4
+  # 2001-03-12    7      28       4   1   2      (Mon, ISO week 11)
+  # 2001-04-02    5      10       1   0   2      (April)
+  # topics (whole period): t1 10 = 6/1/3, t2 7 = 1/2/4, t3 2 = 0/0/2, t4 3 = 3/0/0  (+ others = 0)
+  assign rows = []
+  assign specs = '2001-03-05|_all|10|40|5|1|4,2001-03-07|_all|8|24|3|1|4,2001-03-12|_all|7|28|4|1|2,2001-04-02|_all|5|10|1|0|2,2001-03-05|utt1|4|16|3|0|1,2001-03-07|utt1|3|9|1|1|1,2001-03-12|utt1|3|12|2|0|1,2001-03-05|utt2|4|14|1|1|2,2001-03-07|utt2|2|5|0|0|2,2001-04-02|utt2|1|2|0|1|0,2001-03-12|utt3|1|2|0|0|1,2001-04-02|utt3|1|1|0|0|1,2001-03-07|utt4|2|9|2|0|0,2001-03-12|utt4|1|5|1|0|0' | split: ','
+  for s in specs
+    assign p = s | split: '|'
+    assign v = { "key": null, "day": null, "agency_id": "uta", "topic_id": null, "reviews": 0, "score_sum": 0, "positive": 0, "neutral": 0, "negative": 0 }
+    assign v.key = p[0] | append: '|uta|' | append: p[1]
+    assign v.day = p[0]
+    assign v.topic_id = p[1]
+    assign v.reviews = p[2] | plus: 0
+    assign v.score_sum = p[3] | plus: 0
+    assign v.positive = p[4] | plus: 0
+    assign v.neutral = p[5] | plus: 0
+    assign v.negative = p[6] | plus: 0
+    assign rec = { "table": "modules/cx_feedback/cx_stat_day", "properties": null }
+    assign rec.properties = v
+    assign rows << rec
+  endfor
+  graphql c = 'modules/cx_feedback/records/create_many', records: rows
+
+  assign ag = []
+  assign ag << 'uta'
+  function d = 'modules/cx_feedback/queries/analytics/drivers', from: '2001-03-01', to: '2001-04-30', agencies: ag, min_mentions: 3
+
+  # top topics: by mentions desc
+  assign top_ids = d.top | map: 'id' | join: ','
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: top_ids, expected: 'utt1,utt2,utt4,utt3', field_name: 'top topics order'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: d.top[0].mentions, expected: 10, field_name: 'top mentions t1'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: d.top[0].neg_pct, expected: 30, field_name: 't1 negative %'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: d.top[0].pos_pct, expected: 60, field_name: 't1 positive %'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: d.max_mentions, expected: 10, field_name: 'max mentions'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: d.top[1].mentions, expected: 7, field_name: 't2 mentions'
+
+  # most problematic: t2 57% (4 of 7), t1 30%; t3 (2 mentions) never; t4 has no negatives
+  assign prob = d.problematic | map: 'id' | join: ','
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: prob, expected: 'utt2,utt1', field_name: 'most problematic order'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: d.problematic[0].share_pct, expected: 57, field_name: 't2 negative share'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: d.problematic[0].share_count, expected: 4, field_name: 't2 negative count'
+  # most praised: t4 100%, t1 60%, t2 14%
+  assign praised = d.praised | map: 'id' | join: ','
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: praised, expected: 'utt4,utt1,utt2', field_name: 'most praised order'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: d.praised[2].share_pct, expected: 14, field_name: 't2 positive share'
+
+  # min mentions 2 lets t3 in (100% negative, ranked first)
+  function d2 = 'modules/cx_feedback/queries/analytics/drivers', from: '2001-03-01', to: '2001-04-30', agencies: ag, min_mentions: 2
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: d2.problematic[0].id, expected: 'utt3', field_name: 'min mentions respected'
+
+  # trends by day: 7 days 2001-03-05..11, gap days have zero reviews and no average
+  function t = 'modules/cx_feedback/queries/analytics/trends', from: '2001-03-05', to: '2001-03-11', agencies: ag, group: 'day'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: t.periods.size, expected: 7, field_name: 'day periods'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: t.periods[0].avg, expected: 4.0, field_name: 'day 1 average'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: t.periods[1].reviews, expected: 0, field_name: 'gap day reviews'
+  function contract = 'modules/tests/assertions/blank', contract: contract, object: t.periods[1], field_name: 'avg'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: t.periods[2].mentions, expected: 8, field_name: 'day 3 mentions'
+
+  # weeks (Monday start): week of 03-05 = 18 reviews, sum 64; week of 03-12 = 7
+  function t = 'modules/cx_feedback/queries/analytics/trends', from: '2001-03-01', to: '2001-03-18', agencies: ag, group: 'week'
+  assign keys = t.periods | map: 'key' | join: ','
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: keys, expected: '2001-02-26,2001-03-05,2001-03-12', field_name: 'ISO week keys'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: t.periods[1].reviews, expected: 18, field_name: 'week reviews'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: t.periods[1].avg, expected: 3.56, field_name: 'week average'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: t.periods[1].negative, expected: 8, field_name: 'week negatives'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: t.max_reviews, expected: 18, field_name: 'max reviews'
+
+  # months
+  function t = 'modules/cx_feedback/queries/analytics/trends', from: '2001-03-01', to: '2001-04-30', agencies: ag, group: 'month'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: t.periods.size, expected: 2, field_name: 'month periods'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: t.periods[0].reviews, expected: 25, field_name: 'March reviews'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: t.periods[1].label, expected: 'Apr 2001', field_name: 'month label'
+
+  # topic filter: only the selected topics' rows
+  assign tp = []
+  assign tp << 'utt2'
+  function t = 'modules/cx_feedback/queries/analytics/trends', from: '2001-03-01', to: '2001-04-30', agencies: ag, topics: tp, group: 'month'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: t.periods[0].reviews, expected: 6, field_name: 'topic-filtered reviews'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: t.periods[0].negative, expected: 4, field_name: 'topic-filtered negatives'
+
+  # blank range is refused (no unbounded read)
+  function t = 'modules/cx_feedback/queries/analytics/trends', from: '', to: '2001-04-30', agencies: ag
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: t.periods.size, expected: 0, field_name: 'blank from refused'
+  function _ = 'cx_test/reset'
+%}

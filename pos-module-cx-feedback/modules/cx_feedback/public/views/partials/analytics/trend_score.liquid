@@ -1,0 +1,78 @@
+{% doc %}
+  Trends chart 1 (TRD-02): average score per period as a line on the left
+  axis (1–5) and number of reviews as grey bars on the right axis. Periods
+  without reviews: zero bar and no point (the line breaks). Inline SVG;
+  every period has a focusable hit area with the values (data-cx-tip).
+  @param {object} trends - queries/analytics/trends
+{% enddoc %}
+{% liquid
+  assign w = 1000
+  assign h = 280
+  assign left = 44
+  assign right = 44
+  assign top = 14
+  assign bottom = 36
+  assign pw = w | minus: left | minus: right
+  assign ph = h | minus: top | minus: bottom
+  assign n = trends.periods.size
+  assign slot = pw | times: 1.0 | divided_by: n
+  assign bw = slot | times: 0.6
+  assign ymax = trends.max_reviews | at_least: 1
+  assign every = n | divided_by: 12 | plus: 1
+  assign base_y = top | plus: ph
+  assign path = ''
+  assign pen = 'M'
+%}
+<svg class="pos-cx-svg" viewBox="0 0 {{ w | raw_escape_string }} {{ h | raw_escape_string }}" role="img" aria-labelledby="cx-tr1-h">
+  {% for s in (1..5) %}
+    {% assign y = 5 | minus: s | times: ph | divided_by: 4.0 | plus: top %}
+    <line x1="{{ left | raw_escape_string }}" x2="{{ w | minus: right | raw_escape_string }}" y1="{{ y | raw_escape_string }}" y2="{{ y | raw_escape_string }}" class="pos-cx-grid"></line>
+    <text x="{{ left | minus: 8 | raw_escape_string }}" y="{{ y | plus: 4 | raw_escape_string }}" text-anchor="end">{{ s | raw_escape_string }}</text>
+  {% endfor %}
+  {% assign mid = ymax | divided_by: 2.0 | round %}
+  <text x="{{ w | minus: right | plus: 8 | raw_escape_string }}" y="{{ top | plus: 4 | raw_escape_string }}">{{ ymax | raw_escape_string }}</text>
+  {% if mid > 0 and mid < ymax %}<text x="{{ w | minus: right | plus: 8 | raw_escape_string }}" y="{{ ph | divided_by: 2.0 | plus: top | plus: 4 | raw_escape_string }}">{{ mid | raw_escape_string }}</text>{% endif %}
+  <text x="{{ w | minus: right | plus: 8 | raw_escape_string }}" y="{{ base_y | plus: 4 | raw_escape_string }}">0</text>
+  {% for p in trends.periods %}
+    {% liquid
+      assign i = forloop.index0
+      assign x0 = slot | times: i | plus: left
+      assign cx = slot | divided_by: 2.0 | plus: x0
+      assign bh = p.reviews | times: ph | divided_by: ymax | times: 1.0
+      assign by = base_y | minus: bh
+      assign half = bw | divided_by: 2.0
+      assign bx = cx | minus: half
+    %}
+    <rect x="{{ bx | round: 1 | raw_escape_string }}" y="{{ by | round: 1 | raw_escape_string }}" width="{{ bw | round: 1 | raw_escape_string }}" height="{{ bh | round: 1 | raw_escape_string }}" class="pos-cx-f-count"></rect>
+    {% if p.avg != blank %}
+      {% assign py = 5 | minus: p.avg | times: ph | divided_by: 4.0 | plus: top %}
+      {% assign cxr = cx | round: 1 %}
+      {% assign pyr = py | round: 1 %}
+      {% assign path = path | append: pen | append: ' ' | append: cxr | append: ' ' | append: pyr | append: ' ' %}
+      {% assign pen = 'L' %}
+    {% else %}
+      {% assign pen = 'M' %}
+    {% endif %}
+    {% assign mod = i | modulo: every %}
+    {% if mod == 0 %}<text x="{{ cx | round: 1 | raw_escape_string }}" y="{{ h | minus: 12 | raw_escape_string }}" text-anchor="middle">{{ p.label | remove: 'Week of ' | raw_escape_string }}</text>{% endif %}
+  {% endfor %}
+  {% if path != blank %}<path d="{{ path | raw_escape_string }}" class="pos-cx-line"></path>{% endif %}
+  {% for p in trends.periods %}
+    {% liquid
+      assign i = forloop.index0
+      assign x0 = slot | times: i | plus: left
+      assign cx = slot | divided_by: 2.0 | plus: x0
+      if p.avg != blank
+        assign avg_text = p.avg | round: 1
+      else
+        assign avg_text = '–'
+      endif
+      assign tip = p.label | append: ' · Average score: ' | append: avg_text | append: ' · Reviews: ' | append: p.reviews
+    %}
+    {% if p.avg != blank %}
+      {% assign py = 5 | minus: p.avg | times: ph | divided_by: 4.0 | plus: top %}
+      <circle cx="{{ cx | round: 1 | raw_escape_string }}" cy="{{ py | round: 1 | raw_escape_string }}" r="3.5" class="pos-cx-dot"></circle>
+    {% endif %}
+    <rect class="pos-cx-hit" x="{{ x0 | round: 1 | raw_escape_string }}" y="{{ top | raw_escape_string }}" width="{{ slot | round: 1 | raw_escape_string }}" height="{{ ph | raw_escape_string }}" tabindex="0" data-cx-tip="{{ tip | raw_escape_string }}" aria-label="{{ tip | raw_escape_string }}" data-cx-period="{{ p.key | raw_escape_string }}" data-reviews="{{ p.reviews | raw_escape_string }}" data-avg="{{ avg_text | raw_escape_string }}"></rect>
+  {% endfor %}
+</svg>
