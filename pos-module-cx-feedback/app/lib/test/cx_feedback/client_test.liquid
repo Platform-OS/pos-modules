@@ -1,0 +1,67 @@
+{% doc %}
+  Anthropic client error mapping (CX-05) with stubbed responses, and no key
+  or comment text in the logs.
+  @param {object} contract - The test contract object
+{% enddoc %}
+{% liquid
+  assign payload = { "model": "claude-haiku-5-5", "messages": [{ "role": "user", "content": "UT-SECRET-COMMENT-7731" }] }
+  assign cases = '200:ok,400:permanent,401:permanent,404:permanent,408:transient,429:transient,500:transient,529:transient' | split: ','
+  assign out = { "topics": [] }
+  for c in cases
+    assign parts = c | split: ':'
+    assign response = { "status": null, "body": null }
+    assign response.body = '{"type":"error","error":{"type":"x"}}'
+    assign response.status = parts[0] | plus: 0
+    if parts[0] == '200'
+      function response = 'cx_test/stub_message', output: out
+    else
+      export response, namespace: 'cx_feedback_anthropic_stub'
+    endif
+    function r = 'modules/cx_feedback/commands/anthropic/messages', payload: payload, log_ref: 'ut-client'
+    if parts[1] == 'ok'
+      function contract = 'modules/tests/assertions/true', contract: contract, value: r.ok, object: null, field_name: '200 ok'
+      function contract = 'modules/tests/assertions/equal', contract: contract, given: r.output.topics.size, expected: 0, field_name: '200 output parsed'
+    else
+      assign label = parts[0] | append: ' is ' | append: parts[1]
+      function contract = 'modules/tests/assertions/equal', contract: contract, given: r.error_type, expected: parts[1], field_name: label
+    endif
+  endfor
+
+  assign response = { "status": null, "body": null, "transport_error": "Timeout - did not respond" }
+  export response, namespace: 'cx_feedback_anthropic_stub'
+  function r = 'modules/cx_feedback/commands/anthropic/messages', payload: payload, log_ref: 'ut-client'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: r.error_type, expected: 'transient', field_name: 'timeout is transient'
+
+  function response = 'cx_test/stub_message', output: out, stop_reason: 'refusal'
+  function r = 'modules/cx_feedback/commands/anthropic/messages', payload: payload, log_ref: 'ut-client'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: r.error_type, expected: 'refusal', field_name: 'refusal'
+
+  function response = 'cx_test/stub_message', output: out, stop_reason: 'max_tokens'
+  function r = 'modules/cx_feedback/commands/anthropic/messages', payload: payload, log_ref: 'ut-client'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: r.error_type, expected: 'invalid_output', field_name: 'max_tokens is invalid_output'
+
+  assign response = { "status": 200, "body": null }
+  assign response.body = '{"stop_reason":"end_turn","content":[{"type":"text","text":"not json"}]}'
+  export response, namespace: 'cx_feedback_anthropic_stub'
+  function r = 'modules/cx_feedback/commands/anthropic/messages', payload: payload, log_ref: 'ut-client'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: r.error_type, expected: 'invalid_output', field_name: 'non-JSON output is invalid_output'
+
+  assign response = null
+  export response, namespace: 'cx_feedback_anthropic_stub'
+
+  # the log lines written above carry neither the key nor the comment
+  graphql logs = 'cx_test_helpers/recent_logs', type: 'cx_feedback anthropic'
+  assign leaked = false
+  assign key = context.constants['modules/cx_feedback/ANTHROPIC_API_KEY'] | default: 'sk-ant-'
+  for l in logs.admin_logs
+    if l.message contains 'UT-SECRET-COMMENT-7731' or l.message contains key or l.message contains 'sk-ant-'
+      assign leaked = true
+    endif
+  endfor
+  function contract = 'modules/tests/assertions/not_true', contract: contract, value: leaked, object: null, field_name: 'no key or comment in logs'
+  assign has_logs = false
+  if logs.admin_logs.size > 0
+    assign has_logs = true
+  endif
+  function contract = 'modules/tests/assertions/true', contract: contract, value: has_logs, object: null, field_name: 'client wrote log lines'
+%}

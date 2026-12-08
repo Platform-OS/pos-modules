@@ -1,0 +1,116 @@
+{% doc %}
+  Calls the Anthropic Messages API (CX-05) and maps the outcome. Never logs
+  the API key or the request/response body.
+
+  Returns { ok, status, error_type, body, output, usage, message_id, duration_ms }:
+  - error_type: null | not_configured | transient | permanent | refusal | invalid_output
+  - output: the parsed JSON object of the first text block (structured output)
+
+  Tests stub the call by exporting, in namespace cx_feedback_anthropic_stub,
+  response: { status, body, transport_error } or responses: { "<path>": {…} }.
+
+  @param {object} payload - The Messages API request body (hash)
+  @param {string} [path] - API path after /v1/ (default messages; messages/batches for backfill)
+  @param {string} [method] - POST (default) or GET (batch polling; payload ignored)
+  @param {number} [timeout] - Read timeout in seconds (default 60)
+  @param {string} [expect] - message (default: parse a Messages response), json (batch
+    endpoints: body parsed only) or text (batch results JSONL: raw text in result.text)
+  @param {string} [log_ref] - A reference (review id) written to the log line
+{% enddoc %}
+{% liquid
+  assign path = path | default: 'messages'
+  assign result = { "ok": false, "status": null, "error_type": null, "body": null, "output": null, "usage": null, "message_id": null, "duration_ms": 0 }
+  # test stub (request-scoped exports only): responses keyed by path, or one response
+  assign stubs = context.exports.cx_feedback_anthropic_stub
+  assign stub = stubs.responses[path] | default: stubs.response
+
+  assign key = context.constants['modules/cx_feedback/ANTHROPIC_API_KEY']
+  if key == blank and stub == blank
+    assign result.error_type = 'not_configured'
+    log result, type: 'cx_feedback anthropic not_configured'
+    return result
+  endif
+
+  assign timeout = timeout | default: 60
+  assign data = { "path": path, "version": "2026-10-21" }
+  assign template = 'modules/cx_feedback/anthropic_messages'
+  if method == 'GET'
+    assign template = 'modules/cx_feedback/anthropic_get'
+  endif
+  assign data.body_json = payload | json
+  assign options = { "timeout": timeout }
+  assign started = 'now' | to_time | strftime: '%s%L' | plus: 0
+
+  if stub != blank
+    assign status = stub.status
+    assign raw_body = stub.body
+    assign transport_error = stub.transport_error
+  else
+    # a timeout or connection failure raises instead of returning errors
+    try
+      graphql r = 'modules/cx_feedback/anthropic/send', template: template, data: data, options: options
+      assign status = r.api_call.response.status
+      assign raw_body = r.api_call.response.body
+      assign transport_error = r.api_call.errors.first.message | default: r.errors.first.message
+    catch e
+      assign status = null
+      assign transport_error = e.message | default: 'api call failed'
+    endtry
+  endif
+
+  assign finished = 'now' | to_time | strftime: '%s%L' | plus: 0
+  assign result.duration_ms = finished | minus: started
+  assign result.status = status
+
+  if transport_error != blank or status == blank
+    assign result.error_type = 'transient'
+    assign result.transport_error = transport_error | slice: 0, 200
+  else
+    assign status_i = status | plus: 0
+    if status_i == 200
+      if expect == 'text'
+        assign result.text = raw_body
+        assign result.ok = true
+      else
+        try
+          assign body = raw_body | parse_json
+        catch e
+          assign body = null
+        endtry
+        if expect == 'json'
+          assign result.body = body
+          if body != null
+            assign result.ok = true
+          else
+            assign result.error_type = 'invalid_output'
+          endif
+        else
+          function parsed = 'modules/cx_feedback/commands/anthropic/parse_message', body: body
+          assign result.body = body
+          assign result.usage = body.usage
+          assign result.message_id = body.id
+          assign result.ok = parsed.ok
+          assign result.error_type = parsed.error_type
+          assign result.output = parsed.output
+        endif
+      endif
+    elsif status_i == 408 or status_i == 409 or status_i == 429 or status_i >= 500
+      assign result.error_type = 'transient'
+    else
+      assign result.error_type = 'permanent'
+      try
+        assign err_body = raw_body | parse_json
+        assign result.api_error = err_body.error.type
+      catch e
+      endtry
+    endif
+  endif
+
+  assign log_line = { "ref": log_ref, "status": result.status, "error_type": result.error_type, "message_id": result.message_id, "model": payload.model, "usage": result.usage, "duration_ms": result.duration_ms, "api_error": result.api_error }
+  if result.ok
+    log log_line, type: 'cx_feedback anthropic'
+  else
+    log log_line, type: 'cx_feedback anthropic error'
+  endif
+  return result
+%}
