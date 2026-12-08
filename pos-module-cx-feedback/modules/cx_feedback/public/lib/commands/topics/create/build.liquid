@@ -1,0 +1,19 @@
+{% doc %}
+  @param {object} object - { name, description, examples }
+{% enddoc %}
+{% liquid
+  assign o = { "valid": false }
+  assign o.name = object.name | append: '' | replace_regex: '\s+', ' ' | strip
+  assign o.name_key = o.name | downcase
+  assign o.description = object.description | append: '' | strip
+  function examples = 'modules/cx_feedback/helpers/param_list', value: object.examples, max: 50
+  assign clean = []
+  for e in examples
+    assign s = e | strip
+    if s != blank
+      assign clean << s
+    endif
+  endfor
+  assign o.examples = clean
+  return o
+%}

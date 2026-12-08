@@ -1,0 +1,37 @@
+{% doc %}
+  Idempotent install step (CX-09), run by the generator and by tests:
+  stores the given settings (only what differs), creates the starter
+  dictionary when no topic exists, and makes sure the nightly stats job is
+  scheduled. Returns { topics_created, settings_written, nightly }.
+  @param {object} settings - Any of: model, property_keys ([{key,label}]), timezone, analysis_enabled
+{% enddoc %}
+{% liquid
+  assign out = { "topics_created": 0, "settings_written": [], "nightly": null }
+  assign allowed = 'model,property_keys,timezone,analysis_enabled,confidence_min' | split: ','
+  function current = 'modules/cx_feedback/helpers/settings'
+  for pair in settings
+    if allowed contains pair[0]
+      assign a = current[pair[0]] | json
+      assign b = pair[1] | json
+      if a != b
+        function _ = 'modules/cx_feedback/commands/settings/set', key: pair[0], value: pair[1]
+        assign out.settings_written << pair[0]
+      endif
+    endif
+  endfor
+
+  function existing = 'modules/cx_feedback/queries/topics/all'
+  if existing.size == 0
+    function starter = 'modules/cx_feedback/commands/install/starter_topics'
+    for t in starter
+      function r = 'modules/cx_feedback/commands/topics/create', object: t
+      if r.valid
+        assign out.topics_created = out.topics_created | plus: 1
+      endif
+    endfor
+  endif
+
+  function nightly = 'modules/cx_feedback/commands/stats/ensure_nightly'
+  assign out.nightly = nightly
+  return out
+%}

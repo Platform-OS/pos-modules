@@ -1,0 +1,37 @@
+{% doc %}
+  Install step (CX-09) is idempotent.
+  @param {object} contract - The test contract object
+{% enddoc %}
+{% liquid
+  function current = 'modules/cx_feedback/helpers/settings'
+  assign s = { "model": null, "timezone": null }
+  assign s.model = current.model
+  assign s.timezone = current.timezone
+  function before = 'modules/cx_feedback/queries/topics/all'
+  function r = 'modules/cx_feedback/commands/install/apply', settings: s
+  function after = 'modules/cx_feedback/queries/topics/all'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: r.topics_created, expected: 0, field_name: 'no topics created when the dictionary exists'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: after.size, expected: before.size, field_name: 'no duplicate topics'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: r.settings_written.size, expected: 0, field_name: 'unchanged settings not rewritten'
+  function contract = 'modules/tests/assertions/presence', contract: contract, object: r, field_name: 'nightly'
+
+  function starter = 'modules/cx_feedback/commands/install/starter_topics'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: starter.size, expected: 12, field_name: 'starter dictionary has 12 topics'
+
+  # duplicate topic names are refused (case-insensitive)
+  assign dup = { "name": null }
+  assign dup.name = after[0].name | upcase
+  function t = 'modules/cx_feedback/commands/topics/create', object: dup
+  function contract = 'modules/tests/assertions/not_valid_object', contract: contract, object: t, field_name: 'duplicate topic refused'
+  assign long = 'x' | append: '123456789012345678901234567890123456789012345678901234567890123456789012345678901'
+  assign lt = { "name": null }
+  assign lt.name = long
+  function t = 'modules/cx_feedback/commands/topics/create', object: lt
+  function contract = 'modules/tests/assertions/not_valid_object', contract: contract, object: t, field_name: 'name over 80 characters refused'
+
+  # import mode: upserts do not queue analysis
+  function _ = 'cx_test/reset'
+  function o = 'cx_test/review', external_id: 'i1'
+  function up = 'modules/cx_feedback/commands/reviews/upsert', object: o
+  function contract = 'modules/tests/assertions/not_true', contract: contract, value: up.analysis_queued, object: null, field_name: 'import mode queues nothing'
+%}
