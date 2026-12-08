@@ -1,0 +1,33 @@
+{% doc %}
+  Example host implementation of the module's access hook (not shipped).
+  The host decides who may open /cx-feedback: return true to allow; false,
+  nil or no implementation means 404.
+
+  Example rule: a signed-in user whose email is listed (comma-separated) in
+  the constant CX_FEEDBACK_EXAMPLE_ADMINS. Unit tests force an answer through
+  context.exports.cx_test_access.mode (allow | deny | missing).
+  @param {object} params - { user, permission }
+{% enddoc %}
+{% liquid
+  assign mode = context.exports.cx_test_access.mode
+  if mode == 'allow'
+    return true
+  elsif mode == 'deny'
+    return false
+  elsif mode == 'missing'
+    return nil
+  endif
+
+  if params.user.email == blank
+    return false
+  endif
+  assign admins = context.constants.CX_FEEDBACK_EXAMPLE_ADMINS | default: '' | downcase | split: ','
+  assign email = params.user.email | downcase
+  for a in admins
+    assign a = a | strip
+    if a == email
+      return true
+    endif
+  endfor
+  return false
+%}

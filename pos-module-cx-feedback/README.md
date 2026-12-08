@@ -1,0 +1,165 @@
+# CX Feedback (`cx_feedback`)
+
+AI topic and sentiment analysis of customer reviews for platformOS apps. Every review comment is
+tagged with topics from a dictionary the admins control, each with its own sentiment
+(positive / neutral / negative) and the quote that supports it. Admins get a Reviews list,
+Analytics (drivers, trends) and the Dictionary.
+
+The module calls the Anthropic Messages API directly from Liquid with **the installer's own API
+key**. Only the comment text is sent. Default model: `claude-haiku-5-5` (about $0.07–0.20 per
+1,000 reviews).
+
+- Dependencies: `core`, `common-styling`. Dev: `tests`.
+- Access: decided by the host through a hook; denied requests get 404.
+- Status: backend complete (CX-00 – CX-10); UI pages follow (CX-11+).
+
+## Install
+
+```bash
+pos-cli modules install cx_feedback
+pos-cli deploy <env>
+pos-cli generate run modules/cx_feedback/generators/install
+```
+
+The generator asks for the API key (sent through a 0600 temporary file, never on a command line,
+never printed), the model, the review property keys with labels, and the time zone. It creates
+the 12-topic starter dictionary when the dictionary is empty, schedules the nightly stats job and
+prints the host wiring steps. Running it again changes only what differs.
+
+## Host contract
+
+### 1. Access hook (required)
+
+`app/lib/hooks/hook_cx_feedback_can_access.liquid` receives `params.user` (context.current_user)
+and `params.permission`. Return `true` to allow. `false`, `nil` or no hook = 404 on every
+`/cx-feedback` URL.
+
+```liquid
+{% liquid
+  # e.g. DOB back-office users only
+  assign roles = params.user.roles | default: []
+  if roles contains 'backoffice' or roles contains 'admin'
+    return true
+  endif
+  return false
+%}
+```
+
+### 2. Review sync
+
+Call when a review is created or changed (idempotent; an unchanged review costs one read):
+
+```liquid
+function result = 'modules/cx_feedback/commands/reviews/upsert', object: {
+  "source": "tertius",               required (host system name)
+  "external_id": "12345",            required (host review id)
+  "agency_id": "77",                 required (part of every stats key)
+  "score": 4, "score_max": 5,        score required, integer 1..score_max; score_max default 5 (max 10)
+  "reviewed_at": "2026-12-04T15:20:00Z",   required, ISO 8601 with time (a bare date means 12:00 UTC)
+  "comment": "…", "customer_name": "…", "agency_name": "…",
+  "project_number": "7391", "inspector_name": "…",
+  "properties": { "ward": "6", "permit": "B2611-0482" }   only configured keys are kept
+}
+→ { valid, errors, review_id, changed, analysis_queued }
+```
+
+- A new review or a changed comment is analysed in the background (typically 1–3 s).
+- Display-only changes (agency name, inspector…) are stored without a new analysis.
+- Blank comment → status `no_text` (no API call).
+
+When a review is deleted in the host:
+
+```liquid
+function result = 'modules/cx_feedback/commands/reviews/remove', source: 'tertius', external_id: '12345'
+→ { removed, review_id }
+```
+
+### 3. Importing existing reviews
+
+```liquid
+function _ = 'modules/cx_feedback/commands/install/import_started'   # no per-review jobs
+# … upsert every existing review (paged) …
+function _ = 'modules/cx_feedback/commands/install/import_finished'  # rebuilds stats, starts the backfill
+```
+
+The backfill sends up to 500 pending reviews as live calls (jobs of 20); more go through the
+Message Batches API (50% price, polled every 5 minutes). Progress: `settings.backfill`.
+
+## Settings (`helpers/settings`, stored in `cx_setting`)
+
+| Key | Default | Meaning |
+|---|---|---|
+| `model` | `claude-haiku-5-5` | Model id |
+| `property_keys` | `[]` | `[{ key, label }]` in display order; empty = keep every key |
+| `timezone` | `UTC` | Day boundaries for filters and stats |
+| `analysis_enabled` | `true` | `false` stops sending (reviews stay pending, banner) |
+| `confidence_min` | `0.5` | Mentions below it are dropped |
+| `dictionary_version` | `1` | Bumped on every dictionary change |
+| `import_mode` | `false` | Set by import_started / import_finished |
+| `backfill`, `nightly`, `stats_heartbeat` | – | Job state |
+
+The API key is the constant `modules/cx_feedback/ANTHROPIC_API_KEY`, never a setting.
+
+## Events
+
+| Event | Payload | Consumer |
+|---|---|---|
+| `cx_feedback_review_pending` | review_id | analysis (`commands/analysis/run`) |
+| `cx_feedback_review_analysed` | review_id, day, agency_id, previous_day, previous_agency_id | stats recount (30 s, coalesced) |
+| `cx_feedback_review_removed` | review_id, day, agency_id | stats recount |
+
+Hosts may add their own consumers (`lib/consumers/<event>/<name>.liquid`).
+
+## Contract for the UI pages (CX-11+)
+
+Pages start with the gate and read data only through these queries:
+
+```liquid
+{% liquid
+  # platformos-check-disable ConvertIncludeToRender, UnreachableCode
+  include 'modules/cx_feedback/helpers/require_access', permission: 'cx_feedback.reviews.view'
+  include 'modules/cx_feedback/helpers/require_csrf'          # POST pages only
+  # platformos-check-enable ConvertIncludeToRender, UnreachableCode
+  function filters = 'modules/cx_feedback/helpers/filters_from_params', params: context.params
+  function page    = 'modules/cx_feedback/queries/reviews/search', filters: filters, per_page: 20
+  function chips   = 'modules/cx_feedback/queries/reviews/mentions', review_ids: ids
+  function summary = 'modules/cx_feedback/queries/reviews/summary', filters: filters
+  function stats   = 'modules/cx_feedback/queries/stats/range', from: filters.from, to: filters.to, agencies: filters.agencies
+  function banner  = 'modules/cx_feedback/helpers/config_status'        # null | not_configured | disabled
+%}
+```
+
+**URL parameters** (`helpers/filters_from_params`): `range=7d|30d|90d|12m|all` (default 30d) or
+`from=YYYY-MM-DD&to=YYYY-MM-DD`; `score[]`; `agency[]`; `topic[]` (topic record ids);
+`sentiment[]=positive|neutral|negative`; `prop[<key>][]` (configured keys only); `q`;
+`cursor=<reviewed_at ISO>|<id>`. Normalised result:
+`{ range, from, to, scores, agencies, topics, sentiments, props, q, cursor }`.
+OR within a filter, AND between filters; topic + sentiment together match the pair.
+`q` matches every word in the comment and the customer name (case and accents ignored).
+
+| Query | Returns |
+|---|---|
+| `queries/reviews/search` (filters, per_page ≤ 100) | `{ results, total_entries, next_cursor }`, newest first, keyset paging. Take the total from the first page. Review fields: see `graphql/reviews/search.graphql` (`properties` is a hash; show it in `settings.property_keys` order with the labels). |
+| `queries/reviews/mentions` (review_ids) | `{ "<review id>": [{ topic_id, topic_name, sentiment, quote }] }` (topic_name is a snapshot, so deleted/renamed topics still show) |
+| `queries/reviews/summary` (filters) | `{ reviews, avg_score, scores: {"1".."5"}, mentions: { positive, neutral, negative, total } }` — 8 count queries (see D-04) |
+| `queries/review_topics/count` (filters, sentiment) | number |
+| `queries/stats/range` (from, to, agencies, topics) | `{ totals: { reviews, score_sum, score_1..5, positive, neutral, negative, mentions, avg_score }, topics: { id: { reviews, score_sum, positive, neutral, negative, mentions } }, days: { "YYYY-MM-DD": { …totals, topics: {…} } }, rows }`; blank agencies = all agencies |
+| `queries/topics/all_active`, `queries/topics/all` (status) | `[{ id, name, name_key, description, examples, status, position }]` |
+| `queries/analysis/status` | `{ analysed, pending, failed, no_text, stale_pending, failed_display, configured, analysis_enabled, banner, heartbeat_at, heartbeat_stale, backfill }` |
+| `commands/topics/create` (object: { name, description, examples }) | `{ valid, errors, id }` (Build/Check/Execute; unique name, ≤ 80 chars) |
+
+Endpoints shipped: `POST /cx-feedback/analysis/retry` (CSRF; `respond=json` → `{"ok":true}`,
+otherwise redirect to `/cx-feedback/dictionary?retry=queued`).
+
+## Development
+
+```bash
+cp ../.pos .                         # or pos-cli env add
+./tests/data/seed/seed.sh cx-dev --keep-data
+npm run test:static                  # ci-static.sh
+npm run test:unit -- cx-dev          # every Liquid unit test, one request each
+npm run pw-tests                     # Playwright
+```
+
+Decisions: `backlog/decisions`. Live AI check (manual, ≤ 20 calls): upsert the comments in
+`tests/fixtures/comments.json` on the dev instance and compare with `expected`.
