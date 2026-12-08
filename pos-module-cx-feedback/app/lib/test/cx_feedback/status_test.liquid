@@ -1,0 +1,34 @@
+{% doc %}
+  Status strip data and Retry failed (CX-07).
+  @param {object} contract - The test contract object
+{% enddoc %}
+{% liquid
+  function _ = 'cx_test/reset'
+  assign ov = { "comment": "Will fail." }
+  function o = 'cx_test/review', external_id: 's1', overrides: ov
+  function up = 'modules/cx_feedback/commands/reviews/upsert', object: o
+  function _ = 'modules/cx_feedback/commands/analysis/mark', review_id: up.review_id, status: 'failed', error: 'permanent', attempts: 1
+
+  function st = 'modules/cx_feedback/queries/analysis/status'
+  assign has_failed = false
+  if st.failed > 0
+    assign has_failed = true
+  endif
+  function contract = 'modules/tests/assertions/true', contract: contract, value: has_failed, object: null, field_name: 'failed counted'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: st.configured, expected: true, field_name: 'key configured'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: st.banner, expected: null, field_name: 'no banner'
+  assign sum_ok = false
+  assign expected_display = st.failed | plus: st.stale_pending
+  if st.failed_display == expected_display
+    assign sum_ok = true
+  endif
+  function contract = 'modules/tests/assertions/true', contract: contract, value: sum_ok, object: null, field_name: 'stale pending shown as failed'
+
+  # analysis disabled so the jobs retry queues do not call the API
+  function _ = 'modules/cx_feedback/commands/settings/set', key: 'analysis_enabled', value: false
+  function n = 'modules/cx_feedback/commands/analysis/retry_failed'
+  function rv = 'modules/cx_feedback/queries/reviews/find', id: up.review_id
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: rv.analysis_status, expected: 'pending', field_name: 'retry moves failed back to pending'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: rv.analysis_error, expected: nil, field_name: 'error cleared'
+  function _ = 'modules/cx_feedback/commands/settings/set', key: 'analysis_enabled', value: true
+%}

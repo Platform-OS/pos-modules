@@ -1,0 +1,15 @@
+{% doc %}
+  Ids of pending reviews untouched for 15 minutes (not those waiting in a
+  Message Batch). Background use only (pages through all).
+{% enddoc %}
+{% liquid
+  assign cutoff = 'now' | to_time | add_to_time: -15, 'm' | to_time: 'UTC' | strftime: '%Y-%m-%dT%H:%M:%SZ'
+  assign f = { "table": { "value": "modules/cx_feedback/cx_review" }, "updated_at": { "lt": null }, "properties": [{ "name": "analysis_status", "value": "pending" }, { "name": "analysis_error", "not_value": "batched" }] }
+  assign f.updated_at.lt = cutoff
+  function rows = 'modules/cx_feedback/helpers/fetch_all', query: 'modules/cx_feedback/reviews/ids', filter: f
+  assign ids = []
+  for r in rows
+    assign ids << r.id
+  endfor
+  return ids
+%}

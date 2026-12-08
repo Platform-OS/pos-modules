@@ -1,0 +1,19 @@
+{% doc %}
+  Queues analysis jobs of 20 reviews each, spread 6 seconds apart so a large
+  queue does not hit the API rate limit at once. Returns the number of jobs.
+  @param {object} ids - Review ids
+{% enddoc %}
+{% liquid
+  assign jobs = 0
+  assign chunk = []
+  for rid in ids
+    assign chunk << rid
+    if chunk.size == 20 or forloop.last
+      assign delay = jobs | times: 0.1
+      background _job = 'modules/cx_feedback/commands/analysis/run_batch', review_ids: chunk, delay: delay, priority: 'default', max_attempts: 1
+      assign jobs = jobs | plus: 1
+      assign chunk = []
+    endif
+  endfor
+  return jobs
+%}

@@ -1,0 +1,16 @@
+{% doc %}
+  Cheap check for the banner on every module page (no queries beyond the
+  memoised settings): returns null, 'not_configured' (no API key) or
+  'disabled' (analysis_enabled false).
+{% enddoc %}
+{% liquid
+  assign key = context.constants['modules/cx_feedback/ANTHROPIC_API_KEY']
+  if key == blank
+    return 'not_configured'
+  endif
+  function settings = 'modules/cx_feedback/helpers/settings'
+  if settings.analysis_enabled == false
+    return 'disabled'
+  endif
+  return null
+%}
