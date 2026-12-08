@@ -1,0 +1,35 @@
+---
+slug: cx-example/sign-in
+method: post
+layout: ''
+---
+{% doc %}
+  Example app only (not shipped): signs in the e2e/demo admin for
+  Playwright and browser checks. Needs the token stored in the constant
+  CX_FEEDBACK_EXAMPLE_LOGIN_TOKEN (set by tests/data/seed/seed.sh; at least
+  24 characters). The admin's email must be listed in
+  CX_FEEDBACK_EXAMPLE_ADMINS for the access hook to let it in.
+  POST token=<token>[&as=other] (+ authenticity_token from GET /cx-example/sign-in) — `as=other` signs in a user without access.
+{% enddoc %}
+{% liquid
+  assign expected = context.constants.CX_FEEDBACK_EXAMPLE_LOGIN_TOKEN | append: ''
+  assign given = context.params.token | append: ''
+  if expected.size < 24 or given != expected
+    response_status 404
+    echo 'Not found'
+    break
+  endif
+  assign email = 'cx-e2e-admin@example.com'
+  if context.params.as == 'other'
+    assign email = 'cx-e2e-other@example.com'
+  endif
+  graphql r = 'cx_example/user_find', email: email
+  assign user = r.users.results.first
+  if user == blank
+    assign password = 'now' | to_time | strftime: '%s%L' | digest: 'sha256' | append: expected | digest: 'sha256'
+    graphql c = 'cx_example/user_create', email: email, password: password
+    assign user = c.user
+  endif
+  sign_in user_id: user.id
+  redirect_to '/cx-feedback/reviews'
+%}

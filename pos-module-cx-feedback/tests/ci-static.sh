@@ -47,10 +47,11 @@ if [ -n "$PARTIAL_DATA" ]; then
   echo "ci-static: partials calling queries, commands or GraphQL (pass the data in):"; echo "$PARTIAL_DATA"; FAIL=1
 fi
 
-# 5. html_safe in partials and layouts only after `json`.
-UNSAFE=$(grep -rnE 'html_safe' "$ROOT/views/partials" "$ROOT/views/layouts" 2>/dev/null | grep -vE 'json \| html_safe' || true)
+# 5. html_safe in views only after `json`; user text is printed with `raw_escape_string` (escaped
+#    once whatever the host's output mode, escape or sanitize: never as markup).
+UNSAFE=$(grep -rnE 'html_safe' "$ROOT/views" 2>/dev/null | grep -vE 'json \| html_safe' || true)
 if [ -n "$UNSAFE" ]; then
-  echo "ci-static: html_safe on something other than JSON (render a partial instead):"; echo "$UNSAFE"; FAIL=1
+  echo "ci-static: html_safe on something other than escape or json output:"; echo "$UNSAFE"; FAIL=1
 fi
 
 # 6. The API key is read only where allowed.

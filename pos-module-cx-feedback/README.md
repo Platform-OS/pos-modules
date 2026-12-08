@@ -11,7 +11,7 @@ key**. Only the comment text is sent. Default model: `claude-haiku-5-5` (about $
 
 - Dependencies: `core`, `common-styling`. Dev: `tests`.
 - Access: decided by the host through a hook; denied requests get 404.
-- Status: backend complete (CX-00 – CX-10); UI pages follow (CX-11+).
+- Status: backend (CX-00 – CX-10) and UI pages (CX-11 – CX-16) complete; host integration in CX-17.
 
 ## Install
 
@@ -89,6 +89,7 @@ Message Batches API (50% price, polled every 5 minutes). Progress: `settings.bac
 
 | Key | Default | Meaning |
 |---|---|---|
+| `app_title` | `CX Feedback` | Product name in the page titles (e.g. `TP CX Feedback`) |
 | `model` | `claude-haiku-5-5` | Model id |
 | `property_keys` | `[]` | `[{ key, label }]` in display order; empty = keep every key |
 | `timezone` | `UTC` | Day boundaries for filters and stats |
@@ -150,6 +151,26 @@ OR within a filter, AND between filters; topic + sentiment together match the pa
 
 Endpoints shipped: `POST /cx-feedback/analysis/retry` (CSRF; `respond=json` → `{"ok":true}`,
 otherwise redirect to `/cx-feedback/dictionary?retry=queued`).
+
+## UI pages (CX-11 – CX-16)
+
+| Path | Permission | |
+|---|---|---|
+| `/cx-feedback` → `/cx-feedback/reviews` | `cx_feedback.reviews.view` | filters, search, cards, infinite scroll (`/cx-feedback/reviews/items`) |
+| `/cx-feedback/reviews/values.json` | `cx_feedback.reviews.view` | type-ahead for agency / property options |
+| `/cx-feedback/analytics/drivers`, `/trends` | `cx_feedback.analytics.view` | from `cx_stat_day` rows |
+| `/cx-feedback/dictionary` (+ POST `/dictionary/topics`, CSRF) | `cx_feedback.dictionary.manage` | topics, status strip |
+| POST `/cx-feedback/analysis/retry` (CSRF) | `cx_feedback.analysis.retry` | Retry failed |
+
+Every page works without JavaScript (GET forms, `<details>`, `<dialog>`); `pos-cx.js` swaps the
+`[data-cx-swap]` regions and keeps the URL in step, so every view can be bookmarked.
+
+**Embedding.** Add `?embed=1` to any page: no module bar, and the page posts
+`{ type: 'cx:resize', height }` and `{ type: 'cx:url', url }` to a same-origin parent. Responses
+send `X-Frame-Options: SAMEORIGIN`. Output is escaped in both host output modes (D-09).
+
+**Filter options** come from `cx_facet` rows, kept up to date on every upsert and rebuilt after
+an import (`commands/facets/rebuild`, queued by `import_finished`).
 
 ## Development
 

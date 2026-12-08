@@ -4,5 +4,5 @@
 
 The same-origin iframe inside the Accela MP React route needs the Accela MP instance and is
 tested in CX-17. The module side is ready for either option: every response sends
-`X-Frame-Options: SAMEORIGIN`; layouts `cx` and `cx_embed` are part of the UI tickets.
+`X-Frame-Options: SAMEORIGIN`; the UI uses one layout `cx` with `?embed=1` (D-09).
 Fallback (Technical PRD §16): module shell through a host layout hook.

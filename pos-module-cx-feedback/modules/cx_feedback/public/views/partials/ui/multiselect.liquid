@@ -1,0 +1,68 @@
+{% doc %}
+  Multiselect with type-ahead (CX-11): selected values as removable tags, a
+  search box filtering the options, and checkboxes (keyboard: Tab to the
+  search box and the options, Space to toggle). Works without JS as a plain
+  checkbox list. With `more` and `remote`, typing also asks the server for
+  values beyond the first page.
+  @param {string} id - Element id
+  @param {string} name - Input name, e.g. agency[]
+  @param {string} label - Visible label
+  @param {object} options - [{ value, label, count? }]
+  @param {object} [selected] - Selected values
+  @param {object} [labels] - value → label for selected values missing from options
+  @param {string} [placeholder] - Search placeholder
+  @param {boolean} [more] - More values exist on the server
+  @param {string} [remote] - JSON endpoint for type-ahead (?q=)
+  @param {string} [clear_url] - "Clear" link
+  @param {boolean} [sublabel] - Smaller label (properties)
+  @param {string} [all_label] - Closed-state text with nothing selected (default "All")
+{% enddoc %}
+{% liquid
+  assign selected = selected | default: []
+  assign summary = all_label | default: 'All'
+  if selected.size == 1
+    assign v = selected.first
+    assign summary = labels[v] | default: v
+    for o in options
+      if o.value == v
+        assign summary = o.label
+      endif
+    endfor
+  elsif selected.size > 1
+    assign summary = selected.size | append: ' selected'
+  endif
+%}
+<div class="pos-cx-ms" id="{{ id | raw_escape_string }}" data-cx-ms data-cx-name="{{ name | raw_escape_string }}"{% if more %} data-cx-more{% endif %}{% if remote %} data-cx-remote="{{ remote | raw_escape_string }}"{% endif %}>
+  <div class="pos-cx-fg-head">
+    <span class="{% if sublabel %}pos-cx-sublabel{% else %}pos-cx-label{% endif %}" id="{{ id | raw_escape_string }}-label">{{ label | raw_escape_string }}</span>
+    {% if clear_url and selected.size > 0 %}<a class="pos-cx-link" href="{{ clear_url | raw_escape_string }}">Clear<span class="pos-cx-sr"> {{ label | raw_escape_string }}</span></a>{% endif %}
+  </div>
+  <details class="pos-cx-dd" id="{{ id | raw_escape_string }}-dd">
+  <summary class="pos-cx-select" aria-describedby="{{ id | raw_escape_string }}-label">{{ summary | raw_escape_string }}</summary>
+  <div class="pos-cx-dd-panel">
+  <input class="pos-cx-input pos-cx-input--search" type="search" id="{{ id | raw_escape_string }}-q" name="ms_q_{{ id | raw_escape_string }}" placeholder="{{ placeholder | default: 'Search…' | raw_escape_string }}" aria-label="Search {{ label | raw_escape_string }}" autocomplete="off" data-cx-ms-search aria-controls="{{ id | raw_escape_string }}-list">
+  <div class="pos-cx-ms-list" id="{{ id | raw_escape_string }}-list" role="group" aria-labelledby="{{ id | raw_escape_string }}-label">
+    {%- for v in selected -%}
+      {%- assign idx = forloop.index -%}
+      {%- assign l = labels[v] | default: v -%}
+      {%- for o in options -%}{%- if o.value == v -%}{%- assign l = o.label -%}{%- endif -%}{%- endfor -%}
+      <label class="pos-cx-check" data-label="{{ l | downcase | raw_escape_string }}"><input type="checkbox" id="{{ id | raw_escape_string }}-o{{ idx | raw_escape_string }}" name="{{ name | raw_escape_string }}" value="{{ v | raw_escape_string }}" checked> {{ l | raw_escape_string }}</label>
+    {%- endfor -%}
+    {%- for o in options -%}
+      {%- if selected contains o.value -%}{%- continue -%}{%- endif -%}
+      <label class="pos-cx-check" data-label="{{ o.label | downcase | raw_escape_string }}"><input type="checkbox" id="{{ id | raw_escape_string }}-p{{ forloop.index | raw_escape_string }}" name="{{ name | raw_escape_string }}" value="{{ o.value | raw_escape_string }}"> {{ o.label | raw_escape_string }}{% if o.count != nil %}<span class="pos-cx-count">{{ o.count | raw_escape_string }}</span>{% endif %}</label>
+    {%- endfor -%}
+    <p class="pos-cx-ms-note" data-cx-ms-empty hidden>No matches</p>
+  </div>
+  {% if more %}<p class="pos-cx-ms-note">Showing the first {{ options.size | raw_escape_string }} values. Type to search all.</p>{% endif %}
+  </div>
+  </details>
+  <div class="pos-cx-ms-tags" aria-label="Selected {{ label | raw_escape_string }}">
+    {%- for v in selected -%}
+      {%- assign idx = forloop.index -%}
+      {%- assign l = labels[v] | default: v -%}
+      {%- for o in options -%}{%- if o.value == v -%}{%- assign l = o.label -%}{%- endif -%}{%- endfor -%}
+      <span class="pos-cx-tag">{{ l | raw_escape_string }}<button type="button" data-cx-untag="{{ id | raw_escape_string }}-o{{ idx | raw_escape_string }}" aria-label="Remove {{ l | raw_escape_string }}">×</button></span>
+    {%- endfor -%}
+  </div>
+</div>

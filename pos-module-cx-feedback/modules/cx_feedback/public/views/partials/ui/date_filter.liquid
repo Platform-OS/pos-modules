@@ -1,0 +1,24 @@
+{% doc %}
+  Date filter: presets and a custom range (two date inputs, start and end
+  inclusive). Part of a GET filter form.
+  @param {object} filters - Output of helpers/filters_from_params
+  @param {string} id - Id prefix
+{% enddoc %}
+{% liquid
+  assign presets = '7d|Last 7 days,30d|Last 30 days,90d|Last 90 days,year|This year,12m|Last 12 months' | split: ','
+  assign current = filters.range | default: '30d'
+%}
+<label class="pos-cx-label" for="{{ id | raw_escape_string }}-range">Date</label>
+<select class="pos-cx-select" id="{{ id | raw_escape_string }}-range" name="range">
+  {% for p in presets %}
+    {% assign kv = p | split: '|' %}
+    {% if kv[0] == '12m' and current != '12m' %}{% continue %}{% endif %}
+    <option value="{{ kv[0] | raw_escape_string }}"{% if current == kv[0] %} selected{% endif %}>{{ kv[1] | raw_escape_string }}</option>
+  {% endfor %}
+  {% if current == 'all' %}<option value="all" selected>All time</option>{% endif %}
+  <option value="custom"{% if current == 'custom' %} selected{% endif %}>Custom range…</option>
+</select>
+<div class="pos-cx-dates" data-cx-dates{% if current != 'custom' %} hidden{% endif %}>
+  <div><label for="{{ id | raw_escape_string }}-from">From</label><input type="date" autocomplete="off" id="{{ id | raw_escape_string }}-from" name="from" value="{% if current == 'custom' %}{{ filters.from | raw_escape_string }}{% endif %}"></div>
+  <div><label for="{{ id | raw_escape_string }}-to">To</label><input type="date" autocomplete="off" id="{{ id | raw_escape_string }}-to" name="to" value="{% if current == 'custom' %}{{ filters.to | raw_escape_string }}{% endif %}"></div>
+</div>

@@ -1,0 +1,42 @@
+{% doc %}
+  Module layout (CX-11). Full mode: a slim module bar with Reviews,
+  Analytics and Dictionary for standalone use. Embed mode (`embed=1`, the
+  page inside the host shell's iframe): no module bar; pos-cx.js posts
+  cx:resize and cx:url to the parent. Pages set the browser title with
+  content_for 'cx_title'.
+{% enddoc %}
+{% liquid
+  assign embed = false
+  if context.params.embed == '1'
+    assign embed = true
+  endif
+  function settings = 'modules/cx_feedback/helpers/settings'
+  assign app_title = settings.app_title | default: 'CX Feedback'
+  assign path = context.location.pathname
+%}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>{% yield 'cx_title' %} · {{ app_title | raw_escape_string }}</title>
+  <link rel="stylesheet" href="{{ 'modules/common-styling/style/pos-config.css' | asset_url }}">
+  <link rel="stylesheet" href="{{ 'modules/cx_feedback/pos-cx.css' | asset_url }}">
+</head>
+<body class="pos-cx pos-cx-body{% if embed %} pos-cx-embed{% endif %}">
+  {% unless embed %}
+    <nav class="pos-cx-shell" aria-label="{{ app_title | raw_escape_string }}">
+      <strong>{{ app_title | raw_escape_string }}</strong>
+      <a href="/cx-feedback/reviews"{% if path contains '/cx-feedback/reviews' %} aria-current="page"{% endif %}>Reviews</a>
+      <a href="/cx-feedback/analytics/drivers"{% if path contains '/cx-feedback/analytics' %} aria-current="page"{% endif %}>Analytics</a>
+      <a href="/cx-feedback/dictionary"{% if path contains '/cx-feedback/dictionary' %} aria-current="page"{% endif %}>Dictionary</a>
+    </nav>
+  {% endunless %}
+  <main class="pos-cx-main" id="pos-cx-main">
+    {{ content_for_layout }}
+  </main>
+  <div class="pos-cx-toast" role="status" aria-live="polite" data-cx-toast hidden></div>
+  <script src="{{ 'modules/cx_feedback/pos-cx.js' | asset_url }}" defer></script>
+</body>
+</html>
