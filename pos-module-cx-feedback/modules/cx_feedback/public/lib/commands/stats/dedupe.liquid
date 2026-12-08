@@ -1,0 +1,47 @@
+{% doc %}
+  Removes duplicate stat rows (same key) in a day range, keeping one row per
+  key: the latest counted_at, then the highest id. Recount jobs for two
+  agencies of the same day run concurrently and both rewrite that day's
+  "_all" rows, so the delete-then-create in replace_rows can leave two rows
+  for one key (found on cx-module, CX-17). Every job that runs this picks
+  the same keeper, so concurrent runs agree. Returns the number deleted.
+  @param {string} day_from - YYYY-MM-DD
+  @param {string} day_to - YYYY-MM-DD
+{% enddoc %}
+{% liquid
+  assign keys = []
+  assign keys << day_from
+  assign keys << day_to
+  function ok = 'modules/cx_feedback/helpers/require_filter', values: keys
+  unless ok
+    return 0
+  endunless
+  assign f = { "table": { "value": "modules/cx_feedback/cx_stat_day" }, "properties": [{ "name": "day", "range": { "gte": null, "lte": null } }] }
+  assign f.properties[0].range.gte = day_from
+  assign f.properties[0].range.lte = day_to
+  function rows = 'modules/cx_feedback/helpers/fetch_all', query: 'modules/cx_feedback/stats/search', filter: f
+
+  assign keeper = {}
+  for row in rows
+    assign current = keeper[row.key]
+    if current == blank
+      assign keeper[row.key] = row
+    else
+      assign row_id = row.id | plus: 0
+      assign cur_id = current.id | plus: 0
+      if row.counted_at > current.counted_at or row.counted_at == current.counted_at and row_id > cur_id
+        assign keeper[row.key] = row
+      endif
+    endif
+  endfor
+
+  assign deleted = 0
+  for row in rows
+    assign k = keeper[row.key]
+    if k.id != row.id
+      graphql d = 'modules/cx_feedback/records/delete', table: 'modules/cx_feedback/cx_stat_day', id: row.id
+      assign deleted = deleted | plus: 1
+    endif
+  endfor
+  return deleted
+%}

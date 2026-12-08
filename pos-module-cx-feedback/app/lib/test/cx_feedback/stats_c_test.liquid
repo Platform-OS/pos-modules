@@ -1,0 +1,39 @@
+{% doc %}
+  Stats engine: duplicate rows for one key (two concurrent recounts of the
+  same day, seen on cx-module in CX-17) are removed, keeping the latest
+  counted_at; stats/range then counts the day once.
+  @param {object} contract - The test contract object
+{% enddoc %}
+{% liquid
+  assign day = '2001-05-06'
+  assign key = day | append: '|_all|_all'
+  assign stamps = '2026-01-01T10:00:00.000Z,2026-01-01T10:00:02.000Z,2026-01-01T10:00:01.000Z' | split: ','
+  assign recs = []
+  for at in stamps
+    assign p = { "key": null, "day": null, "agency_id": "_all", "topic_id": "_all", "reviews": 2, "score_sum": 8, "score_4": 2, "counted_at": null }
+    assign p.key = key
+    assign p.day = day
+    assign p.counted_at = at
+    if forloop.index == 2
+      assign p.reviews = 3
+      assign p.score_sum = 12
+      assign p.score_4 = 3
+    endif
+    assign rec = { "table": "modules/cx_feedback/cx_stat_day", "properties": null }
+    assign rec.properties = p
+    assign recs << rec
+  endfor
+  graphql c = 'modules/cx_feedback/records/create_many', records: recs
+
+  function deleted = 'modules/cx_feedback/commands/stats/dedupe', day_from: day, day_to: day
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: deleted, expected: 2, field_name: 'two duplicates deleted'
+
+  function r = 'modules/cx_feedback/queries/stats/range', from: day, to: day
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: r.totals.reviews, expected: 3, field_name: 'day counted once, latest count kept'
+
+  function again = 'modules/cx_feedback/commands/stats/dedupe', day_from: day, day_to: day
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: again, expected: 0, field_name: 'dedupe is idempotent'
+
+  function none = 'modules/cx_feedback/commands/stats/dedupe', day_from: '', day_to: day
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: none, expected: 0, field_name: 'blank range deletes nothing'
+%}
