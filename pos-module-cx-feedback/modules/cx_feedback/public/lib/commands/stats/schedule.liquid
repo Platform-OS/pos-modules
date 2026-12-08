@@ -1,0 +1,21 @@
+{% doc %}
+  Queues an exact recount of one (day, agency) key in 30 s. Coalesced: the
+  job skips itself when a recount that started after it was queued already
+  ran (recount_key compares counted_at with queued_at).
+  @param {string} day - YYYY-MM-DD
+  @param {string} agency_id - Agency id
+{% enddoc %}
+{% liquid
+  assign keys = []
+  assign keys << day
+  assign keys << agency_id
+  function ok = 'modules/cx_feedback/helpers/require_filter', values: keys
+  unless ok
+    return false
+  endunless
+  assign d = day | append: ''
+  assign a = agency_id | append: ''
+  assign queued_at = 'now' | to_time | strftime: '%s%L' | plus: 0
+  background _job = 'modules/cx_feedback/commands/stats/recount_key', day: d, agency_id: a, queued_at: queued_at, delay: 0.5, priority: 'default', max_attempts: 3
+  return true
+%}

@@ -1,0 +1,41 @@
+{% doc %}
+  Stats engine (CX-08), part 2: uses the reviews stats_a_test stored.
+  Idempotent recount, coalescing, removal, range rebuild.
+  @param {object} contract - The test contract object
+{% enddoc %}
+{% liquid
+  function topics = 'modules/cx_feedback/queries/topics/all_active'
+  assign one = []
+  assign one << 'ut1'
+  function all = 'modules/cx_feedback/queries/stats/range', from: '2001-03-04', to: '2001-03-04'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: all.totals.reviews, expected: 10, field_name: 'part 1 data present'
+  # idempotent
+  function _ = 'modules/cx_feedback/commands/stats/recount_key', day: '2001-03-04', agency_id: 'ut1'
+  function again = 'modules/cx_feedback/queries/stats/range', from: '2001-03-04', to: '2001-03-04'
+  assign a = all | json
+  assign b = again | json
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: b, expected: a, field_name: 'recount twice gives the same rows'
+
+  # coalescing: a job queued before the last recount skips itself
+  function skipped = 'modules/cx_feedback/commands/stats/recount_key', day: '2001-03-04', agency_id: 'ut1', queued_at: 1
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: skipped, expected: 'skipped', field_name: 'stale job coalesced'
+
+  # removal updates stats
+  function _ = 'modules/cx_feedback/commands/reviews/remove', source: 'unit_test', external_id: 'st1'
+  function _ = 'modules/cx_feedback/commands/stats/recount_key', day: '2001-03-04', agency_id: 'ut1'
+  function r = 'modules/cx_feedback/queries/stats/range', from: '2001-03-04', to: '2001-03-04', agencies: one
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: r.totals.reviews, expected: 6, field_name: 'removed review not counted'
+  assign t1 = r.topics[topics[1].id]
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: t1, expected: nil, field_name: 'topic row dropped to zero is deleted'
+
+  # range rebuild (nightly path) gives the same day totals
+  function before = 'modules/cx_feedback/queries/stats/range', from: '2001-03-04', to: '2001-03-04'
+  function _ = 'modules/cx_feedback/commands/stats/recount_range', day_from: '2001-03-01', day_to: '2001-03-10'
+  function after = 'modules/cx_feedback/queries/stats/range', from: '2001-03-04', to: '2001-03-04'
+  assign a = before.totals | json
+  assign b = after.totals | json
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: b, expected: a, field_name: 'range rebuild equals key recount'
+
+  function empty_range = 'modules/cx_feedback/queries/stats/range', from: '', to: '2001-03-04'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: empty_range.rows, expected: 0, field_name: 'blank range reads nothing'
+%}

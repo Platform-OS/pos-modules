@@ -1,0 +1,41 @@
+{% doc %}
+  Replaces the stat rows of a day range (and optionally only some agencies)
+  with the given rows: one delete call, then creates in batches of 500.
+  @param {string} day_from - YYYY-MM-DD
+  @param {string} day_to - YYYY-MM-DD
+  @param {object} [agencies] - Agency ids whose rows are replaced; null = all
+  @param {object} rows - Output of stats/aggregate
+{% enddoc %}
+{% liquid
+  assign keys = []
+  assign keys << day_from
+  assign keys << day_to
+  function ok = 'modules/cx_feedback/helpers/require_filter', values: keys
+  unless ok
+    return false
+  endunless
+  assign f = { "table": { "value": "modules/cx_feedback/cx_stat_day" }, "properties": [{ "name": "day", "range": { "gte": null, "lte": null } }] }
+  assign f.properties[0].range.gte = day_from
+  assign f.properties[0].range.lte = day_to
+  if agencies != null
+    assign af = { "name": "agency_id", "value_in": null }
+    assign af.value_in = agencies
+    assign f.properties << af
+  endif
+  graphql d = 'modules/cx_feedback/records/delete_all', table: 'modules/cx_feedback/cx_stat_day', filter: f
+
+  assign batch = []
+  for row in rows
+    assign rec = { "table": "modules/cx_feedback/cx_stat_day", "properties": null }
+    assign rec.properties = row
+    assign batch << rec
+    if batch.size >= 500
+      graphql c = 'modules/cx_feedback/records/create_many', records: batch
+      assign batch = []
+    endif
+  endfor
+  if batch.size > 0
+    graphql c = 'modules/cx_feedback/records/create_many', records: batch
+  endif
+  return true
+%}

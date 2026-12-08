@@ -1,0 +1,82 @@
+{% doc %}
+  Stats engine (CX-08), part 1: recount equals brute-force counts;
+  stats/range sums. stats_b_test continues with this data.
+  @param {object} contract - The test contract object
+{% enddoc %}
+{% liquid
+  function _ = 'cx_test/reset'
+  function topics = 'modules/cx_feedback/queries/topics/all_active'
+  # fixture rows written in bulk (2 calls): the stats engine reads rows, not commands
+  assign scores = '5,4,4,1,3,5,2,5,4,5' | split: ','
+  assign reviews = []
+  assign mentions = []
+  for s in scores
+    assign agency = 'ut1'
+    if forloop.index > 7
+      assign agency = 'ut2'
+    endif
+    assign ext = 'st' | append: forloop.index
+    assign p = { "source": "unit_test", "external_id": null, "agency_id": null, "score": null, "review_day": "2001-03-04", "reviewed_at": "2001-03-04T12:00:00.000Z", "analysis_status": "analysed" }
+    assign p.external_id = ext
+    assign p.agency_id = agency
+    assign p.score = s | plus: 0
+    assign rec = { "table": "modules/cx_feedback/cx_review", "properties": null }
+    assign rec.properties = p
+    assign reviews << rec
+    # every review mentions topic 0 (odd negative, even positive); review 1 also topic 1 neutral
+    assign odd = forloop.index | modulo: 2
+    assign m = { "review_id": null, "topic_id": null, "sentiment": "positive", "agency_id": null, "score": null, "review_day": "2001-03-04" }
+    assign m.review_id = forloop.index0
+    assign m.topic_id = topics[0].id
+    assign m.agency_id = agency
+    assign m.score = p.score
+    if odd == 1
+      assign m.sentiment = 'negative'
+    endif
+    assign mrec = { "table": "modules/cx_feedback/cx_review_topic", "properties": null }
+    assign mrec.properties = m
+    assign mentions << mrec
+    if forloop.index == 1
+      assign m2 = m | hash_merge: {}
+      assign m2.topic_id = topics[1].id
+      assign m2.sentiment = 'neutral'
+      assign mrec2 = { "table": "modules/cx_feedback/cx_review_topic", "properties": null }
+      assign mrec2.properties = m2
+      assign mentions << mrec2
+    endif
+  endfor
+  graphql c1 = 'modules/cx_feedback/records/create_many', records: reviews
+  for mrec in mentions
+    assign idx = mrec.properties.review_id
+    assign mrec.properties.review_id = c1.records[idx].id
+  endfor
+  graphql c2 = 'modules/cx_feedback/records/create_many', records: mentions
+
+  function n = 'modules/cx_feedback/commands/stats/recount_key', day: '2001-03-04', agency_id: 'ut1'
+  function n2 = 'modules/cx_feedback/commands/stats/recount_key', day: '2001-03-04', agency_id: 'ut2'
+
+  # brute force for ut1: 7 reviews, scores 5,4,4,1,3,5,2 → sum 24
+  assign one = []
+  assign one << 'ut1'
+  function r = 'modules/cx_feedback/queries/stats/range', from: '2001-03-04', to: '2001-03-04', agencies: one
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: r.totals.reviews, expected: 7, field_name: 'ut1 reviews'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: r.totals.score_sum, expected: 24, field_name: 'ut1 score sum'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: r.totals.score_4, expected: 2, field_name: 'ut1 score 4 count'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: r.totals.negative, expected: 4, field_name: 'ut1 negative mentions'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: r.totals.mentions, expected: 8, field_name: 'ut1 mentions'
+  assign t0 = r.topics[topics[0].id]
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: t0.mentions, expected: 7, field_name: 'topic mentions'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: t0.positive, expected: 3, field_name: 'topic positive'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: t0.score_sum, expected: 24, field_name: 'topic score sum'
+
+  # whole day (_all agency rows) equals live counts
+  function all = 'modules/cx_feedback/queries/stats/range', from: '2001-03-04', to: '2001-03-04'
+  assign f = { "table": { "value": "modules/cx_feedback/cx_review" }, "properties": [{ "name": "review_day", "value": "2001-03-04" }] }
+  graphql live = 'modules/cx_feedback/records/count', filter: f
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: all.totals.reviews, expected: live.records.total_entries, field_name: 'day total equals live count'
+  assign f = { "table": { "value": "modules/cx_feedback/cx_review_topic" }, "properties": [{ "name": "review_day", "value": "2001-03-04" }, { "name": "sentiment", "value": "negative" }] }
+  graphql live = 'modules/cx_feedback/records/count', filter: f
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: all.totals.negative, expected: live.records.total_entries, field_name: 'day negatives equal live count'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: all.totals.avg_score, expected: 3.8, field_name: 'average score'
+  function contract = 'modules/tests/assertions/presence', contract: contract, object: all.days, field_name: '2001-03-04'
+%}

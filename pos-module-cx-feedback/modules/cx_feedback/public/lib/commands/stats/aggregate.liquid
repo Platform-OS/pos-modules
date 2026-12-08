@@ -1,0 +1,83 @@
+{% doc %}
+  Builds cx_stat_day rows from review and mention rows (exact, no
+  increments). Keys "<day>|<agency_id>|<topic_id or _all>"; agency "_all"
+  rows sum every agency of the day.
+  _all-topic rows: reviews, score_sum, score_1..score_5 and the mention
+  totals positive/neutral/negative. Topic rows: reviews mentioning the topic,
+  their score_sum, and the topic's positive/neutral/negative mentions.
+  @param {object} reviews - Rows from stats/review_rows
+  @param {object} mentions - Rows from stats/mention_rows
+  @param {object} [agencies] - Only build rows for these agency ids (plus _all); null = every agency
+  @param {string} counted_at - ISO time written on every row
+{% enddoc %}
+{% liquid
+  assign acc = {}
+  for r in reviews
+    assign keys = []
+    if agencies == null or agencies contains r.agency_id
+      assign k = r.day | append: '|' | append: r.agency_id | append: '|_all'
+      assign keys << k
+    endif
+    assign k = r.day | append: '|_all|_all'
+    assign keys << k
+    for k in keys
+      assign row = acc[k]
+      if row == nil
+        assign parts = k | split: '|'
+        assign row = { "reviews": 0, "score_sum": 0, "score_1": 0, "score_2": 0, "score_3": 0, "score_4": 0, "score_5": 0, "positive": 0, "neutral": 0, "negative": 0 }
+        assign row.day = parts[0]
+        assign row.agency_id = parts[1]
+        assign row.topic_id = '_all'
+      endif
+      assign row.reviews = row.reviews | plus: 1
+      assign row.score_sum = row.score_sum | plus: r.score
+      assign sk = 'score_' | append: r.score
+      if row[sk] != nil
+        assign row[sk] = row[sk] | plus: 1
+      endif
+      assign acc[k] = row
+    endfor
+  endfor
+
+  for m in mentions
+    assign keys = []
+    if agencies == null or agencies contains m.agency_id
+      assign k = m.day | append: '|' | append: m.agency_id | append: '|'
+      assign keys << k
+    endif
+    assign k = m.day | append: '|_all|'
+    assign keys << k
+    for prefix in keys
+      assign tk = prefix | append: m.topic_id
+      assign ak = prefix | append: '_all'
+      assign row = acc[tk]
+      if row == nil
+        assign parts = tk | split: '|'
+        assign row = { "reviews": 0, "score_sum": 0, "positive": 0, "neutral": 0, "negative": 0 }
+        assign row.day = parts[0]
+        assign row.agency_id = parts[1]
+        assign row.topic_id = m.topic_id
+      endif
+      assign row.reviews = row.reviews | plus: 1
+      assign row.score_sum = row.score_sum | plus: m.score
+      if m.sentiment == 'positive' or m.sentiment == 'neutral' or m.sentiment == 'negative'
+        assign row[m.sentiment] = row[m.sentiment] | plus: 1
+        assign all_row = acc[ak]
+        if all_row != nil
+          assign all_row[m.sentiment] = all_row[m.sentiment] | plus: 1
+          assign acc[ak] = all_row
+        endif
+      endif
+      assign acc[tk] = row
+    endfor
+  endfor
+
+  assign out = []
+  for pair in acc
+    assign row = pair[1]
+    assign row.key = pair[0]
+    assign row.counted_at = counted_at
+    assign out << row
+  endfor
+  return out
+%}

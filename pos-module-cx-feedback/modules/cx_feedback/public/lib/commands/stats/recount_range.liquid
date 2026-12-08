@@ -1,0 +1,48 @@
+{% doc %}
+  Background job: rebuilds every stat row of a day range from scratch (all
+  agencies). Used by the nightly recount (chunks of 10 days) and after an
+  import. When `chain` is true it queues the next chunk until `stop_day`,
+  then writes the heartbeat.
+  @param {string} day_from - YYYY-MM-DD (inclusive)
+  @param {string} day_to - YYYY-MM-DD (inclusive)
+  @param {boolean} [chain] - Continue with the next chunk
+  @param {string} [stop_day] - Last day of the whole run (chain only)
+  @param {string} [run_id] - Identifies the nightly run (chain only)
+{% enddoc %}
+{% liquid
+  assign keys = []
+  assign keys << day_from
+  assign keys << day_to
+  function ok = 'modules/cx_feedback/helpers/require_filter', values: keys
+  unless ok
+    return false
+  endunless
+  assign started = 'now' | to_time | to_time: 'UTC' | strftime: '%Y-%m-%dT%H:%M:%S.%LZ'
+  assign rf = { "table": { "value": "modules/cx_feedback/cx_review" }, "properties": [{ "name": "review_day", "range": { "gte": null, "lte": null } }] }
+  assign rf.properties[0].range.gte = day_from
+  assign rf.properties[0].range.lte = day_to
+  function reviews = 'modules/cx_feedback/helpers/fetch_all', query: 'modules/cx_feedback/stats/review_rows', filter: rf
+  assign mf = rf | hash_merge: {}
+  assign mf.table = { "value": "modules/cx_feedback/cx_review_topic" }
+  function mentions = 'modules/cx_feedback/helpers/fetch_all', query: 'modules/cx_feedback/stats/mention_rows', filter: mf
+  function rows = 'modules/cx_feedback/commands/stats/aggregate', reviews: reviews, mentions: mentions, agencies: null, counted_at: started
+  function _ = 'modules/cx_feedback/commands/stats/replace_rows', day_from: day_from, day_to: day_to, agencies: null, rows: rows
+
+  if chain
+    if day_to < stop_day
+      assign next_from = day_to | to_time: 'UTC' | add_to_time: 1, 'd' | strftime: '%Y-%m-%d'
+      assign next_to = next_from | to_time: 'UTC' | add_to_time: 9, 'd' | strftime: '%Y-%m-%d'
+      if next_to > stop_day
+        assign next_to = stop_day
+      endif
+      background _job = 'modules/cx_feedback/commands/stats/recount_range', day_from: next_from, day_to: next_to, chain: true, stop_day: stop_day, run_id: run_id, priority: 'low', max_attempts: 3
+    else
+      assign now_iso = 'now' | to_time | to_time: 'UTC' | strftime: '%Y-%m-%dT%H:%M:%SZ'
+      assign beat = { "run_id": null, "finished_at": null }
+      assign beat.run_id = run_id
+      assign beat.finished_at = now_iso
+      function _ = 'modules/cx_feedback/commands/settings/set', key: 'stats_heartbeat', value: beat
+    endif
+  endif
+  return rows.size
+%}

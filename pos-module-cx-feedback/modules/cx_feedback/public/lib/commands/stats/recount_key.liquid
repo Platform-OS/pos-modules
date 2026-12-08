@@ -1,0 +1,48 @@
+{% doc %}
+  Background job: exact recount of one (day, agency) key and of the day's
+  "_all" agency rows. Skips itself when a recount started after it was
+  queued (coalescing). Idempotent.
+  @param {string} day - YYYY-MM-DD
+  @param {string} agency_id - Agency id
+  @param {number} [queued_at] - Epoch ms when the job was queued
+{% enddoc %}
+{% liquid
+  assign keys = []
+  assign keys << day
+  assign keys << agency_id
+  function ok = 'modules/cx_feedback/helpers/require_filter', values: keys
+  unless ok
+    return false
+  endunless
+
+  if queued_at
+    assign all_key = day | append: '|' | append: agency_id | append: '|_all'
+    assign f = { "table": { "value": "modules/cx_feedback/cx_stat_day" }, "properties": [{ "name": "key", "value": null }] }
+    assign f.properties[0].value = all_key
+    graphql s = 'modules/cx_feedback/stats/search', filter: f, per_page: 1
+    assign last = s.records.results.first
+    if last
+      assign last_ms = last.counted_at | to_time | strftime: '%s%L' | plus: 0
+      if last_ms > queued_at
+        return 'skipped'
+      endif
+    endif
+  endif
+
+  assign started = 'now' | to_time | to_time: 'UTC' | strftime: '%Y-%m-%dT%H:%M:%S.%LZ'
+  assign rf = { "table": { "value": "modules/cx_feedback/cx_review" }, "properties": [{ "name": "review_day", "value": null }] }
+  assign rf.properties[0].value = day
+  function reviews = 'modules/cx_feedback/helpers/fetch_all', query: 'modules/cx_feedback/stats/review_rows', filter: rf
+  assign mf = { "table": { "value": "modules/cx_feedback/cx_review_topic" }, "properties": [{ "name": "review_day", "value": null }] }
+  assign mf.properties[0].value = day
+  function mentions = 'modules/cx_feedback/helpers/fetch_all', query: 'modules/cx_feedback/stats/mention_rows', filter: mf
+  assign agencies = []
+  assign agencies << agency_id
+  function rows = 'modules/cx_feedback/commands/stats/aggregate', reviews: reviews, mentions: mentions, agencies: agencies, counted_at: started
+
+  assign scope = []
+  assign scope << agency_id
+  assign scope << '_all'
+  function _ = 'modules/cx_feedback/commands/stats/replace_rows', day_from: day, day_to: day, agencies: scope, rows: rows
+  return rows.size
+%}

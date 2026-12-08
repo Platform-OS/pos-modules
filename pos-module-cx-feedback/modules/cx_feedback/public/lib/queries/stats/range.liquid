@@ -1,0 +1,78 @@
+{% doc %}
+  Sums cx_stat_day rows for a day range (CX-08). Pages through the rows (no
+  cap). With no agencies it reads the "_all" rows (≤ days × (topics + 1)
+  rows); with agencies (UI limit 10) it reads those agencies' rows.
+
+  Returns {
+    totals: { reviews, score_sum, score_1..score_5, positive, neutral, negative, mentions, avg_score },
+    topics: { "<topic_id>": { reviews, score_sum, positive, neutral, negative, mentions } },
+    days:   { "YYYY-MM-DD": { reviews, score_sum, score_1..score_5, positive, neutral, negative,
+              topics: { "<topic_id>": { reviews, score_sum, positive, neutral, negative } } } },
+    rows: number of stat rows read
+  }
+  avg_score is null when there are no reviews. Days without reviews are absent.
+  @param {string} from - YYYY-MM-DD (inclusive)
+  @param {string} to - YYYY-MM-DD (inclusive)
+  @param {object} [agencies] - Agency ids; blank = all agencies
+  @param {object} [topics] - Topic ids; blank = all topics (only filters the topics/days.topics maps)
+{% enddoc %}
+{% liquid
+  assign keys = []
+  assign keys << from
+  assign keys << to
+  function ok = 'modules/cx_feedback/helpers/require_filter', values: keys
+  assign out = { "totals": { "reviews": 0, "score_sum": 0, "score_1": 0, "score_2": 0, "score_3": 0, "score_4": 0, "score_5": 0, "positive": 0, "neutral": 0, "negative": 0, "mentions": 0, "avg_score": null }, "topics": {}, "days": {}, "rows": 0 }
+  unless ok
+    return out
+  endunless
+
+  assign f = { "table": { "value": "modules/cx_feedback/cx_stat_day" }, "properties": [{ "name": "day", "range": { "gte": null, "lte": null } }, { "name": "agency_id", "value_in": ["_all"] }] }
+  assign f.properties[0].range.gte = from | append: ''
+  assign f.properties[0].range.lte = to | append: ''
+  if agencies != blank
+    assign f.properties[1].value_in = agencies
+  endif
+  function rows = 'modules/cx_feedback/helpers/fetch_all', query: 'modules/cx_feedback/stats/search', filter: f, per_page: 2000
+  assign out.rows = rows.size
+
+  assign score_keys = 'reviews,score_sum,score_1,score_2,score_3,score_4,score_5,positive,neutral,negative' | split: ','
+  assign topic_keys = 'reviews,score_sum,positive,neutral,negative' | split: ','
+  for row in rows
+    assign day = out.days[row.day]
+    if day == nil
+      assign day = { "reviews": 0, "score_sum": 0, "score_1": 0, "score_2": 0, "score_3": 0, "score_4": 0, "score_5": 0, "positive": 0, "neutral": 0, "negative": 0, "topics": {} }
+    endif
+    if row.topic_id == '_all'
+      for k in score_keys
+        assign v = row[k] | default: 0
+        assign day[k] = day[k] | plus: v
+        assign out.totals[k] = out.totals[k] | plus: v
+      endfor
+    else
+      if topics == blank or topics contains row.topic_id
+        assign t = out.topics[row.topic_id]
+        if t == nil
+          assign t = { "reviews": 0, "score_sum": 0, "positive": 0, "neutral": 0, "negative": 0, "mentions": 0 }
+        endif
+        assign dt = day.topics[row.topic_id]
+        if dt == nil
+          assign dt = { "reviews": 0, "score_sum": 0, "positive": 0, "neutral": 0, "negative": 0 }
+        endif
+        for k in topic_keys
+          assign v = row[k] | default: 0
+          assign t[k] = t[k] | plus: v
+          assign dt[k] = dt[k] | plus: v
+        endfor
+        assign t.mentions = t.positive | plus: t.neutral | plus: t.negative
+        assign out.topics[row.topic_id] = t
+        assign day.topics[row.topic_id] = dt
+      endif
+    endif
+    assign out.days[row.day] = day
+  endfor
+  assign out.totals.mentions = out.totals.positive | plus: out.totals.neutral | plus: out.totals.negative
+  if out.totals.reviews > 0
+    assign out.totals.avg_score = out.totals.score_sum | times: 1.0 | divided_by: out.totals.reviews | round: 2
+  endif
+  return out
+%}
