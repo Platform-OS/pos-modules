@@ -16,11 +16,11 @@ fi
 pos-cli deploy $POS_ENV
 
 if [ "${CI:-}" = "true" ] && [ -z "$POS_ENV" ]; then
-  pos-cli constants set --name modules/cx_feedback/ANTHROPIC_API_KEY --value "ci-stub-key"
+  pos-cli constants set --name modules/cx_feedback/ANTHROPIC_API_KEY --value "ci-stub-key" ci
 fi
 
 # settings + starter dictionary (idempotent)
-pos-cli exec liquid $POS_ENV "{% liquid
+pos-cli exec liquid "${POS_ENV:-ci}" "{% liquid
   assign s = { \"timezone\": \"America/New_York\", \"property_keys\": [{ \"key\": \"project_type\", \"label\": \"Project type\" }, { \"key\": \"inspection_type\", \"label\": \"Inspection type\" }, { \"key\": \"ward\", \"label\": \"Ward\" }, { \"key\": \"inspection_date\", \"label\": \"Inspection date\" }, { \"key\": \"permit\", \"label\": \"Permit\" }] }
   function r = 'modules/cx_feedback/commands/install/apply', settings: s
   echo r | json
