@@ -37,7 +37,11 @@
     # again, under the lock - of two requests leaving at the same time, the second finds them gone
     function conversation = 'modules/chat/queries/conversations/find_member', id: object.conversation_id, participant_id: current_profile.id
     if conversation
-      graphql _ = 'modules/chat/conversations/remove_participant', id: conversation.id, participant_id: current_profile.id
+      # the key of the people left - read under the lock, like the list it goes with
+      assign leaving = [current_profile.id]
+      assign remaining_ids = conversation.participant_ids | array_subtract: leaving
+      function participants_key = 'modules/chat/helpers/participants_key', participant_ids: remaining_ids
+      graphql _ = 'modules/chat/conversations/remove_participant', id: conversation.id, participant_id: current_profile.id, participants_key: participants_key
       assign left = true
     endif
   endtransaction

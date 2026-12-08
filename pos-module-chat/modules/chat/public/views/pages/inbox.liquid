@@ -96,8 +96,9 @@ slug: inbox
   function conversations = 'modules/chat/queries/conversations/search_by_participant', participant_id: current_profile.id, limit: 30, read: null, before: null
 
   if current_conversation and current_conversation.participants == blank
-    graphql participants = 'modules/user/profiles/search', ids: current_conversation.participant_ids
-    assign current_conversation.participants = participants.records.results
+    # one query for all of them - a group can have more than the search's default page of 20
+    function participants = 'modules/chat/queries/participants/profiles', ids: current_conversation.participant_ids
+    assign current_conversation.participants = participants
   endif
 
   render 'modules/chat/inbox', current_conversation: current_conversation, conversations: conversations, current_profile: current_profile, new_conversation: new_conversation, max_selected: max_selected

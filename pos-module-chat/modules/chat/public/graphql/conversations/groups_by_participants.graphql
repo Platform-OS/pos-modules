@@ -1,20 +1,20 @@
-# the groups with all of these people in them (and maybe others) - queries/groups/find_by_participants
-# picks the one with exactly them
-query groups_by_participants($participant_ids: [String!]!, $limit: Int = 50) {
+# the groups of exactly these people, found by their participants_key (helpers/participants_key) -
+# queries/groups/find_by_participants. Groups aren't unique by their people, so there can be several;
+# newest message first (ones without a message sort first in a DESC sort, the query picks past them)
+query groups_by_participants($participants_key: String!, $limit: Int = 20) {
   conversations: records(
     per_page: $limit
     filter: {
       table: { exact: "modules/chat/conversation" }
       properties: [
         { name: "kind", value: "group" }
-        { name: "participant_ids", array_contains: $participant_ids }
+        { name: "participants_key", value: $participants_key }
       ]
     }
-    sort: { id: { order: DESC } }
+    sort: { properties: { name: "last_message_at", order: DESC } }
   ) {
     results {
       id
-      participant_ids: property_array(name: "participant_ids")
       last_message_at: property(name: "last_message_at")
     }
   }

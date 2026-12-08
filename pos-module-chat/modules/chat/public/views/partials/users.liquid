@@ -8,15 +8,23 @@
 
 
 {% for user in users.results %}
-  <li>
-    {% if pick %}
-      <button type="button" class="pos-chat-picker-result" data-uuid="{{ user.uuid }}" data-name="{{ user.name }}">
-        {% render 'modules/chat/conversation', id: user.id, name: user.name, image_src: user.avatar.photo.versions.sm %}
+  {% if pick %}
+    {% comment %}
+      The button is laid over the card, not around it: the card has <div>s in it (its own and the
+      avatar's), which a <button> can't hold. Named by the person's name, for screen readers; its
+      title shows the whole name on hover, as the card's own (cut with an ellipsis) is under it.
+    {% endcomment %}
+    <li class="pos-chat-picker-option">
+      {% render 'modules/chat/conversation', id: user.id, name: user.name, image_src: user.avatar.photo.versions.sm %}
+      <button type="button" class="pos-chat-picker-result" data-uuid="{{ user.uuid }}" data-name="{{ user.name }}" title="{{ user.name }}">
+        <span class="pos-chat-picker-result-label">{{ user.name }}</span>
       </button>
-    {% else %}
+    </li>
+  {% else %}
+    <li>
       <a href="/inbox/?to_uuid={{ user.uuid }}">
         {% render 'modules/chat/conversation', id: user.id, name: user.name, image_src: user.avatar.photo.versions.sm %}
       </a>
-    {% endif %}
-  </li>
+    </li>
+  {% endif %}
 {% endfor %}

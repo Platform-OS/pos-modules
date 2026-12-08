@@ -110,6 +110,8 @@ window.pos.modules.chat = function(userSettings = {}){
   module.settings.search.clear = document.querySelector('.pos-chat-sidebar .pos-chat-search-clear');
   // aborts the search still running - a newer one, or clearing it, replaces its results (AbortController or null)
   module.settings.search.controller = null;
+  // how long after the last keystroke a search runs, in the sidebar and the picker (int, ms)
+  module.settings.searchDelay = 300;
 
   // stores all the people picker related stuff - "New conversation" picks the people in the
   // conversation's header (partials/picker), searched like the sidebar's search (object); an open
@@ -424,17 +426,7 @@ window.pos.modules.chat = function(userSettings = {}){
     }
 
     // search for users
-    let searchTimeout = '';
-    module.settings.search.input?.addEventListener('input', event => {
-      clearTimeout(searchTimeout);
-      searchTimeout = setTimeout(() => {
-        if(event.target.value.trim().length > 0){
-          module.search.run(event.target.value.trim());
-        } else {
-          module.search.clear();
-        }
-      }, 300);
-    });
+    module.search.bind();
 
     // pos-chat.js is imported on DOMContentLoaded, so the input can already hold a query typed
     // before the listener above was attached (or one the browser restored on back/forward),
@@ -1309,6 +1301,29 @@ window.pos.modules.chat = function(userSettings = {}){
   module.search = {};
 
 
+  // purpose:		searches as the user types in a search's input - once they stop for
+  //				    searchDelay ms, so not every keystroke sends a request; an emptied input
+  //				    clears the results
+  // arguments:	the search, the sidebar's (default) or the picker's (object, optional)
+  // ------------------------------------------------------------------------
+  module.search.bind = (search = module.settings.search) => {
+    let timeout;
+
+    search.input?.addEventListener('input', () => {
+      clearTimeout(timeout);
+      timeout = setTimeout(() => {
+        const query = search.input.value.trim();
+
+        if(query){
+          module.search.run(query, search);
+        } else {
+          module.search.clear(search);
+        }
+      }, module.settings.searchDelay);
+    });
+  };
+
+
   // purpose:		loads people search results
   // arguments:	the search query (string), the search it's for - the sidebar's (default) or the
   //				    picker's, { input, results, controller, params, onResults } (object, optional)
@@ -1517,26 +1532,7 @@ window.pos.modules.chat = function(userSettings = {}){
     });
 
     // search for people the same way the sidebar does
-    let pickerTimeout = '';
-    picker.input.addEventListener('input', event => {
-      clearTimeout(pickerTimeout);
-      pickerTimeout = setTimeout(() => {
-        if(event.target.value.trim().length > 0){
-          module.search.run(event.target.value.trim(), picker);
-        } else {
-          module.search.clear(picker);
-        }
-      }, 300);
-    });
-
-    // the arrows move through the results like in the sidebar's search, but Escape is left to the
-    // browser, which closes the popover (the toggle listener above clears the search) and gives the
-    // focus back to the + button - the search's own Escape prevents that default, to only clear it
-    module.picker.keyboard = (event) => {
-      if(event.key !== 'Escape'){
-        module.search.keyboard(event, picker);
-      }
-    };
+    module.search.bind(picker);
 
     picker.input.addEventListener('keydown', event => {
       // Backspace in the empty input takes the last person picked off (nobody is taken off a group here)
@@ -1563,7 +1559,8 @@ window.pos.modules.chat = function(userSettings = {}){
       const result = event.target.closest('.pos-chat-picker-result');
 
       if(result){
-        module.picker.add({ uuid: result.dataset.uuid, name: result.dataset.name, avatar: result.querySelector('.pos-avatar') });
+        // the button is laid over the card (partials/users), the avatar is the card's
+        module.picker.add({ uuid: result.dataset.uuid, name: result.dataset.name, avatar: result.closest('li')?.querySelector('.pos-avatar') });
       }
     });
 
@@ -1596,6 +1593,19 @@ window.pos.modules.chat = function(userSettings = {}){
   };
 
 
+  // purpose:		moves between the picker's input and its results with the arrows, like the
+  //				    sidebar's search - but Escape is left to the browser, which closes the popover
+  //				    (its toggle listener in module.picker.init clears the search) and gives the focus
+  //				    back to the + button; the search's own Escape prevents that, to only clear it
+  // arguments:	the keydown event fired on the picker's input or its results (event)
+  // ------------------------------------------------------------------------
+  module.picker.keyboard = (event) => {
+    if(event.key !== 'Escape'){
+      module.search.keyboard(event, module.settings.picker);
+    }
+  };
+
+
   // purpose:		adds a person to the people picked, and opens the conversation with them all
   // arguments:	the person (object { uuid, name })
   // ------------------------------------------------------------------------
@@ -1614,12 +1624,12 @@ window.pos.modules.chat = function(userSettings = {}){
     picker.selected.push({ uuid, name });
 
     // shown right away, while the page with them loads - like the server renders the people picked
-    // (partials/picker), with the avatar of the search result
+    // (partials/picker), with a copy of the search result's avatar (both are common-styling's `lg`)
     const person = picker.personTemplate.content.firstElementChild.cloneNode(true);
     person.dataset.uuid = uuid;
     person.querySelector('.pos-chat-picker-person-name').textContent = name;
     if(avatar){
-      person.prepend(module.picker.headerAvatar(avatar));
+      person.prepend(avatar.cloneNode(true));
 
       // and in the avatars stacked on mobile (at most 4)
       let stack = picker.root.querySelector('.pos-chat-conversation-header-avatars');
@@ -1630,7 +1640,7 @@ window.pos.modules.chat = function(userSettings = {}){
         picker.selectedList.before(stack);
       }
       if(stack.querySelectorAll('.pos-avatar').length < 4){
-        stack.append(module.picker.headerAvatar(avatar));
+        stack.append(avatar.cloneNode(true));
       }
     }
     picker.selectedList.append(person);
@@ -1639,6 +1649,35 @@ window.pos.modules.chat = function(userSettings = {}){
 
     module.search.clear(picker);
     module.picker.open();
+  };
+
+
+  // purpose:		says why a person couldn't be added to the group, from POST api/chat/groups/participants'
+  //				    answer - its errors are a form's ({ field: [text] }), not sentences, so the cases the
+  //				    + button can run into are told apart by status and field
+  // arguments:	the response's status (int), its errors (object or undefined)
+  // returns:		the message (string), or null when it's none of them (the generic one is shown)
+  // ------------------------------------------------------------------------
+  module.picker.addError = (status, errors = {}) => {
+    const text = window.pos.translations.chat;
+
+    // not in the group any more (left it in another tab)
+    if(status === 404){
+      return text.notInGroup;
+    }
+
+    if(status === 422){
+      // commands/conversations/find_or_create/check - the person can't use the chat
+      if(errors?.to_id){
+        return text.recipientUnavailable;
+      }
+      // the group reached queries/groups/max_participants meanwhile
+      if(errors?.participant_ids){
+        return text.groupFull;
+      }
+    }
+
+    return null;
   };
 
 
@@ -1653,6 +1692,9 @@ window.pos.modules.chat = function(userSettings = {}){
     picker.navigating = true;
     module.picker.update();
 
+    // what the toast says when it fails - the generic message unless the server said why
+    let message = window.pos.translations.chat.addFailed;
+
     try {
       const response = await module.request(module.settings.addParticipantsUrl, {
         method: 'POST',
@@ -1665,6 +1707,9 @@ window.pos.modules.chat = function(userSettings = {}){
       });
 
       if(!response.ok){
+        const data = await response.json().catch(() => null);
+        message = module.picker.addError(response.status, data?.errors) || message;
+
         throw new Error(`Could not add the person to the group (${response.status})`);
       }
     } catch(error) {
@@ -1673,7 +1718,7 @@ window.pos.modules.chat = function(userSettings = {}){
       picker.navigating = false;
       module.picker.update();
       module.search.clear(picker);
-      new window.pos.modules.toast('error', window.pos.translations.chat.addFailed);
+      new window.pos.modules.toast('error', message);
       return;
     }
 
@@ -1684,27 +1729,6 @@ window.pos.modules.chat = function(userSettings = {}){
     url.hash = picker.focusHash;
     window.history.replaceState(window.history.state, '', url);
     window.location.reload();
-  };
-
-
-  // purpose:		copies a search result's avatar for the header - the results show it in the
-  //				    sidebar's size, the header in a smaller one (partials/picker renders it with size 's')
-  // arguments:	the result's avatar (dom node)
-  // returns:		the copy (dom node)
-  // ------------------------------------------------------------------------
-  module.picker.headerAvatar = (avatar) => {
-    const copy = avatar.cloneNode(true);
-
-    Array.from(copy.classList).forEach(name => {
-      if(name.startsWith('pos-avatar-')){
-        copy.classList.remove(name);
-      }
-    });
-    copy.classList.add('pos-avatar-s');
-    copy.querySelector('img')?.removeAttribute('width');
-    copy.querySelector('img')?.removeAttribute('height');
-
-    return copy;
   };
 
 

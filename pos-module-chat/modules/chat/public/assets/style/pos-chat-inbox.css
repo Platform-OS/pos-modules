@@ -709,13 +709,34 @@
     display: none;
   }
 
-  .pos-chat-picker-result {
-    width: 100%;
-    display: block;
-
-    color: inherit;
-    text-align: start;
+  /* the button is laid over the card, not around it - a <button> can't hold the card's <div>s
+     (partials/users) - so the whole card is clicked */
+  .pos-chat-picker-option {
+    position: relative;
   }
+
+  .pos-chat-picker-result {
+    padding: 0;
+    position: absolute;
+    inset: 0;
+
+    border: 0;
+    border-radius: var(--pos-radius-panel);
+    background: transparent;
+    cursor: pointer;
+  }
+
+    /* named for screen readers only, the card shows the name - clipped in place rather than moved
+       off to the side, which could make the scrolling results list scroll sideways */
+    .pos-chat-picker-result-label {
+      width: 1px;
+      height: 1px;
+      position: absolute;
+      overflow: hidden;
+
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
 
   /* the cards are smaller than in the sidebar */
   .pos-chat-picker-results .pos-chat-conversationCard {
@@ -732,7 +753,8 @@
       outline: none;
     }
 
-    .pos-chat-picker-result:focus-visible .pos-chat-conversationCard {
+    .pos-chat-picker-option:hover .pos-chat-conversationCard,
+    .pos-chat-picker-option:has(.pos-chat-picker-result:focus-visible) .pos-chat-conversationCard {
       background-color: color-mix(in srgb, var(--pos-color-highlight-background) 50%, transparent 50%);
 
       color: var(--pos-color-interactive-hover);
