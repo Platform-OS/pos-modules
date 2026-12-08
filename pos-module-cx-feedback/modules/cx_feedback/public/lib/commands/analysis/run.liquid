@@ -1,0 +1,67 @@
+{% doc %}
+  Analyses one pending review (CX-06). Runs in a background job (consumer
+  of cx_feedback_review_pending, retry, backfill). Only a review whose status
+  is pending is sent, so a review is never analysed twice.
+  - analysis disabled or no API key: stays pending (banner; retried later)
+  - blank comment: no_text; no active topics: analysed with zero mentions
+  - transient error: retried in 1 then 5 minutes (3 attempts), then failed
+  - permanent / refusal / invalid_output: failed at once
+  Returns the outcome string.
+  @param {string} review_id - cx_review id
+  @param {number} [attempt] - 1-based attempt number (default 1)
+{% enddoc %}
+{% liquid
+  assign attempt = attempt | default: 1 | plus: 0
+  function review = 'modules/cx_feedback/queries/reviews/find', id: review_id
+  if review == null
+    return 'missing'
+  endif
+  if review.analysis_status != 'pending'
+    return 'skipped'
+  endif
+  function settings = 'modules/cx_feedback/helpers/settings'
+  if settings.analysis_enabled == false
+    return 'disabled'
+  endif
+  if review.comment == blank
+    function _ = 'modules/cx_feedback/commands/analysis/mark', review_id: review.id, status: 'no_text', error: null
+    return 'no_text'
+  endif
+
+  function topics = 'modules/cx_feedback/queries/topics/all_active'
+  assign model = settings.model | default: 'claude-haiku-5-5'
+  if topics.size == 0
+    assign none = []
+    function _ = 'modules/cx_feedback/commands/analysis/store', review: review, mentions: none, model: model, dictionary_version: settings.dictionary_version
+    return 'analysed'
+  endif
+
+  function payload = 'modules/cx_feedback/commands/analysis/build_request', comment: review.comment, topics: topics, model: model
+  function res = 'modules/cx_feedback/commands/anthropic/messages', payload: payload, log_ref: review.id
+
+  if res.ok
+    function mentions = 'modules/cx_feedback/commands/analysis/validate', output: res.output, comment: review.comment, topics: topics, confidence_min: settings.confidence_min
+    function _ = 'modules/cx_feedback/commands/analysis/store', review: review, mentions: mentions, model: model, dictionary_version: settings.dictionary_version
+    return 'analysed'
+  endif
+
+  if res.error_type == 'not_configured'
+    function _ = 'modules/cx_feedback/commands/analysis/mark', review_id: review.id, status: 'pending', error: 'not_configured', attempts: attempt
+    return 'not_configured'
+  endif
+
+  if res.error_type == 'transient' and attempt < 3
+    function _ = 'modules/cx_feedback/commands/analysis/mark', review_id: review.id, status: 'pending', error: 'transient', attempts: attempt
+    assign next = attempt | plus: 1
+    assign delay = 1
+    if attempt == 2
+      assign delay = 5
+    endif
+    assign rid = review.id | append: ''
+    background _job = 'modules/cx_feedback/commands/analysis/run', review_id: rid, attempt: next, delay: delay, priority: 'high', max_attempts: 1
+    return 'retry'
+  endif
+
+  function _ = 'modules/cx_feedback/commands/analysis/mark', review_id: review.id, status: 'failed', error: res.error_type, attempts: attempt
+  return 'failed'
+%}

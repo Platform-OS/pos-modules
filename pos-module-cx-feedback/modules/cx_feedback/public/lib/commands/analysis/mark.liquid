@@ -1,0 +1,24 @@
+{% doc %}
+  Sets analysis_status / analysis_error / analysis_attempts of a review.
+  @param {string} review_id - cx_review id
+  @param {string} status - pending | failed | no_text | analysed
+  @param {string} [error] - transient | permanent | not_configured | refusal | invalid_output
+  @param {number} [attempts] - Attempts made so far
+{% enddoc %}
+{% liquid
+  assign keys = []
+  assign keys << review_id
+  function ok = 'modules/cx_feedback/helpers/require_filter', values: keys
+  unless ok
+    return false
+  endunless
+  assign v = { "analysis_status": null, "analysis_error": null }
+  assign v.analysis_status = status
+  assign v.analysis_error = error
+  if attempts != nil
+    assign v.analysis_attempts = attempts | plus: 0
+  endif
+  function props = 'modules/cx_feedback/helpers/props', values: v
+  graphql u = 'modules/cx_feedback/records/update', id: review_id, properties: props
+  return true
+%}

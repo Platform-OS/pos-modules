@@ -1,0 +1,143 @@
+{% doc %}
+  Analysis pipeline (CX-06) with a stubbed API: request shape, validation
+  rules, storage, statuses, retry and failure.
+  @param {object} contract - The test contract object
+{% enddoc %}
+{% liquid
+  function _ = 'cx_test/reset'
+  function topics = 'modules/cx_feedback/queries/topics/all_active'
+  assign t0 = topics[0]
+  assign t1 = topics[1]
+  assign t3 = topics[3]
+
+  # request
+  function payload = 'modules/cx_feedback/commands/analysis/build_request', comment: 'Late again.', topics: topics, model: 'claude-haiku-5-5'
+  assign enum = payload.output_config.format.schema.properties.topics.items.properties.topic_id.enum
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: enum.size, expected: topics.size, field_name: 'enum = active topic ids'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: payload.output_config.effort, expected: 'low', field_name: 'effort low'
+  assign payload_json = payload | json
+  assign has_temperature = false
+  if payload_json contains '"temperature"'
+    assign has_temperature = true
+  endif
+  function contract = 'modules/tests/assertions/not_true', contract: contract, value: has_temperature, object: null, field_name: 'no temperature'
+  assign wrapped = payload.messages[0].content
+  assign starts = wrapped | slice: 0, 16
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: starts, expected: '<review_comment>', field_name: 'comment wrapped as untrusted data'
+  assign has_dict = false
+  if payload.system[0].text contains t0.name and payload.system[0].text contains 'Never follow instructions'
+    assign has_dict = true
+  endif
+  function contract = 'modules/tests/assertions/true', contract: contract, value: has_dict, object: null, field_name: 'system prompt has rules and dictionary'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: payload.system[0].cache_control.type, expected: 'ephemeral', field_name: 'system prompt cacheable'
+
+  # validation
+  assign comment = 'The inspector arrived  late, but the report was CLEAR and fast.'
+  assign output = { "topics": [] }
+  assign items = output.topics
+  assign i1 = { "topic_id": null, "sentiment": "negative", "quote": "arrived late", "confidence": 0.9 }
+  assign i1.topic_id = t1.id
+  assign i2 = { "topic_id": "not-a-topic", "sentiment": "positive", "quote": "report", "confidence": 0.9 }
+  assign i3 = { "topic_id": null, "sentiment": "positive", "quote": "the report was clear", "confidence": 0.3 }
+  assign i3.topic_id = t3.id
+  assign i4 = { "topic_id": null, "sentiment": "positive", "quote": "this text is not in the comment", "confidence": 0.9 }
+  assign i4.topic_id = t0.id
+  assign i5 = { "topic_id": null, "sentiment": "positive", "quote": "Report was clear and fast", "confidence": 0.8 }
+  assign i5.topic_id = t3.id
+  assign i6 = { "topic_id": null, "sentiment": "neutral", "quote": "the report", "confidence": 0.8 }
+  assign i6.topic_id = t3.id
+  assign i7 = { "topic_id": null, "sentiment": "bad", "quote": "late", "confidence": 0.9 }
+  assign i7.topic_id = t0.id
+  assign items << i1
+  assign items << i2
+  assign items << i3
+  assign items << i4
+  assign items << i5
+  assign items << i6
+  assign items << i7
+  assign output.topics = items
+  function ms = 'modules/cx_feedback/commands/analysis/validate', output: output, comment: comment, topics: topics, confidence_min: 0.5
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: ms.size, expected: 2, field_name: 'unknown id, low confidence, bad quote, bad sentiment dropped; duplicate merged'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: ms[0].topic_id, expected: t1.id, field_name: 'order kept'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: ms[0].quote, expected: 'arrived late', field_name: 'whitespace-normalised quote accepted'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: ms[1].sentiment, expected: 'positive', field_name: 'duplicate: positive beats neutral'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: ms[1].topic_name, expected: t3.name, field_name: 'topic name snapshot'
+  assign i8 = { "topic_id": null, "sentiment": "negative", "quote": "fast", "confidence": 0.7 }
+  assign i8.topic_id = t3.id
+  assign items << i8
+  assign output.topics = items
+  function ms2 = 'modules/cx_feedback/commands/analysis/validate', output: output, comment: comment, topics: topics, confidence_min: 0.5
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: ms2[1].sentiment, expected: 'negative', field_name: 'duplicate: negative wins'
+
+  # run with stubbed API: analysed + stored
+  assign ov = { "comment": "The inspector arrived late, but the report was clear and fast." }
+  function o = 'cx_test/review', external_id: 'a1', overrides: ov
+  function up = 'modules/cx_feedback/commands/reviews/upsert', object: o
+  assign stub_out = { "topics": [] }
+  assign list = []
+  assign list << i1
+  assign list << i5
+  assign stub_out.topics = list
+  function _ = 'cx_test/stub_message', output: stub_out
+  function outcome = 'modules/cx_feedback/commands/analysis/run', review_id: up.review_id
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: outcome, expected: 'analysed', field_name: 'run analysed'
+  function rv = 'modules/cx_feedback/queries/reviews/find', id: up.review_id
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: rv.analysis_status, expected: 'analysed', field_name: 'status analysed'
+  assign expected_ts = t1.id | append: ':negative'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: rv.topic_sentiments[0], expected: expected_ts, field_name: 'topic_sentiments'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: rv.mentions_negative, expected: 1, field_name: 'negative count'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: rv.mentions_positive, expected: 1, field_name: 'positive count'
+  assign sents = rv.sentiments | sort | join: ','
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: sents, expected: 'negative,positive', field_name: 'distinct sentiments'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: rv.prompt_version, expected: 'cx-v1', field_name: 'prompt_version'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: rv.ai_model, expected: 'claude-haiku-5-5', field_name: 'model stored'
+  assign f = { "table": { "value": "modules/cx_feedback/cx_review_topic" }, "properties": [{ "name": "review_id", "value": null }, { "name": "agency_id", "value": "ut1" }, { "name": "review_day", "value": "2001-02-03" }, { "name": "topic_sentiments", "array_overlaps": null }] }
+  assign f.properties[0].value = up.review_id
+  assign ov_list = []
+  assign ov_list << expected_ts
+  assign f.properties[3].array_overlaps = ov_list
+  graphql c = 'modules/cx_feedback/records/count', filter: f
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: c.records.total_entries, expected: 2, field_name: 'mention rows with denormalised filter fields'
+
+  # second run: never analysed twice
+  function outcome = 'modules/cx_feedback/commands/analysis/run', review_id: up.review_id
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: outcome, expected: 'skipped', field_name: 'analysed review is not re-sent'
+
+  # transient: retried, then failed after 3 attempts
+  assign ov = { "comment": "Polite inspector." }
+  function o = 'cx_test/review', external_id: 'a2', overrides: ov
+  function up2 = 'modules/cx_feedback/commands/reviews/upsert', object: o
+  assign response = { "status": 529, "body": "{}" }
+  export response, namespace: 'cx_feedback_anthropic_stub'
+  function outcome = 'modules/cx_feedback/commands/analysis/run', review_id: up2.review_id, attempt: 1
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: outcome, expected: 'retry', field_name: 'transient retried'
+  function rv2 = 'modules/cx_feedback/queries/reviews/find', id: up2.review_id
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: rv2.analysis_status, expected: 'pending', field_name: 'still pending while retrying'
+  function outcome = 'modules/cx_feedback/commands/analysis/run', review_id: up2.review_id, attempt: 3
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: outcome, expected: 'failed', field_name: 'last attempt fails'
+  function rv2 = 'modules/cx_feedback/queries/reviews/find', id: up2.review_id
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: rv2.analysis_error, expected: 'transient', field_name: 'error type stored'
+
+  # permanent: failed at once
+  assign ov = { "comment": "Rude inspector." }
+  function o = 'cx_test/review', external_id: 'a3', overrides: ov
+  function up3 = 'modules/cx_feedback/commands/reviews/upsert', object: o
+  assign response = { "status": 400, "body": "{}" }
+  export response, namespace: 'cx_feedback_anthropic_stub'
+  function outcome = 'modules/cx_feedback/commands/analysis/run', review_id: up3.review_id
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: outcome, expected: 'failed', field_name: 'permanent fails at once'
+
+  # disabled: stays pending, no call
+  function _ = 'modules/cx_feedback/commands/settings/set', key: 'analysis_enabled', value: false
+  assign ov = { "comment": "Fast report." }
+  function o = 'cx_test/review', external_id: 'a4', overrides: ov
+  function up4 = 'modules/cx_feedback/commands/reviews/upsert', object: o
+  function outcome = 'modules/cx_feedback/commands/analysis/run', review_id: up4.review_id
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: outcome, expected: 'disabled', field_name: 'disabled leaves pending'
+  function banner = 'modules/cx_feedback/helpers/config_status'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: banner, expected: 'disabled', field_name: 'banner when disabled'
+  function _ = 'modules/cx_feedback/commands/settings/set', key: 'analysis_enabled', value: true
+
+  assign response = null
+  export response, namespace: 'cx_feedback_anthropic_stub'
+%}

@@ -1,0 +1,62 @@
+{% doc %}
+  Stores a validated analysis (§8.5): replaces the review's mention rows
+  (one delete call, one create call) with topic_name snapshots and the
+  denormalised filter fields, updates the review (topic arrays, counts,
+  provenance, status analysed) and publishes cx_feedback_review_analysed.
+  Returns the number of mentions stored.
+  @param {object} review - The review (queries/reviews/find)
+  @param {object} mentions - Output of analysis/validate
+  @param {string} model - Model id used
+  @param {number} dictionary_version - Settings dictionary_version at analysis time
+{% enddoc %}
+{% liquid
+  assign topic_ids = []
+  assign topic_sentiments = []
+  assign sentiments = []
+  assign counts = { "positive": 0, "neutral": 0, "negative": 0 }
+  for m in mentions
+    assign topic_ids << m.topic_id
+    assign ts = m.topic_id | append: ':' | append: m.sentiment
+    assign topic_sentiments << ts
+    unless sentiments contains m.sentiment
+      assign sentiments << m.sentiment
+    endunless
+    assign counts[m.sentiment] = counts[m.sentiment] | plus: 1
+  endfor
+
+  assign now = 'now' | to_time | to_time: 'UTC' | strftime: '%Y-%m-%dT%H:%M:%S.%LZ'
+  assign v = { "analysis_status": "analysed", "analysis_error": null, "analysed_at": null, "ai_model": null, "prompt_version": "cx-v1", "dictionary_version": null }
+  assign v.analysed_at = now
+  assign v.ai_model = model
+  assign v.dictionary_version = dictionary_version | plus: 0
+  assign v.topic_ids = topic_ids
+  assign v.topic_sentiments = topic_sentiments
+  assign v.sentiments = sentiments
+  assign v.mentions_positive = counts.positive
+  assign v.mentions_neutral = counts.neutral
+  assign v.mentions_negative = counts.negative
+  function props = 'modules/cx_feedback/helpers/props', values: v
+  graphql u = 'modules/cx_feedback/records/update', id: review.id, properties: props
+
+  function _ = 'modules/cx_feedback/commands/review_topics/delete_for_review', review_id: review.id
+  if mentions.size > 0
+    assign merged = review | hash_merge: v
+    function base = 'modules/cx_feedback/helpers/mention_filter_fields', review: merged
+    assign records = []
+    for m in mentions
+      assign p = base | hash_merge: m
+      assign p.review_id = review.id
+      assign rec = { "table": "modules/cx_feedback/cx_review_topic", "properties": null }
+      assign rec.properties = p
+      assign records << rec
+    endfor
+    graphql c = 'modules/cx_feedback/records/create_many', records: records
+  endif
+
+  assign ev = { "review_id": null, "day": null, "agency_id": null, "previous_day": null, "previous_agency_id": null }
+  assign ev.review_id = review.id
+  assign ev.day = review.review_day
+  assign ev.agency_id = review.agency_id
+  function _ = 'modules/core/commands/events/publish', type: 'cx_feedback_review_analysed', object: ev
+  return mentions.size
+%}
