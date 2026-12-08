@@ -1,0 +1,16 @@
+{% doc %}
+  A request param expected to be a string: arrays and hashes become blank,
+  so `q[]=x` or `q[a]=x` can never reach a filter or a by-id lookup.
+  @param {string} value - The raw param
+{% enddoc %}
+{% liquid
+  assign kind = value | type_of
+  if kind == 'String'
+    return value
+  endif
+  if kind == 'Integer' or kind == 'Float'
+    assign s = value | append: ''
+    return s
+  endif
+  return ''
+%}

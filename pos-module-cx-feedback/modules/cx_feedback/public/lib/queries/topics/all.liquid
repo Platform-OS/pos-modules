@@ -1,0 +1,23 @@
+{% doc %}
+  Every topic (active and deleted), in position order, paged to the end.
+  @param {string} [status] - Only topics with this status (active | deleted)
+{% enddoc %}
+{% liquid
+  assign f = { "table": { "value": "modules/cx_feedback/cx_topic" }, "properties": [] }
+  if status != blank
+    assign sf = { "name": "status", "value": null }
+    assign sf.value = status | append: ''
+    assign f.properties << sf
+  endif
+  assign all = []
+  for page in (1..100)
+    graphql r = 'modules/cx_feedback/topics/search', filter: f, per_page: 500, page: page
+    for t in r.records.results
+      assign all << t
+    endfor
+    if r.records.results.size < 500
+      break
+    endif
+  endfor
+  return all
+%}

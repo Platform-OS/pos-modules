@@ -1,0 +1,22 @@
+{% doc %}
+  One review by its host key, or null. Refuses blank keys (a blank filter
+  value would match any row).
+  @param {string} source - Host source name, e.g. "tertius"
+  @param {string} external_id - Host review id
+{% enddoc %}
+{% liquid
+  assign keys = []
+  assign keys << source
+  assign keys << external_id
+  function ok = 'modules/cx_feedback/helpers/require_filter', values: keys
+  unless ok
+    return null
+  endunless
+  assign src = source | append: ''
+  assign ext = external_id | append: ''
+  assign f = { "table": { "value": "modules/cx_feedback/cx_review" }, "properties": [{ "name": "source", "value": null }, { "name": "external_id", "value": null }] }
+  assign f.properties[0].value = src
+  assign f.properties[1].value = ext
+  graphql r = 'modules/cx_feedback/reviews/search', filter: f, per_page: 2
+  return r.records.results.first
+%}

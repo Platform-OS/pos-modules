@@ -1,0 +1,97 @@
+{% doc %}
+  URL params → normalised filters (Technical PRD §9.1). Every value is
+  validated; arrays/hashes where strings are expected become blank.
+    range=7d|30d|90d|12m|all (default 30d) or from=YYYY-MM-DD&to=YYYY-MM-DD
+    score[]=1..5   agency[]=<id>   topic[]=<topic id>
+    sentiment[]=positive|neutral|negative   prop[<key>][]=<value>   q=<text>
+    cursor=<reviewed_at ISO>|<id>
+  Returns { range, from, to, scores, agencies, topics, sentiments, props, q, cursor }.
+  from/to are days in the settings time zone; both null for range=all.
+  @param {object} params - context.params
+  @param {string} [default_range] - Default 30d
+{% enddoc %}
+{% liquid
+  function settings = 'modules/cx_feedback/helpers/settings'
+  assign tz = settings.timezone | default: 'UTC'
+  assign out = { "range": null, "from": null, "to": null, "scores": [], "agencies": [], "topics": [], "sentiments": [], "props": {}, "q": "", "cursor": null }
+
+  function from = 'modules/cx_feedback/helpers/param_string', value: params.from
+  function to = 'modules/cx_feedback/helpers/param_string', value: params.to
+  assign from_ok = from | matches: '^\d{4}-\d{2}-\d{2}$'
+  assign to_ok = to | matches: '^\d{4}-\d{2}-\d{2}$'
+  if from_ok and to_ok
+    if from > to
+      assign swap = from
+      assign from = to
+      assign to = swap
+    endif
+    assign out.range = 'custom'
+    assign out.from = from
+    assign out.to = to
+  else
+    function range = 'modules/cx_feedback/helpers/param_string', value: params.range
+    assign ranges = '7d,30d,90d,12m,all' | split: ','
+    unless ranges contains range
+      assign range = default_range | default: '30d'
+    endunless
+    assign out.range = range
+    if range != 'all'
+      assign out.to = 'now' | to_time: tz | strftime: '%Y-%m-%d'
+      case range
+        when '7d'
+          assign back = -6
+        when '30d'
+          assign back = -29
+        when '90d'
+          assign back = -89
+        when '12m'
+          assign back = -364
+      endcase
+      assign out.from = 'now' | to_time: tz | add_to_time: back, 'd' | strftime: '%Y-%m-%d'
+    endif
+  endif
+
+  function list = 'modules/cx_feedback/helpers/param_list', value: params.score, max: 10
+  for s in list
+    assign ok = s | matches: '^([1-9]|10)$'
+    if ok
+      assign out.scores << s
+    endif
+  endfor
+  function list = 'modules/cx_feedback/helpers/param_list', value: params.agency, max: 50
+  assign out.agencies = list
+  function list = 'modules/cx_feedback/helpers/param_list', value: params.topic, max: 200
+  assign out.topics = list
+  function list = 'modules/cx_feedback/helpers/param_list', value: params.sentiment, max: 3
+  assign allowed = 'positive,neutral,negative' | split: ','
+  for s in list
+    if allowed contains s
+      assign out.sentiments << s
+    endif
+  endfor
+
+  assign keys = settings.property_keys | map: 'key'
+  assign kind = params.prop | type_of
+  if kind == 'Hash'
+    for pair in params.prop
+      if keys contains pair[0]
+        function values = 'modules/cx_feedback/helpers/param_list', value: pair[1], max: 50
+        if values.size > 0
+          assign out.props[pair[0]] = values
+        endif
+      endif
+    endfor
+  endif
+
+  function q = 'modules/cx_feedback/helpers/param_string', value: params.q
+  assign q = q | slice: 0, 200
+  function q = 'modules/cx_feedback/helpers/normalise_text', text: q
+  assign out.q = q
+
+  function cursor = 'modules/cx_feedback/helpers/param_string', value: params.cursor
+  assign c_ok = cursor | matches: '^\d{4}-\d{2}-\d{2}T[0-9:.]+Z\|\d+$'
+  if c_ok
+    assign out.cursor = cursor
+  endif
+  return out
+%}

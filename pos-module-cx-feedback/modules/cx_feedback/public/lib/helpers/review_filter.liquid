@@ -1,0 +1,79 @@
+{% doc %}
+  Normalised filters → RecordsFilterInput for cx_review or cx_review_topic
+  (the mention rows carry the same denormalised fields). OR within one
+  filter, AND between filters. Empty lists add no condition (an empty
+  array_overlaps would match nothing, D-03).
+  @param {object} filters - Output of helpers/filters_from_params
+  @param {string} [table] - review (default) | mention
+{% enddoc %}
+{% liquid
+  function settings = 'modules/cx_feedback/helpers/settings'
+  assign tz = settings.timezone | default: 'UTC'
+  assign table_name = 'modules/cx_feedback/cx_review'
+  if table == 'mention'
+    assign table_name = 'modules/cx_feedback/cx_review_topic'
+  endif
+  assign f = { "table": { "value": null }, "properties": [] }
+  assign f.table.value = table_name
+
+  if filters.from != blank and filters.to != blank
+    # a bare date given to to_time with a zone parses as noon: add the time
+    assign start = filters.from | append: ' 00:00' | to_time: tz | to_time: 'UTC' | strftime: '%Y-%m-%dT%H:%M:%SZ'
+    assign stop = filters.to | append: ' 00:00' | to_time: tz | add_to_time: 1, 'd' | to_time: 'UTC' | strftime: '%Y-%m-%dT%H:%M:%SZ'
+    assign c = { "name": "reviewed_at", "range": { "gte": null, "lt": null } }
+    assign c.range.gte = start
+    assign c.range.lt = stop
+    assign f.properties << c
+  endif
+  if filters.scores.size > 0
+    assign c = { "name": "score", "value_in": null }
+    assign c.value_in = filters.scores
+    assign f.properties << c
+  endif
+  if filters.agencies.size > 0
+    assign c = { "name": "agency_id", "value_in": null }
+    assign c.value_in = filters.agencies
+    assign f.properties << c
+  endif
+  if filters.topics.size > 0 and filters.sentiments.size > 0
+    assign pairs = []
+    for t in filters.topics
+      for s in filters.sentiments
+        assign p = t | append: ':' | append: s
+        assign pairs << p
+      endfor
+    endfor
+    assign c = { "name": "topic_sentiments", "array_overlaps": null }
+    assign c.array_overlaps = pairs
+    assign f.properties << c
+  elsif filters.topics.size > 0
+    assign c = { "name": "topic_ids", "array_overlaps": null }
+    assign c.array_overlaps = filters.topics
+    assign f.properties << c
+  elsif filters.sentiments.size > 0
+    assign c = { "name": "sentiments", "array_overlaps": null }
+    assign c.array_overlaps = filters.sentiments
+    assign f.properties << c
+  endif
+  for pair in filters.props
+    assign kvs = []
+    for v in pair[1]
+      assign kv = pair[0] | append: '=' | append: v
+      assign kvs << kv
+    endfor
+    if kvs.size > 0
+      assign c = { "name": "property_pairs", "array_overlaps": null }
+      assign c.array_overlaps = kvs
+      assign f.properties << c
+    endif
+  endfor
+  if filters.q != blank
+    assign words = filters.q | split: ' '
+    for w in words limit: 8
+      assign c = { "name": "search_text", "contains": null }
+      assign c.contains = w
+      assign f.properties << c
+    endfor
+  endif
+  return f
+%}

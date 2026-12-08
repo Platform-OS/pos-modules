@@ -1,0 +1,29 @@
+{% doc %}
+  Reads every row matching a filter, walking an id keyset (no silent caps).
+  Used by background work (stats, backfill), never by pages.
+  @param {string} query - GraphQL query name taking $filter and $per_page, sorted by id ASC
+  @param {object} filter - RecordsFilterInput (must include the table)
+  @param {number} [per_page] - Page size (default 1000)
+{% enddoc %}
+{% liquid
+  assign per_page = per_page | default: 1000
+  assign all = []
+  assign last_id = null
+  for i in (1..1000)
+    assign f = filter | hash_merge: {}
+    if last_id
+      assign f.id = { "range": { "gt": null } }
+      assign f.id.range.gt = last_id
+    endif
+    graphql r = query, filter: f, per_page: per_page
+    assign rows = r.records.results
+    for row in rows
+      assign all << row
+    endfor
+    if rows.size < per_page
+      break
+    endif
+    assign last_id = rows.last.id
+  endfor
+  return all
+%}

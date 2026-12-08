@@ -1,0 +1,23 @@
+{% doc %}
+  Test helper (example app, not shipped): deletes unit-test data
+  (source "unit_test", days in 2001), turns import mode on so upserts do not
+  queue live analyses, and makes sure analysis is enabled.
+  @param {boolean} [import_mode] - Import mode after reset (default true)
+{% enddoc %}
+{% liquid
+  assign f = { "table": { "value": "modules/cx_feedback/cx_review" }, "properties": [{ "name": "source", "value": "unit_test" }] }
+  graphql _ = 'modules/cx_feedback/records/delete_all', table: 'modules/cx_feedback/cx_review', filter: f
+  assign f = { "table": { "value": "modules/cx_feedback/cx_review_topic" }, "properties": [{ "name": "review_day", "range": { "gte": "2001-01-01", "lte": "2001-12-31" } }] }
+  graphql _ = 'modules/cx_feedback/records/delete_all', table: 'modules/cx_feedback/cx_review_topic', filter: f
+  assign f = { "table": { "value": "modules/cx_feedback/cx_stat_day" }, "properties": [{ "name": "day", "range": { "gte": "2001-01-01", "lte": "2001-12-31" } }] }
+  graphql _ = 'modules/cx_feedback/records/delete_all', table: 'modules/cx_feedback/cx_stat_day', filter: f
+  assign f = { "table": { "value": "modules/cx_feedback/cx_review_topic" }, "properties": [{ "name": "review_id", "value": "ut-paging" }] }
+  graphql _ = 'modules/cx_feedback/records/delete_all', table: 'modules/cx_feedback/cx_review_topic', filter: f
+  assign mode = true
+  if import_mode == false
+    assign mode = false
+  endif
+  function _ = 'modules/cx_feedback/commands/settings/set', key: 'import_mode', value: mode
+  function _ = 'modules/cx_feedback/commands/settings/set', key: 'analysis_enabled', value: true
+  return true
+%}

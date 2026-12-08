@@ -1,0 +1,40 @@
+{% doc %}
+  Base queries (CX-02): blank-id guards and paging past 100 rows.
+  @param {object} contract - The test contract object
+{% enddoc %}
+{% liquid
+  function r = 'modules/cx_feedback/queries/reviews/find', id: ''
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: r, expected: null, field_name: 'find refuses blank id'
+  function r = 'modules/cx_feedback/queries/reviews/find', id: null
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: r, expected: null, field_name: 'find refuses null id'
+  function r = 'modules/cx_feedback/queries/reviews/find_by_external', source: 'unit_test', external_id: ''
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: r, expected: null, field_name: 'find_by_external refuses blank key'
+  function n = 'modules/cx_feedback/commands/review_topics/delete_for_review', review_id: ''
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: n, expected: 0, field_name: 'bulk delete refuses blank id'
+
+  # fetch_all walks every row (130 rows, pages of 50)
+  assign recs = []
+  for i in (1..130)
+    assign rec = { "table": "modules/cx_feedback/cx_review_topic", "properties": { "review_id": "ut-paging", "topic_id": "t", "sentiment": "neutral", "review_day": "2001-01-01" } }
+    assign recs << rec
+  endfor
+  graphql c = 'modules/cx_feedback/records/create_many', records: recs
+  assign f = { "table": { "value": "modules/cx_feedback/cx_review_topic" }, "properties": [{ "name": "review_id", "value": "ut-paging" }] }
+  function rows = 'modules/cx_feedback/helpers/fetch_all', query: 'modules/cx_feedback/stats/mention_rows', filter: f, per_page: 50
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: rows.size, expected: 130, field_name: 'paging walks all rows'
+  assign ids = rows | map: 'id' | uniq
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: ids.size, expected: 130, field_name: 'no row read twice'
+  graphql _ = 'modules/cx_feedback/records/delete_all', table: 'modules/cx_feedback/cx_review_topic', filter: f
+
+  # topics: every active topic, in position order
+  function topics = 'modules/cx_feedback/queries/topics/all_active'
+  assign ok = true
+  assign last = 0
+  for t in topics
+    if t.status != 'active' or t.position < last
+      assign ok = false
+    endif
+    assign last = t.position
+  endfor
+  function contract = 'modules/tests/assertions/true', contract: contract, value: ok, object: null, field_name: 'active topics in position order'
+%}

@@ -1,0 +1,22 @@
+{% doc %}
+  Blank-id guard for by-id and bulk operations: true only when every value
+  is a non-blank string or number. GraphQL ignores a null filter value, so a
+  blank id would otherwise match (or delete) every row of the table.
+  @param {object} values - List of values that must all be present
+{% enddoc %}
+{% liquid
+  if values == blank
+    return false
+  endif
+  for v in values
+    assign kind = v | type_of
+    if kind != 'String' and kind != 'Integer'
+      return false
+    endif
+    assign s = v | append: '' | strip
+    if s == blank
+      return false
+    endif
+  endfor
+  return true
+%}
