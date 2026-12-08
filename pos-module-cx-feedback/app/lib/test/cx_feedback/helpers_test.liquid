@@ -1,0 +1,51 @@
+{% doc %}
+  @param {object} contract - The test contract object
+{% enddoc %}
+{% liquid
+  # params: arrays and hashes are never strings
+  assign arr = ["a"]
+  function s = 'modules/cx_feedback/helpers/param_string', value: arr
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: s, expected: '', field_name: 'array param is blank'
+  assign h = { "a": "b" }
+  function s = 'modules/cx_feedback/helpers/param_string', value: h
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: s, expected: '', field_name: 'hash param is blank'
+  function s = 'modules/cx_feedback/helpers/param_string', value: 'x'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: s, expected: 'x', field_name: 'string param kept'
+
+  assign posted = ["4", "", "5", "4"]
+  assign nested = ["x"]
+  assign posted << nested
+  function list = 'modules/cx_feedback/helpers/param_list', value: posted
+  assign joined = list | join: ','
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: joined, expected: '4,5', field_name: 'list keeps unique non-blank strings'
+  function list = 'modules/cx_feedback/helpers/param_list', value: h
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: list.size, expected: 0, field_name: 'hash is no list'
+  function list = 'modules/cx_feedback/helpers/param_list', value: 'one'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: list.size, expected: 1, field_name: 'single string is a one-item list'
+
+  # search normalisation
+  function n = 'modules/cx_feedback/helpers/normalise_text', text: '  Zoë   ÉCOLE  Łódź '
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: n, expected: 'zoe ecole lodz', field_name: 'normalised text'
+
+  # blank-id guard
+  assign vals = []
+  assign vals << ''
+  function ok = 'modules/cx_feedback/helpers/require_filter', values: vals
+  function contract = 'modules/tests/assertions/not_true', contract: contract, value: ok, object: null, field_name: 'blank id refused'
+  assign vals = []
+  assign vals << nested
+  function ok = 'modules/cx_feedback/helpers/require_filter', values: vals
+  function contract = 'modules/tests/assertions/not_true', contract: contract, value: ok, object: null, field_name: 'array id refused'
+  assign vals = []
+  assign vals << '12'
+  assign vals << 7
+  function ok = 'modules/cx_feedback/helpers/require_filter', values: vals
+  function contract = 'modules/tests/assertions/true', contract: contract, value: ok, object: null, field_name: 'ids accepted'
+
+  # props: types
+  assign v = { "a": 1, "b": "x", "c": ["y"], "d": true }
+  function props = 'modules/cx_feedback/helpers/props', values: v
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: props[0].value_int, expected: 1, field_name: 'integer prop'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: props[2].value_array[0], expected: 'y', field_name: 'array prop'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: props[3].value_boolean, expected: true, field_name: 'boolean prop'
+%}

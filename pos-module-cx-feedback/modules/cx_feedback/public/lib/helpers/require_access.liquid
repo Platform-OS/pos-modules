@@ -1,0 +1,17 @@
+{% doc %}
+  The module gate (CX-03). Include it (do not call it as a function) at the
+  top of every page and endpoint: it fires the core hook
+  `cx_feedback_can_access` with the current user and renders a 404 unless
+  some implementation returns true. No implementation = no access. It also
+  sets the security headers on every module response.
+  @param {string} permission - The page's metadata.permission (documentation; the host hook decides)
+{% enddoc %}
+{% liquid
+  function cx_access = 'modules/cx_feedback/can/access', user: context.current_user, permission: permission
+  function _ = 'modules/cx_feedback/helpers/security_headers'
+  unless cx_access
+    response_status 404
+    render 'modules/cx_feedback/not_found'
+    break
+  endunless
+%}

@@ -1,0 +1,31 @@
+{% doc %}
+  True only when a host implementation of hook_cx_feedback_can_access
+  returns true for this user. Any other answer, or no implementation, is false.
+  Memoised per request (and user).
+  @param {object} user - context.current_user
+  @param {string} [permission] - What is being accessed (passed to the hook)
+{% enddoc %}
+{% liquid
+  assign memo = context.exports.cx_feedback_access
+  assign user_key = user.id | append: ''
+  if memo.decided == true and memo.user_key == user_key
+    return memo.allowed
+  endif
+
+  assign allowed = false
+  if user != blank
+    assign params = { "user": user, "permission": permission }
+    function results = 'modules/core/commands/hook/fire', hook: 'cx_feedback_can_access', params: params
+    if results.size > 0
+      assign allowed = true
+      for r in results
+        if r != true
+          assign allowed = false
+        endif
+      endfor
+    endif
+  endif
+  assign decided = true
+  export decided, allowed, user_key, namespace: 'cx_feedback_access'
+  return allowed
+%}

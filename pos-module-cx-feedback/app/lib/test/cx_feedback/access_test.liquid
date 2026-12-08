@@ -1,0 +1,38 @@
+{% doc %}
+  Access hook (CX-03, D-05): true / false / missing / anonymous.
+  @param {object} contract - The test contract object
+{% enddoc %}
+{% liquid
+  assign user = { "id": "900001", "email": "ut-not-listed@example.com" }
+  assign decided = false
+
+  assign mode = 'allow'
+  export mode, namespace: 'cx_test_access'
+  export decided, namespace: 'cx_feedback_access'
+  function ok = 'modules/cx_feedback/can/access', user: user
+  function contract = 'modules/tests/assertions/true', contract: contract, value: ok, object: null, field_name: 'hook true allows'
+
+  assign mode = 'deny'
+  export mode, namespace: 'cx_test_access'
+  export decided, namespace: 'cx_feedback_access'
+  function ok = 'modules/cx_feedback/can/access', user: user
+  function contract = 'modules/tests/assertions/not_true', contract: contract, value: ok, object: null, field_name: 'hook false denies'
+
+  assign mode = 'missing'
+  export mode, namespace: 'cx_test_access'
+  export decided, namespace: 'cx_feedback_access'
+  function ok = 'modules/cx_feedback/can/access', user: user
+  function contract = 'modules/tests/assertions/not_true', contract: contract, value: ok, object: null, field_name: 'no hook answer denies'
+
+  assign mode = 'allow'
+  export mode, namespace: 'cx_test_access'
+  export decided, namespace: 'cx_feedback_access'
+  function ok = 'modules/cx_feedback/can/access', user: null
+  function contract = 'modules/tests/assertions/not_true', contract: contract, value: ok, object: null, field_name: 'anonymous denied even when the hook allows'
+
+  assign mode = null
+  export mode, namespace: 'cx_test_access'
+  export decided, namespace: 'cx_feedback_access'
+  function ok = 'modules/cx_feedback/can/access', user: user
+  function contract = 'modules/tests/assertions/not_true', contract: contract, value: ok, object: null, field_name: 'example rule denies an unlisted user'
+%}
