@@ -35,13 +35,20 @@
     endif
   endfor
 
-  assign deleted = 0
+  assign extra_ids = []
   for row in rows
     assign k = keeper[row.key]
     if k.id != row.id
-      graphql d = 'modules/cx_feedback/records/delete', table: 'modules/cx_feedback/cx_stat_day', id: row.id
-      assign deleted = deleted | plus: 1
+      assign extra_ids << row.id
     endif
   endfor
+  if extra_ids.size == 0
+    return 0
+  endif
+  # one call; the id filter is never blank here
+  assign df = { "table": { "value": "modules/cx_feedback/cx_stat_day" }, "id": { "value_in": null } }
+  assign df.id.value_in = extra_ids
+  graphql d = 'modules/cx_feedback/records/delete_all', table: 'modules/cx_feedback/cx_stat_day', filter: df
+  assign deleted = extra_ids.size
   return deleted
 %}
