@@ -1,0 +1,27 @@
+{% doc %}
+  Analytics filter bar: Date and Agency (both tabs), Topics and Group by
+  (Trends). A GET form applied on change (pos-cx.js).
+  @param {string} action - Form action (tab URL)
+  @param {object} filters - helpers/filters_from_params
+  @param {object} agency - { options, more, labels }
+  @param {object} [topic_options] - [{ value, label }] (Trends)
+  @param {string} [group] - day | week | month (Trends)
+  @param {boolean} embed - Embedded mode
+{% enddoc %}
+<form class="pos-cx-card pos-cx-fbar" id="pos-cx-afilters" action="{{ action | raw_escape_string }}" method="get" data-cx-filters data-cx-swap aria-label="Filters">
+  {% if embed %}<input type="hidden" name="embed" value="1">{% endif %}
+  <div>{% render 'modules/cx_feedback/ui/date_filter', filters: filters, id: 'cx-a' %}</div>
+  <div>{% render 'modules/cx_feedback/ui/multiselect', id: 'cx-a-agency', name: 'agency[]', label: 'Agency', options: agency.options, selected: filters.agencies, labels: agency.labels, more: agency.more, remote: '/cx-feedback/reviews/values.json?kind=agency', placeholder: 'Search agencies…', all_label: 'All agencies' %}</div>
+  {% if topic_options %}
+    <div>{% render 'modules/cx_feedback/ui/multiselect', id: 'cx-a-topic', name: 'topic[]', label: 'Topics', options: topic_options, selected: filters.topics, placeholder: 'Search topics…', all_label: 'All topics' %}</div>
+    <div>
+      <span class="pos-cx-label" id="cx-a-group-l">Group by</span>
+      <div class="pos-cx-groupby" role="radiogroup" aria-labelledby="cx-a-group-l">
+        <label><input type="radio" name="group" value="day" id="cx-a-group-day"{% if group == 'day' %} checked{% endif %}><span>Day</span></label>
+        <label><input type="radio" name="group" value="week" id="cx-a-group-week"{% if group == 'week' %} checked{% endif %}><span>Week</span></label>
+        <label><input type="radio" name="group" value="month" id="cx-a-group-month"{% if group == 'month' %} checked{% endif %}><span>Month</span></label>
+      </div>
+    </div>
+  {% endif %}
+  <p class="pos-cx-apply"><button class="pos-cx-btn pos-cx-btn--small" type="submit">Apply</button></p>
+</form>

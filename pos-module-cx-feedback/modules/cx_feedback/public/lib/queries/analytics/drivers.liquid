@@ -1,0 +1,98 @@
+{% doc %}
+  Drivers tab numbers (CX-14, Product PRD §7.1) from the stats rows.
+    top:         every topic with mentions, by mentions desc then name
+    problematic: negative ÷ mentions, topics with ≥ min_mentions, top 5 by share then mentions
+    praised:     positive ÷ mentions, same rules
+  Each item: { id, name, deleted, mentions, positive, neutral, negative,
+  pos_pct, neu_pct, neg_pct, share_pct }. Percentages are whole numbers.
+  Returns { top, problematic, praised, max_mentions, reviews, mentions }.
+  @param {string} from - YYYY-MM-DD
+  @param {string} to - YYYY-MM-DD
+  @param {object} [agencies] - Agency ids; blank = all
+  @param {number} [min_mentions] - Default 3
+{% enddoc %}
+{% liquid
+  assign min_mentions = min_mentions | default: 3
+  function stats = 'modules/cx_feedback/queries/stats/range', from: from, to: to, agencies: agencies
+  function topics = 'modules/cx_feedback/queries/topics/all'
+  assign names = {}
+  assign deleted = {}
+  for t in topics
+    assign names[t.id] = t.name
+    if t.status == 'deleted'
+      assign deleted[t.id] = true
+    endif
+  endfor
+
+  assign items = []
+  assign max_mentions = 0
+  for pair in stats.topics
+    assign s = pair[1]
+    if s.mentions > 0
+      assign it = { "id": null, "name": null, "deleted": false, "mentions": 0, "positive": 0, "neutral": 0, "negative": 0 }
+      assign it.id = pair[0]
+      assign it.name = names[pair[0]] | default: 'Unknown topic'
+      if deleted[pair[0]]
+        assign it.deleted = true
+      endif
+      assign it.mentions = s.mentions
+      assign it.positive = s.positive
+      assign it.neutral = s.neutral
+      assign it.negative = s.negative
+      assign it.pos_pct = s.positive | times: 100.0 | divided_by: s.mentions | round
+      assign it.neg_pct = s.negative | times: 100.0 | divided_by: s.mentions | round
+      assign it.neu_pct = s.neutral | times: 100.0 | divided_by: s.mentions | round
+      # sort keys: Liquid sorts ascending, so counts are inverted and zero-padded
+      assign inv = 1000000000 | minus: s.mentions | prepend: '0000000000' | slice: -10, 10
+      assign nm = it.name | downcase
+      assign it.k_top = inv | append: '|' | append: nm
+      assign neg_bp = s.negative | times: 1000000 | divided_by: s.mentions
+      assign pos_bp = s.positive | times: 1000000 | divided_by: s.mentions
+      assign inv_neg = 10000000 | minus: neg_bp | prepend: '0000000000' | slice: -10, 10
+      assign inv_pos = 10000000 | minus: pos_bp | prepend: '0000000000' | slice: -10, 10
+      assign it.k_neg = inv_neg | append: '|' | append: inv | append: '|' | append: nm
+      assign it.k_pos = inv_pos | append: '|' | append: inv | append: '|' | append: nm
+      if s.mentions > max_mentions
+        assign max_mentions = s.mentions
+      endif
+      assign items << it
+    endif
+  endfor
+
+  assign top = items | sort: 'k_top'
+  assign problematic = []
+  assign by_neg = items | sort: 'k_neg'
+  for it in by_neg
+    if it.mentions >= min_mentions and it.negative > 0
+      assign one = it | hash_merge: {}
+      assign one.share_pct = it.neg_pct
+      assign one.share_count = it.negative
+      assign problematic << one
+      if problematic.size == 5
+        break
+      endif
+    endif
+  endfor
+  assign praised = []
+  assign by_pos = items | sort: 'k_pos'
+  for it in by_pos
+    if it.mentions >= min_mentions and it.positive > 0
+      assign one = it | hash_merge: {}
+      assign one.share_pct = it.pos_pct
+      assign one.share_count = it.positive
+      assign praised << one
+      if praised.size == 5
+        break
+      endif
+    endif
+  endfor
+
+  assign out = { "top": null, "problematic": null, "praised": null, "max_mentions": 0, "reviews": 0, "mentions": 0 }
+  assign out.top = top
+  assign out.problematic = problematic
+  assign out.praised = praised
+  assign out.max_mentions = max_mentions
+  assign out.reviews = stats.totals.reviews
+  assign out.mentions = stats.totals.mentions
+  return out
+%}

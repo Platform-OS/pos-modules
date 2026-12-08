@@ -1,0 +1,50 @@
+{% doc %}
+  Shared data of the Analytics tabs (CX-14, CX-15): the date range to read
+  (range "all" reads from 2000-01-01), agency filter options, topics, the
+  filter query kept by the tab links, banner and titles.
+  Returns { from, to, embed, app_title, banner, agency, topics, topic_options, tab_query }.
+  @param {object} filters - helpers/filters_from_params
+  @param {object} params - context.params
+{% enddoc %}
+{% liquid
+  function settings = 'modules/cx_feedback/helpers/settings'
+  function banner = 'modules/cx_feedback/helpers/config_status'
+  assign tz = settings.timezone | default: 'UTC'
+  assign out = { "embed": false }
+  if params.embed == '1'
+    assign out.embed = true
+  endif
+  assign out.app_title = settings.app_title | default: 'CX Feedback'
+  assign out.banner = banner
+  assign out.from = filters.from
+  assign out.to = filters.to
+  if out.from == blank
+    assign out.from = '2000-01-01'
+    assign out.to = 'now' | to_time: tz | strftime: '%Y-%m-%d'
+  endif
+
+  function ag = 'modules/cx_feedback/queries/facets/values', kind: 'agency', limit: 300
+  function ag_labels = 'modules/cx_feedback/queries/facets/labels', kind: 'agency', values: filters.agencies
+  assign out.agency = { "options": null, "more": false, "labels": null }
+  assign out.agency.options = ag.values
+  assign out.agency.more = ag.more
+  assign out.agency.labels = ag_labels
+
+  function topics = 'modules/cx_feedback/queries/topics/all'
+  assign out.topic_options = []
+  for t in topics
+    if t.status == 'active' or filters.topics contains t.id
+      assign o = { "value": null, "label": null }
+      assign o.value = t.id
+      assign o.label = t.name
+      if t.status != 'active'
+        assign o.label = t.name | append: ' (deleted)'
+      endif
+      assign out.topic_options << o
+    endif
+  endfor
+
+  function q = 'modules/cx_feedback/helpers/filters_to_query', filters: filters, except: 'score,topic,sentiment,prop,q', embed: out.embed
+  assign out.tab_query = q
+  return out
+%}

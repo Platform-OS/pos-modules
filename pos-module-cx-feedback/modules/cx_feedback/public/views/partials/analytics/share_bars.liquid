@@ -1,0 +1,39 @@
+{% doc %}
+  Most problematic / most praised areas (DRV-03, DRV-04): share of negative
+  (or positive) mentions, topics with at least `min` mentions, top 5.
+  @param {object} items - drivers.problematic or drivers.praised
+  @param {string} kind - negative | positive
+  @param {number} min - Minimum mentions
+{% enddoc %}
+{% liquid
+  if kind == 'negative'
+    assign title = 'Most problematic areas'
+    assign sub = 'Topics with the highest share of negative mentions'
+    assign help = 'Negative share = negative mentions ÷ all mentions of the topic. Only topics with at least ' | append: min | append: ' mentions; ties go to the topic mentioned more often.'
+    assign color = 'pos-cx-bar-neg'
+    assign hid = 'cx-prob'
+    assign help_id = 'cx-prob-help'
+  else
+    assign title = 'Most praised areas'
+    assign sub = 'Topics with the highest share of positive mentions'
+    assign help = 'Positive share = positive mentions ÷ all mentions of the topic. Only topics with at least ' | append: min | append: ' mentions; ties go to the topic mentioned more often.'
+    assign color = 'pos-cx-bar-pos'
+    assign hid = 'cx-praise'
+    assign help_id = 'cx-praise-help'
+  endif
+%}
+<section class="pos-cx-card pos-cx-chart" aria-labelledby="{{ hid | raw_escape_string }}-h">
+  <h2 id="{{ hid | raw_escape_string }}-h">{{ title | raw_escape_string }} {% render 'modules/cx_feedback/analytics/help', id: help_id, text: help %}</h2>
+  <p class="pos-cx-sub">{{ sub | raw_escape_string }}</p>
+  {% if items.size == 0 %}
+    <p class="pos-cx-empty">Not enough reviews in this period</p>
+  {% else %}
+    {% for t in items %}
+      <div class="pos-cx-hb" data-cx-share="{{ t.id | raw_escape_string }}">
+        <div>{{ t.name | raw_escape_string }}<small>{{ t.share_count | raw_escape_string }} of {{ t.mentions | raw_escape_string }} mentions</small></div>
+        <div class="pos-cx-track"><div class="pos-cx-fill {{ color | raw_escape_string }}" style="width: {{ t.share_pct | raw_escape_string }}%"></div></div>
+        <b>{{ t.share_pct | raw_escape_string }}%</b>
+      </div>
+    {% endfor %}
+  {% endif %}
+</section>
