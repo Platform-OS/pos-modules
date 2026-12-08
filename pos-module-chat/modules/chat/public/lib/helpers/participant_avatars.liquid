@@ -1,17 +1,19 @@
 {% doc %}
   The avatars of a group conversation's people, other than the current user, for its card's
-  stack (partials/conversation) - at most 4, however many people it has. In the order they were
-  added; a profile that no longer exists is left out.
+  stack (partials/conversation, at most 4) or its header's (partials/inbox, at most 7) - however
+  many people it has. In the order they were added; a profile that no longer exists is left out.
 
   Returns an array of { name, image_src }.
 
   @param {array} participants - the conversation's profiles, as queries/participants/profiles returns them
   @param {string} current_profile_id - the current user's profile id, left out
+  @param {number} [limit] - the most avatars returned, 4 by default
 {% enddoc %}
 {% liquid
+  assign limit = limit | default: 4
   assign avatars = []
   for profile in participants
-    if avatars.size >= 4
+    if avatars.size >= limit
       break
     endif
     if profile == blank or profile.id == current_profile_id

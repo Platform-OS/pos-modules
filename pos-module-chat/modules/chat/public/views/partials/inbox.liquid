@@ -23,6 +23,7 @@
       startFailed: {% print 'modules/chat/error_start_conversation' | t | json | replace: '</', '<\/' %},
       loadMessagesFailed: {% print 'modules/chat/error_load_messages' | t | json | replace: '</', '<\/' %},
       searchFailed: {% print 'modules/chat/error_search' | t | json | replace: '</', '<\/' %},
+      addFailed: {% print 'modules/chat/error_add_participant' | t | json | replace: '</', '<\/' %},
       fileTooLarge: {
         single: {% print 'modules/chat/error_file_too_large.single' | t | json | replace: '</', '<\/' %},
         multiple: {% print 'modules/chat/error_file_too_large.multiple' | t | json | replace: '</', '<\/' %}
@@ -76,6 +77,8 @@
       if current_conversation.kind == 'group'
         function name = 'modules/chat/helpers/participant_names', participants: participants, current_profile_id: current_profile.id
         function avatars = 'modules/chat/helpers/participant_avatars', participants: participants, current_profile_id: current_profile.id
+        # the header stacks more of them than the card, at their full size
+        function header_avatars = 'modules/chat/helpers/participant_avatars', participants: participants, current_profile_id: current_profile.id, limit: 7
       endif
       assign conversation_name = name
     endif
@@ -131,7 +134,7 @@
 
   {% if current_conversation %}
     <div class="pos-chat-conversation" id="pos-chat-conversation">
-      <header class="pos-chat-conversation-header">
+      <header class="pos-chat-conversation-header{% if current_conversation.kind == 'group' and new_conversation == blank %} pos-chat-conversation-header-group{% endif %}">
         <a href="/inbox" class="pos-chat-conversation-header-back pos-button">
           <span class="pos-label">Show conversations list</span>
           {% render 'modules/common-styling/icon', icon: 'dashLeft', class: null %}
@@ -140,13 +143,13 @@
           {% comment %} opened from the picker - it stays, to change the people {% endcomment %}
           {% render 'modules/chat/picker', max_selected: max_selected, selected: other_participants %}
         {% elsif current_conversation.kind == 'group' %}
-          {% comment %} on mobile the avatars are stacked before the names instead, like the group's sidebar card {% endcomment %}
+          {% comment %} the avatars (at most 7) stacked before the names, like the group's sidebar card, but not shrunk {% endcomment %}
           <span class="pos-chat-conversation-header-avatars" aria-hidden="true">
-            {% for avatar in avatars limit: 4 %}
+            {% for avatar in header_avatars limit: 7 %}
               {% render 'modules/common-styling/user/avatar', size: 's', name: avatar.name, image_src: avatar.image_src, class: null %}
             {% endfor %}
           </span>
-          {% comment %} each person's avatar before their name; the whole list on hover - it scrolls sideways when it doesn't fit {% endcomment %}
+          {% comment %} the names separated by commas; the whole list on hover - it scrolls sideways when it doesn't fit {% endcomment %}
           <ul class="pos-chat-conversation-header-people" title="{{ name }}">
             {% for profile in other_participants %}
               {% liquid
@@ -157,11 +160,22 @@
                 assign profile_name = profile.first_name | append: ' ' | append: profile.last_name | strip | default: profile.name
               %}
               <li class="pos-chat-conversation-header-person">
-                {% render 'modules/common-styling/user/avatar', size: 's', name: profile_name, image_src: profile.avatar.photo.versions.sm, class: null %}
                 <span class="pos-chat-conversation-header-person-name">{{ profile_name }}</span>
               </li>
             {% endfor %}
           </ul>
+          {% if current_conversation.id %}
+            {% liquid
+              # adding people, at the end of the header - the picker's + button and search
+              # (module.picker in its `add` mode): each pick adds the person and reloads the page
+              function max_participants = 'modules/chat/queries/groups/max_participants'
+              assign participant_uuids = other_participants | map: 'uuid' | compact | join: ','
+              assign add_label = 'modules/chat/picker.add' | t
+            %}
+            <div class="pos-chat-picker-group" id="pos-chat-picker" data-mode="add" data-max-selected="{{ max_participants | minus: 1 }}" data-participant-uuids="{{ participant_uuids }}">
+              {% render 'modules/chat/picker_add', label: add_label %}
+            </div>
+          {% endif %}
         {% else %}
           {% liquid
             if from_profile

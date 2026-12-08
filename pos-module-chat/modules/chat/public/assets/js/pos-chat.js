@@ -112,10 +112,13 @@ window.pos.modules.chat = function(userSettings = {}){
   module.settings.search.controller = null;
 
   // stores all the people picker related stuff - "New conversation" picks the people in the
-  // conversation's header (partials/picker), searched like the sidebar's search (object)
+  // conversation's header (partials/picker), searched like the sidebar's search (object); an open
+  // group's header has its + button and search too, to add people to it (partials/inbox)
   module.settings.picker = {};
-  // the picker, only on the page opened with the "New conversation" button (dom node)
+  // the picker - on the page opened with the "New conversation" button, or of an open group (dom node)
   module.settings.picker.root = document.querySelector('#pos-chat-picker');
+  // 'new' picks the people of a new conversation, 'add' adds them to the open group (string)
+  module.settings.picker.mode = module.settings.picker.root?.dataset.mode || 'new';
   // the input the names are typed into (dom node)
   module.settings.picker.input = module.settings.picker.root?.querySelector('.pos-chat-picker-input');
   // the people found for the typed name (dom node)
@@ -128,9 +131,11 @@ window.pos.modules.chat = function(userSettings = {}){
   module.settings.picker.popover = module.settings.picker.root?.querySelector('.pos-chat-picker-popover');
   // html template for a picked person (dom node)
   module.settings.picker.personTemplate = document.querySelector('#pos-chat-template-picker-person');
-  // how many people can be picked - 1 when the user can't start groups (int)
+  // how many people can be picked - 1 when the user can't start groups; in a group, how many
+  // other people it can have (int)
   module.settings.picker.maxSelected = parseInt(module.settings.picker.root?.dataset.maxSelected, 10) || 1;
-  // the people picked, in the order they were picked - read from the page on init (array of { uuid, name })
+  // the people picked, in the order they were picked - read from the page on init; in a group,
+  // the other people in it (array of { uuid, name })
   module.settings.picker.selected = [];
   // the page with the people picked is being opened, so nothing more is picked meanwhile (bool)
   module.settings.picker.navigating = false;
@@ -209,6 +214,8 @@ window.pos.modules.chat = function(userSettings = {}){
   module.toUuids = (module.settings.inbox.getAttribute('data-to-uuids') || '').split(',').filter(Boolean);
   // url to start a new group conversation (string)
   module.settings.createGroupUrl = '/api/chat/groups';
+  // url to add people to a group (string)
+  module.settings.addParticipantsUrl = '/api/chat/groups/participants';
   // url to start a new conversation (string)
   module.settings.createConversationUrl = '/api/chat/conversations';
   // starting of the new conversation, so it's only done once (promise)
@@ -255,6 +262,19 @@ window.pos.modules.chat = function(userSettings = {}){
 
 
 
+  // purpose:		puts the focus in the message input once it can be typed in - unless the people
+  //				    picker's search is open (reopened after a pick, or opened with + before the
+  //				    channel connected), which keeps it so more people can be picked
+  // ------------------------------------------------------------------------
+  module.focusMessageInput = () => {
+    if(module.settings.picker.popover?.matches(':popover-open')){
+      return;
+    }
+
+    module.settings.messageInput?.focus();
+  };
+
+
   // purpose:		initializes the module
   // ------------------------------------------------------------------------
   module.init = () => {
@@ -266,7 +286,7 @@ window.pos.modules.chat = function(userSettings = {}){
     } else if((module.toUuid || module.toUuids.length) && module.settings.messageInput){
       // a conversation not started yet has no channel to connect to, it can be typed in right away
       module.settings.messageInput.disabled = false;
-      module.settings.messageInput.focus();
+      module.focusMessageInput();
     }
 
     // mark the conversation read when the user comes back to a tab that got messages while hidden
@@ -733,7 +753,7 @@ window.pos.modules.chat = function(userSettings = {}){
           module.markRead();
 
           module.settings.messageInput.disabled = false;
-          module.settings.messageInput.focus();
+          module.focusMessageInput();
           pos.modules.debug(module.settings.debug, module.settings.id, 'Unlocked message input');
 
           // remove the error notification when connected
@@ -1475,11 +1495,16 @@ window.pos.modules.chat = function(userSettings = {}){
       return;
     }
 
-    // the people picked already, rendered by the server
-    picker.selected = Array.from(picker.selectedList.querySelectorAll('[data-uuid]')).map(person => ({
-      uuid: person.dataset.uuid,
-      name: person.querySelector('.pos-chat-picker-person-name')?.textContent.trim()
-    }));
+    // the people picked already, rendered by the server - in a group, the people in it, left out
+    // of the results like the people picked
+    if(picker.mode === 'add'){
+      picker.selected = (picker.root.dataset.participantUuids || '').split(',').filter(Boolean).map(uuid => ({ uuid }));
+    } else {
+      picker.selected = Array.from(picker.selectedList.querySelectorAll('[data-uuid]')).map(person => ({
+        uuid: person.dataset.uuid,
+        name: person.querySelector('.pos-chat-picker-person-name')?.textContent.trim()
+      }));
+    }
 
     // the + button opens the popover (popovertarget), Escape or a click outside closes it - the
     // search starts empty each time it's opened
@@ -1505,8 +1530,8 @@ window.pos.modules.chat = function(userSettings = {}){
     });
 
     picker.input.addEventListener('keydown', event => {
-      // Backspace in the empty input takes the last person picked off
-      if(event.key === 'Backspace' && picker.input.value === '' && picker.selected.length){
+      // Backspace in the empty input takes the last person picked off (nobody is taken off a group here)
+      if(event.key === 'Backspace' && picker.input.value === '' && picker.selected.length && picker.mode === 'new'){
         event.preventDefault();
         module.picker.remove(picker.selected[picker.selected.length - 1].uuid);
         return;
@@ -1533,7 +1558,7 @@ window.pos.modules.chat = function(userSettings = {}){
       }
     });
 
-    picker.selectedList.addEventListener('click', event => {
+    picker.selectedList?.addEventListener('click', event => {
       const person = event.target.closest('.pos-chat-picker-person-remove')?.closest('[data-uuid]');
 
       if(person){
@@ -1544,7 +1569,7 @@ window.pos.modules.chat = function(userSettings = {}){
     module.picker.update();
 
     // right after a pick the picker keeps the focus, so more people can be picked one after another -
-    // otherwise the message is next once somebody is picked
+    // otherwise the message is next once somebody is picked (a group's search waits for its + button)
     const picking = window.location.hash === picker.focusHash;
     if(picking){
       const url = new URL(window.location.href);
@@ -1552,7 +1577,7 @@ window.pos.modules.chat = function(userSettings = {}){
       window.history.replaceState(window.history.state, '', url);
     }
 
-    if(picking || !picker.selected.length){
+    if(picking || (!picker.selected.length && picker.mode === 'new')){
       if(!picker.input.disabled){
         module.picker.show();
       }
@@ -1569,6 +1594,11 @@ window.pos.modules.chat = function(userSettings = {}){
     const picker = module.settings.picker;
 
     if(picker.navigating || !uuid || picker.selected.some(person => person.uuid === uuid) || picker.selected.length >= picker.maxSelected){
+      return;
+    }
+
+    if(picker.mode === 'add'){
+      module.picker.addToGroup(uuid);
       return;
     }
 
@@ -1600,6 +1630,51 @@ window.pos.modules.chat = function(userSettings = {}){
 
     module.search.clear(picker);
     module.picker.open();
+  };
+
+
+  // purpose:		adds a person to the open group, then reloads the page with them in it and the
+  //				    search open again, so more people can be added one after another - like the
+  //				    picker of a new conversation opens the page again after each pick
+  // arguments:	the person's uuid (string)
+  // ------------------------------------------------------------------------
+  module.picker.addToGroup = async (uuid) => {
+    const picker = module.settings.picker;
+
+    picker.navigating = true;
+    module.picker.update();
+
+    try {
+      const response = await module.request(module.settings.addParticipantsUrl, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-CSRF-Token': window.pos.csrfToken
+        },
+        body: JSON.stringify({ conversation_id: module.conversationId, participant_uuids: [uuid] })
+      });
+
+      if(!response.ok){
+        throw new Error(`Could not add the person to the group (${response.status})`);
+      }
+    } catch(error) {
+      pos.modules.debug(module.settings.debug, module.settings.id, 'Could not add the person to the group', error);
+
+      picker.navigating = false;
+      module.picker.update();
+      module.search.clear(picker);
+      new window.pos.modules.toast('error', window.pos.translations.chat.addFailed);
+      return;
+    }
+
+    pos.modules.debug(module.settings.debug, module.settings.id, 'Added a person to the group', uuid);
+
+    // the same url with the hash - a change of the hash alone doesn't load the page again
+    const url = new URL(window.location.href);
+    url.hash = picker.focusHash;
+    window.history.replaceState(window.history.state, '', url);
+    window.location.reload();
   };
 
 

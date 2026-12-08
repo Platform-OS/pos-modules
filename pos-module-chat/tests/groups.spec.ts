@@ -10,7 +10,8 @@ import { ChannelClient } from './pages/channel';
 
   No other test talks to Dummy21 to Dummy29 (seeded by tests/post_import, password "password"),
   and each test here has people of its own, as they run at the same time. Texts are unique per run.
-  The picker's test (as Dummy29) is the only one talking to Dummy11 and Dummy12.
+  The picker's test (as Dummy29) is the only one talking to Dummy11 and Dummy12, the test of adding
+  people from a group's header the only one with Dummy13 to Dummy15.
 */
 
 const person = (n: number) => ({ email: `dummy${n}@example.com`, name: `Dummy${n} User` });
@@ -336,6 +337,62 @@ test.describe('Group conversations', () => {
       await page.waitForURL(/[?&]to_uuid=/);
       await expect(people).toHaveCount(1);
       await expect(inbox).not.toHaveAttribute('data-conversation-id', groupId);
+    });
+
+    await user.context.close();
+  });
+
+  test("the + at the end of a group's header adds people to it, one after another", async ({ browser }) => {
+    // only this test talks to Dummy13 to Dummy15
+    const [member, newcomer] = [person(14), person(15)];
+    const user = await logIn(browser, person(13).email);
+    const page = user.page;
+
+    const created = await createGroup(page, [await uuidOf(page, member.name)]);
+    expect(created.status).toBe(200);
+    const groupId = String(created.json.id);
+
+    const header = page.locator('.pos-chat-conversation-header-group');
+    const names = header.locator('.pos-chat-conversation-header-person');
+    const picker = header.locator('#pos-chat-picker');
+    const addButton = picker.locator('.pos-chat-picker-add');
+    const input = picker.locator('.pos-chat-picker-input');
+    const results = picker.locator('.pos-chat-picker-results');
+
+    await test.step("the group's header shows its people with their avatars stacked, and the + button closed", async () => {
+      await page.goto(`/inbox?conversation_id=${groupId}`);
+      await expect(names).toHaveText([member.name]);
+      await expect(header.locator('.pos-chat-conversation-header-avatars .pos-avatar')).toHaveCount(1);
+      await expect(addButton).toBeVisible();
+      await expect(input).toBeHidden();
+    });
+
+    await test.step('+ opens the search, which leaves out the people in the group', async () => {
+      await addButton.click();
+      await expect(input).toBeFocused();
+
+      const searched = page.waitForResponse(response => response.url().includes('/search.frame') && response.url().includes('mode=pick'));
+      await input.fill(member.name);
+      await searched;
+      await page.waitForFunction(() => (window as any).pos.modules.active.chat.settings.picker.controller === null);
+      await expect(results.locator('.pos-chat-picker-result')).toHaveCount(0);
+    });
+
+    await test.step('picking a person adds them, and the search is open again for the next one', async () => {
+      await input.fill(newcomer.name);
+      await Promise.all([
+        page.waitForEvent('load'),
+        results.locator('.pos-chat-picker-result', { hasText: newcomer.name }).click()
+      ]);
+
+      await expect(names).toHaveText([member.name, newcomer.name]);
+      await expect(header.locator('.pos-chat-conversation-header-avatars .pos-avatar')).toHaveCount(2);
+      await expect(page.locator('#pos-chat-inbox')).toHaveAttribute('data-conversation-id', groupId);
+      // the message input is unlocked once the channel connects, and leaves the focus in the search
+      await expect(page.locator('#chat-messageInput')).toBeEnabled();
+      await expect(input).toBeFocused();
+      // the hash that reopened it is gone, so reloading doesn't open it again
+      expect(new URL(page.url()).hash).toBe('');
     });
 
     await user.context.close();
