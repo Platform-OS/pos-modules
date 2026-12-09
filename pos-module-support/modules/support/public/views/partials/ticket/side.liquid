@@ -97,6 +97,33 @@
       <a href="/support-desk/contacts/{{ data.requester.id }}"><strong>{{ data.requester.name | default: requester_email }}</strong></a>
       <span class="pos-support-contact-email">{{ data.requester.emails | join: ', ' }}</span>
     </div>
+    {%- comment -%} CX-58: the requester's CX score (support_contact_feedback), hidden without data {%- endcomment -%}
+    {% if data.contact_feedback.count > 0 %}
+      {%- liquid
+        assign feedback = data.contact_feedback
+        assign average = feedback.average | round: 1
+        assign rounded = feedback.average | round
+        assign tone = 'neutral'
+        if rounded <= 2
+          assign tone = 'negative'
+        elsif rounded >= 4
+          assign tone = 'positive'
+        endif
+        assign stars = ''
+        for i in (1..5)
+          if i <= rounded
+            assign stars = stars | append: '★'
+          else
+            assign stars = stars | append: '☆'
+          endif
+        endfor
+      -%}
+      <p class="pos-support-cx-feedback" data-support-cx-feedback>
+        <b class="pos-support-cx-tone-{{ tone }}">{{ average }}</b> <span class="pos-support-cx-stars" aria-hidden="true">{{ stars }}</span>
+        <span class="pos-support-sr-only">{{ 'modules/support/cx.score_of' | t: score: average, max: 5 }}</span><br>
+        <span class="pos-supplementary">{% if feedback.count == 1 %}{{ 'modules/support/cx.feedback_one' | t }}{% else %}{{ 'modules/support/cx.feedback_many' | t: count: feedback.count }}{% endif %}{% if feedback.last_at != blank %} · {{ 'modules/support/cx.feedback_last' | t }} {% render 'modules/support/time', time: feedback.last_at, style: 'date' %}{% endif %}</span>
+      </p>
+    {% endif %}
     <dl class="pos-support-kv">
       {% if data.organization %}
         <dt>{{ 'modules/support/ticket.organization' | t }}</dt>
@@ -118,6 +145,8 @@
   <section class="pos-support-side-section" aria-labelledby="pos-support-side-engineering">
     <h2 id="pos-support-side-engineering">{{ 'modules/support/ticket.engineering' | t }}</h2>
     {% for link in data.links %}
+      {%- comment -%} the CX review link is on the review card {%- endcomment -%}
+      {% if link.provider == 'cx_review' %}{% continue %}{% endif %}
       <p><a href="{{ link.issue_url }}" target="_blank" rel="noopener noreferrer">{% render 'modules/support/icon', name: 'external-link', size: 'sm' %} {{ link.issue_ref }}</a></p>
     {% endfor %}
     <form action="{{ update_action }}" method="post" class="pos-form">

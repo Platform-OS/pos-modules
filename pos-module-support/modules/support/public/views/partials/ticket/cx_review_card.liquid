@@ -1,0 +1,94 @@
+{% doc %}
+  The CX review a ticket was created from (CX-58, prototype S13), the first
+  entry of the conversation: coloured score and stars, the comment,
+  sentiment-coloured topic chips, customer, agency, inspector, inspection
+  type, permit and a link to the review in CX. Every value is printed with
+  {{ }}, so review text stays text.
+  @param {object} message - The cx_review message; its event_payload holds the review (commands/tickets/create_from_review)
+{% enddoc %}
+{%- capture nl %}
+{% endcapture -%}
+{%- liquid
+  assign review = message.event_payload
+  assign score = review.score | plus: 0
+  assign score_max = review.score_max | default: 5 | plus: 0
+  if score_max < 1
+    assign score_max = 5
+  endif
+  # the tone on a five-point scale: 1-2 negative, 3 neutral, 4-5 positive
+  assign scaled = score | times: 5 | divided_by: score_max
+  assign tone = 'neutral'
+  if scaled <= 2
+    assign tone = 'negative'
+  elsif scaled >= 4
+    assign tone = 'positive'
+  endif
+  assign stars = ''
+  for i in (1..score_max)
+    if i <= score
+      assign stars = stars | append: '★'
+    else
+      assign stars = stars | append: '☆'
+    endif
+  endfor
+  assign sentiments = "positive,neutral,negative" | split: ','
+  assign source = review.survey.name
+  if source == blank
+    assign source = 'modules/support/cx.card_source_default' | t
+  endif
+  assign customer_name = review.customer.name
+  if customer_name == blank
+    assign customer_name = 'modules/support/cx.unknown_customer' | t
+  endif
+  assign comment = review.comment | default: '' | replace_regex: '\r', ''
+  assign lines = comment | split: nl
+  assign inspection_type = review.properties.inspection_type | default: review.properties.type
+  assign permit = review.properties.permit | default: review.properties.permit_number
+  assign company = review.properties.client_company
+-%}
+<article class="pos-support-message pos-support-cx-card" id="message-{{ message.id }}" aria-labelledby="message-{{ message.id }}-author" data-support-cx-review>
+  {% render 'modules/support/avatar', name: customer_name, email: review.customer.email, size: 'md', labelled: false, role: 'customer', profile_id: null, presence: false %}
+  <div class="pos-support-message-card">
+    <header class="pos-support-message-head">
+      <strong id="message-{{ message.id }}-author">{{ 'modules/support/cx.card_title' | t_escape: source: source }}</strong>
+      {% if review.day != blank %}<span class="pos-support-muted">· {{ 'modules/support/cx.received' | t }} {% render 'modules/support/time', time: review.day, style: 'date' %}</span>{% endif %}
+      {% if review.url != blank %}<a href="{{ review.url }}" target="_blank" rel="noopener noreferrer">{{ 'modules/support/cx.open_in_cx' | t }} {% render 'modules/support/icon', name: 'external-link', size: 'sm' %}</a>{% endif %}
+    </header>
+    <div class="pos-support-cx-body">
+      <div class="pos-support-cx-score pos-support-cx-tone-{{ tone }}">
+        <b>{{ score }}</b>
+        <span class="pos-support-cx-stars" aria-hidden="true">{{ stars }}</span>
+        <span class="pos-support-sr-only">{{ 'modules/support/cx.score_of' | t: score: score, max: score_max }}</span>
+      </div>
+      <div>
+        <p class="pos-support-cx-meta"><strong>{{ customer_name }}</strong>{% if review.customer.email != blank %} · {{ review.customer.email }}{% endif %}{% if company != blank %} · {{ company }}{% endif %}</p>
+        {% if comment != blank %}
+          <p class="pos-support-cx-comment">{% for line in lines %}{{ line }}{% unless forloop.last %}<br>{% endunless %}{% endfor %}</p>
+        {% else %}
+          <p class="pos-support-cx-comment pos-support-muted">{{ 'modules/support/cx.no_comment' | t }}</p>
+        {% endif %}
+        {% if review.topics.size > 0 %}
+          <ul class="pos-support-cx-topics" aria-label="{{ 'modules/support/cx.topics' | t }}">
+            {% for topic in review.topics %}
+              {%- liquid
+                assign sentiment = topic.sentiment
+                unless sentiments contains sentiment
+                  assign sentiment = 'neutral'
+                endunless
+                assign sentiment_key = 'modules/support/cx.sentiment_' | append: sentiment
+              -%}
+              <li class="pos-support-cx-chip pos-support-cx-chip-{{ sentiment }}">{{ topic.name }}<span class="pos-support-sr-only"> ({{ sentiment_key | t }})</span></li>
+            {% endfor %}
+          </ul>
+        {% endif %}
+        <p class="pos-support-cx-meta pos-support-cx-facts">
+          {%- if review.agency != blank %}<span>{{ 'modules/support/cx.agency' | t }} <strong>{{ review.agency }}</strong></span>{% endif -%}
+          {%- if review.inspector != blank %}<span>{{ 'modules/support/cx.inspector' | t }} <strong>{{ review.inspector }}</strong></span>{% endif -%}
+          {%- if inspection_type != blank %}<span>{{ 'modules/support/cx.inspection_type' | t }} <strong>{{ inspection_type }}</strong></span>{% endif -%}
+          {%- if permit != blank %}<span>{{ 'modules/support/cx.permit' | t }} <strong>{{ permit }}</strong></span>{% endif -%}
+          {%- if review.project_number != blank %}<span>{{ 'modules/support/cx.project' | t }} <strong>{{ review.project_number }}</strong></span>{% endif -%}
+        </p>
+      </div>
+    </div>
+  </div>
+</article>

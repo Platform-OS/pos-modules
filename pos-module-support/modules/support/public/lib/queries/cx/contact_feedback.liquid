@@ -1,0 +1,43 @@
+{% doc %}
+  The requester's CX score for the ticket page's requester panel (CX-58):
+  fires support_contact_feedback with { email } (pos-module-cx-feedback
+  answers with { average, count, last_at } across the surveys the signed-in
+  user may see). Asked once per email per request. Null without CX, without
+  an address, or when there are no reviews.
+  @param {string} [email] - The requester's address
+  Returns { average, count, last_at } or null.
+{% enddoc %}
+{% liquid
+  if email == blank
+    return null
+  endif
+  assign memo = context.exports.support_cx_feedback.by_email
+  if memo == blank
+    assign memo = {}
+  endif
+  assign hit = memo[email]
+  if hit
+    return hit.value
+  endif
+
+  assign params = { "email": null }
+  assign params.email = email
+  function results = 'modules/core/commands/hook/fire', hook: 'support_contact_feedback', params: params, merge_to_object: false
+  assign feedback = null
+  for r in results
+    assign count = r.count | plus: 0
+    if count > 0
+      assign feedback = { "average": null, "count": null, "last_at": null }
+      assign feedback.average = r.average | plus: 0.0
+      assign feedback.count = count
+      assign feedback.last_at = r.last_at
+      break
+    endif
+  endfor
+  assign entry = { "value": null }
+  assign entry.value = feedback
+  assign memo[email] = entry
+  assign by_email = memo
+  export by_email, namespace: 'support_cx_feedback'
+  return feedback
+%}

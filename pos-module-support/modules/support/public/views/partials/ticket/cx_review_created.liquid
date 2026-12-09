@@ -1,0 +1,21 @@
+{% doc %}
+  The timeline line under the review card (CX-58): which rule or person
+  created the ticket from the CX review, when, and that the customer got no
+  email.
+  @param {object} event - The created_from_review ticket_event (to_value: rule or person name, reason: rule | user)
+{% enddoc %}
+{%- liquid
+  assign creator = event.to_value
+  if event.reason == 'rule'
+    assign line_key = 'modules/support/cx.created_by_rule'
+  else
+    assign line_key = 'modules/support/cx.created_by_person'
+  endif
+  if creator == blank
+    assign line_key = 'modules/support/cx.created'
+  endif
+-%}
+<p class="pos-support-cx-event" data-support-cx-created>
+  {% render 'modules/support/icon', name: 'sparkles', size: null %}
+  <span><strong>{{ line_key | t_escape: name: creator }}</strong> · {% render 'modules/support/time', time: event.created_at, style: 'datetime' %} · {{ 'modules/support/cx.no_customer_email' | t }}</span>
+</p>

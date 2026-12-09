@@ -1,0 +1,116 @@
+{% doc %}
+  @param {object} contract - The test contract object
+{% enddoc %}
+{% liquid
+  # CX-58: the review card, the creation line, the requester's CX score and
+  # the queue badge.
+  function f = 'support_test_helpers/ticket_fixture', label: 'cxcard'
+  assign suffix = 8 | random_string | downcase
+  assign email = 'card-' | append: suffix | append: '@example.com'
+  assign review = { "score": 2, "score_max": 5, "comment": "Late <script>alert(1)</script>\nSecond line", "topics": [{ "name": "Punctuality", "sentiment": "negative" }, { "name": "Technical knowledge", "sentiment": "positive" }, { "name": "Paperwork", "sentiment": "neutral" }], "customer": { "name": "Rafael Kaplan", "email": null }, "agency": "Rock Creek <b>Code</b>", "inspector": "Marcus Brennan", "project_number": "906", "properties": { "inspection_type": "Building Framing", "permit": "B2610097" }, "url": "https://cx.example.com/cx-feedback/reviews?review=9", "day": "2026-12-08" }
+  assign review.id = 'card-review-' | append: suffix
+  assign review.customer.email = email
+  assign input = { "survey": { "id": "s1", "name": "Inspection reviews" }, "priority": "p1", "category": null, "rule": { "id": "rule-1", "name": "Low scores" }, "actor": null }
+  assign input.review = review
+  assign input.department_id = f.department_id
+  function object = 'modules/support/commands/tickets/create_from_review/build', object: input
+  function created = 'modules/support/commands/tickets/create_from_review/execute', object: object
+  function ticket = 'modules/support/queries/tickets/find', id: created.id, number: null, member: null
+
+  # without CX nothing answers support_contact_feedback: no score line
+  function none = 'modules/support/queries/cx/contact_feedback', email: email
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: none, expected: nil, field_name: 'no CX, no requester score'
+
+  # with CX (app fake): asked once per request for the page's requester
+  assign on = true
+  export on, namespace: 'cx_fake'
+  assign other_email = 'x' | append: email
+  function score = 'modules/support/queries/cx/contact_feedback', email: other_email
+  function again = 'modules/support/queries/cx/contact_feedback', email: other_email
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: score.count, expected: 2, field_name: 'requester score from the hook'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: context.exports.cx_fake.feedback_calls, expected: 1, field_name: 'hook asked once per email per request'
+
+  # a new request: the memo above remembered "no CX" for this requester
+  assign by_email = null
+  export by_email, namespace: 'support_cx_feedback'
+  assign member = f.manager_actor.member
+  assign member.state = 'active'
+  function data = 'modules/support/queries/tickets/page_data', ticket: ticket, member: member, profile: null, all_messages: false
+  assign on = false
+  export on, namespace: 'cx_fake'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: data.cx_review.kind, expected: 'cx_review', field_name: 'page data finds the review message'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: data.cx_created.event_type, expected: 'created_from_review', field_name: 'page data finds the creation event'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: data.contact_feedback.average, expected: 2.0, field_name: 'page data has the requester score'
+
+  capture page
+    render 'modules/support/ticket/index', data: data, neighbors: null
+  endcapture
+  assign checks = 'data-support-cx-review,pos-support-cx-tone-negative,★★☆☆☆,pos-support-cx-chip-negative,pos-support-cx-chip-positive,pos-support-cx-chip-neutral,Open in CX,https://cx.example.com/cx-feedback/reviews?review=9,Building Framing,B2610097,Marcus Brennan,data-support-cx-created,no email was sent to the customer,data-support-cx-feedback,Average of 2 CX reviews,★ via CX review' | split: ','
+  for needle in checks
+    assign found = false
+    if page contains needle
+      assign found = true
+    endif
+    assign label = 'ticket page shows ' | append: needle
+    function contract = 'modules/tests/assertions/true', contract: contract, value: found, field_name: label, object: null
+  endfor
+  assign rule_line = false
+  if page contains 'Rule “Low scores” created this ticket' or page contains 'Rule &ldquo;Low scores&rdquo; created this ticket'
+    assign rule_line = true
+  endif
+  function contract = 'modules/tests/assertions/true', contract: contract, value: rule_line, field_name: 'creation line names the rule', object: null
+
+  # the card comes before every other entry; the review message is not shown twice
+  assign before_card = page | split: 'data-support-cx-review' | first
+  assign card_first = true
+  if before_card contains 'pos-support-message-card'
+    assign card_first = false
+  endif
+  function contract = 'modules/tests/assertions/true', contract: contract, value: card_first, field_name: 'review card is the first entry', object: null
+  assign card_count = page | split: 'data-support-cx-review' | size | minus: 1
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: card_count, expected: 1, field_name: 'review shown once'
+  # the CX link is on the card, not under Engineering
+  assign link_count = page | split: 'cx.example.com/cx-feedback/reviews' | size | minus: 1
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: link_count, expected: 1, field_name: 'CX link only on the card'
+  # the reviewer has an address: a reply is possible, the note opens first
+  assign reply_part = false
+  if page contains 'data-support-part="reply"'
+    assign reply_part = true
+  endif
+  function contract = 'modules/tests/assertions/true', contract: contract, value: reply_part, field_name: 'reply still possible to a reviewer with an address', object: null
+
+  # escaping: a capture keeps {{ }} output unescaped until it is printed, so
+  # it cannot be seen here; the card prints review text with {{ }} only (no
+  # html_safe, no raw), and tests/e2e/20-cx-review.spec.ts checks it in a browser
+
+  # by hand: the line names the person
+  assign event = { "to_value": "Agnes Admin", "reason": "user", "created_at": "2026-12-09T10:00:00Z" }
+  capture line
+    render 'modules/support/ticket/cx_review_created', event: event
+  endcapture
+  assign by_person = false
+  if line contains 'Agnes Admin created this ticket from CX'
+    assign by_person = true
+  endif
+  function contract = 'modules/tests/assertions/true', contract: contract, value: by_person, field_name: 'creation line names the person', object: null
+
+  # queue: the channel badge only on tickets from a review
+  assign row_ticket = { "id": "1", "number": 1, "subject": "S", "priority": "p2", "channel": "cx_review" }
+  capture row
+    render 'modules/support/queue/row_markup', ticket: row_ticket, requester: null, organization: null, assignee: null, department: null, status: null, category: null, url: '/support-desk/tickets/1', requester_name: 'R', assignee_name: null
+  endcapture
+  assign badge = false
+  if row contains 'data-support-via-cx'
+    assign badge = true
+  endif
+  function contract = 'modules/tests/assertions/true', contract: contract, value: badge, field_name: 'queue badge on a CX review ticket', object: null
+  assign row_ticket.channel = 'email'
+  capture row
+    render 'modules/support/queue/row_markup', ticket: row_ticket, requester: null, organization: null, assignee: null, department: null, status: null, category: null, url: '/support-desk/tickets/1', requester_name: 'R', assignee_name: null
+  endcapture
+  assign badge = false
+  if row contains 'data-support-via-cx'
+    assign badge = true
+  endif
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: badge, expected: false, field_name: 'no badge on an email ticket'
+%}

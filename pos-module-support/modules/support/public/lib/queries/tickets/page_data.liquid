@@ -61,6 +61,32 @@
   assign data.links = r.links.results
   assign data.participants = r.participants.results
   assign data.requester = r.requester.results.first
+
+  # CX-58: a ticket created from a CX review shows the review first, with the
+  # line saying who created it; the requester panel shows the CX score
+  assign data.cx_review = null
+  assign data.cx_created = null
+  if ticket.channel == 'cx_review'
+    for message in messages
+      if message.kind == 'cx_review'
+        assign data.cx_review = message
+        break
+      endif
+    endfor
+    if data.cx_review == blank
+      graphql first_message = 'modules/support/messages/search', ticket_id: ticket.id, limit: 1, order: 'ASC'
+      if first_message.records.results.first.kind == 'cx_review'
+        assign data.cx_review = first_message.records.results.first
+      endif
+    endif
+    for event in data.events
+      if event.event_type == 'created_from_review'
+        assign data.cx_created = event
+      endif
+    endfor
+  endif
+  function contact_feedback = 'modules/support/queries/cx/contact_feedback', email: data.requester.emails.first
+  assign data.contact_feedback = contact_feedback
   if ticket.organization_id != blank
     graphql o = 'modules/support/organizations/search', id: ticket.organization_id, limit: 1
     assign data.organization = o.records.results.first

@@ -1,0 +1,16 @@
+{% doc %}
+  Test double for pos-module-cx-feedback's side of support_contact_feedback
+  (example app only, never distributed). It answers nothing unless a unit
+  test turned it on in the same request (context.exports.cx_fake.on); then it
+  answers a fixed score and counts its calls (cx_fake.feedback_calls).
+  @param {object} params - { email }
+{% enddoc %}
+{% liquid
+  if context.exports.cx_fake.on != true or params.email == blank
+    return null
+  endif
+  assign feedback_calls = context.exports.cx_fake.feedback_calls | default: 0 | plus: 1
+  export feedback_calls, namespace: 'cx_fake'
+  assign answer = { "average": 2, "count": 2, "last_at": "2026-12-08T15:00:00Z" }
+  return answer
+%}

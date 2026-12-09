@@ -76,13 +76,18 @@
   <div class="pos-support-ticket-layout">
     <div class="pos-support-ticket-main">
       <section class="pos-support-thread" aria-label="{{ 'modules/support/ticket.conversation' | t }}">
+        {%- comment -%} a ticket created from a CX review opens with the review and who created it {%- endcomment -%}
+        {% if data.cx_review %}
+          {% render 'modules/support/ticket/cx_review_card', message: data.cx_review %}
+          {% if data.cx_created %}{% render 'modules/support/ticket/cx_review_created', event: data.cx_created %}{% endif %}
+        {% endif %}
         {% if data.earlier_messages > 0 %}
           <p class="pos-support-thread-earlier"><a class="pos-button pos-button-small" href="/support-desk/tickets/{{ ticket.id }}?thread=all{% if neighbors.query != blank %}&amp;{{ neighbors.query }}{% endif %}#message-{{ data.messages.first.id }}">{{ 'modules/support/ticket.show_earlier' | t: count: data.earlier_messages }}</a></p>
         {% endif %}
         {%- comment -%} a reply and the note sent with it (sent_with_id) are shown as one group {%- endcomment -%}
         {% assign grouped_id = '' %}
         {% for message in data.messages %}
-          {% if message.id == grouped_id %}{% continue %}{% endif %}
+          {% if message.id == grouped_id or message.kind == 'cx_review' %}{% continue %}{% endif %}
           {% assign next_message = data.messages[forloop.index] %}
           {% if next_message.sent_with_id != blank and next_message.sent_with_id == message.id %}
             {%- liquid
