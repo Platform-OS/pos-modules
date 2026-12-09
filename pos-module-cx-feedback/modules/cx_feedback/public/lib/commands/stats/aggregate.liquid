@@ -1,7 +1,9 @@
 {% doc %}
   Builds cx_stat_day rows from review and mention rows (exact, no
-  increments). Keys "<day>|<agency_id>|<topic_id or _all>"; agency "_all"
-  rows sum every agency of the day.
+  increments). Keys "<survey_id>|<day>|<agency_id>|<topic_id or _all>"
+  (CX-47); agency "_all" rows sum every agency of the survey's day. Rows
+  are grouped by each row's survey_id; rows without a survey (not migrated
+  yet) are skipped.
   _all-topic rows: reviews, score_sum, score_1..score_5 and the mention
   totals positive/neutral/negative. Topic rows: reviews mentioning the topic,
   their score_sum, and the topic's positive/neutral/negative mentions.
@@ -13,20 +15,24 @@
 {% liquid
   assign acc = {}
   for r in reviews
+    if r.survey_id == blank
+      continue
+    endif
     assign keys = []
     if agencies == null or agencies contains r.agency_id
-      assign k = r.day | append: '|' | append: r.agency_id | append: '|_all'
+      assign k = r.survey_id | append: '|' | append: r.day | append: '|' | append: r.agency_id | append: '|_all'
       assign keys << k
     endif
-    assign k = r.day | append: '|_all|_all'
+    assign k = r.survey_id | append: '|' | append: r.day | append: '|_all|_all'
     assign keys << k
     for k in keys
       assign row = acc[k]
       if row == nil
         assign parts = k | split: '|'
         assign row = { "reviews": 0, "score_sum": 0, "score_1": 0, "score_2": 0, "score_3": 0, "score_4": 0, "score_5": 0, "positive": 0, "neutral": 0, "negative": 0 }
-        assign row.day = parts[0]
-        assign row.agency_id = parts[1]
+        assign row.survey_id = parts[0]
+        assign row.day = parts[1]
+        assign row.agency_id = parts[2]
         assign row.topic_id = '_all'
       endif
       assign row.reviews = row.reviews | plus: 1
@@ -40,12 +46,15 @@
   endfor
 
   for m in mentions
+    if m.survey_id == blank
+      continue
+    endif
     assign keys = []
     if agencies == null or agencies contains m.agency_id
-      assign k = m.day | append: '|' | append: m.agency_id | append: '|'
+      assign k = m.survey_id | append: '|' | append: m.day | append: '|' | append: m.agency_id | append: '|'
       assign keys << k
     endif
-    assign k = m.day | append: '|_all|'
+    assign k = m.survey_id | append: '|' | append: m.day | append: '|_all|'
     assign keys << k
     for prefix in keys
       assign tk = prefix | append: m.topic_id
@@ -54,8 +63,9 @@
       if row == nil
         assign parts = tk | split: '|'
         assign row = { "reviews": 0, "score_sum": 0, "positive": 0, "neutral": 0, "negative": 0 }
-        assign row.day = parts[0]
-        assign row.agency_id = parts[1]
+        assign row.survey_id = parts[0]
+        assign row.day = parts[1]
+        assign row.agency_id = parts[2]
         assign row.topic_id = m.topic_id
       endif
       assign row.reviews = row.reviews | plus: 1

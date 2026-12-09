@@ -1,0 +1,85 @@
+{% doc %}
+  Surveys migration (CX-47): reviews and mention rows written before surveys
+  (no survey_id) are all assigned to the default survey, old stat rows of
+  their days are replaced by survey stat rows with the same totals, and a
+  second run changes nothing.
+  @param {object} contract - The test contract object
+{% enddoc %}
+{% liquid
+  function _ = 'cx_test/reset'
+  function sid = 'cx_test/survey_id'
+  function topics = 'modules/cx_feedback/queries/topics/all_active'
+
+  # legacy data: 3 reviews, 1 mention row, 1 old-format stat row (no survey_id)
+  assign scores = '5,2,4' | split: ','
+  assign recs = []
+  for sc in scores
+    assign p = { "source": "ut_legacy", "external_id": null, "agency_id": "ut1", "score": null, "review_day": "2001-07-01", "reviewed_at": "2001-07-01T12:00:00.000Z", "analysis_status": "analysed" }
+    assign p.external_id = 'lg' | append: forloop.index
+    assign p.score = sc | plus: 0
+    if forloop.last
+      assign p.review_day = '2001-07-02'
+      assign p.reviewed_at = '2001-07-02T12:00:00.000Z'
+    endif
+    assign rec = { "table": "modules/cx_feedback/cx_review", "properties": null }
+    assign rec.properties = p
+    assign recs << rec
+  endfor
+  graphql c1 = 'modules/cx_feedback/records/create_many', records: recs
+  assign m = { "review_id": null, "topic_id": null, "sentiment": "negative", "agency_id": "ut1", "score": 2, "review_day": "2001-07-01" }
+  assign m.review_id = c1.records[1].id
+  assign m.topic_id = topics[0].id
+  assign old = { "key": "2001-07-01|_all|_all", "day": "2001-07-01", "agency_id": "_all", "topic_id": "_all", "reviews": 99, "score_sum": 99 }
+  assign more = []
+  assign mrec = { "table": "modules/cx_feedback/cx_review_topic", "properties": null }
+  assign mrec.properties = m
+  assign more << mrec
+  assign srec = { "table": "modules/cx_feedback/cx_stat_day", "properties": null }
+  assign srec.properties = old
+  assign more << srec
+  graphql c2 = 'modules/cx_feedback/records/create_many', records: more
+
+  function r = 'modules/cx_feedback/commands/migrations/surveys_v1', inline: true
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: r.survey_id, expected: sid, field_name: 'default survey used'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: r.survey_created, expected: false, field_name: 'existing survey kept'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: r.status, expected: 'done', field_name: 'first run done'
+
+  # every review (and its mention row) has the survey
+  assign f = { "table": { "value": "modules/cx_feedback/cx_review" }, "properties": [{ "name": "survey_id", "exists": false }] }
+  graphql n = 'modules/cx_feedback/records/count', filter: f
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: n.records.total_entries, expected: 0, field_name: 'no review without a survey'
+  assign f = { "table": { "value": "modules/cx_feedback/cx_review" }, "properties": [{ "name": "source", "value": "ut_legacy" }, { "name": "survey_id", "value": null }] }
+  assign f.properties[1].value = sid
+  graphql n = 'modules/cx_feedback/records/count', filter: f
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: n.records.total_entries, expected: 3, field_name: 'legacy reviews assigned'
+  assign f = { "table": { "value": "modules/cx_feedback/cx_review_topic" }, "properties": [{ "name": "survey_id", "value": null }, { "name": "review_day", "value": "2001-07-01" }] }
+  assign f.properties[0].value = sid
+  graphql n = 'modules/cx_feedback/records/count', filter: f
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: n.records.total_entries, expected: 1, field_name: 'mention row assigned'
+
+  # stats recounted per survey; the old row without a survey is gone
+  function st = 'modules/cx_feedback/queries/stats/range', from: '2001-07-01', to: '2001-07-02', survey_id: sid
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: st.totals.reviews, expected: 3, field_name: 'totals match the reviews'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: st.totals.score_sum, expected: 11, field_name: 'score sum'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: st.totals.negative, expected: 1, field_name: 'mentions'
+  assign f = { "table": { "value": "modules/cx_feedback/cx_stat_day" }, "properties": [{ "name": "day", "value": "2001-07-01" }, { "name": "survey_id", "exists": false }] }
+  graphql n = 'modules/cx_feedback/records/count', filter: f
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: n.records.total_entries, expected: 0, field_name: 'old stat rows replaced'
+  function settings = 'modules/cx_feedback/helpers/settings'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: settings.surveys_v1.status, expected: 'done', field_name: 'migration state done'
+
+  # second run changes nothing (same stat rows, same counted_at)
+  assign f = { "table": { "value": "modules/cx_feedback/cx_stat_day" }, "properties": [{ "name": "day", "range": { "gte": "2001-07-01", "lte": "2001-07-02" } }] }
+  graphql before = 'modules/cx_feedback/stats/search', filter: f, per_page: 100
+  function r2 = 'modules/cx_feedback/commands/migrations/surveys_v1', inline: true
+  graphql after = 'modules/cx_feedback/stats/search', filter: f, per_page: 100
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: r2.unassigned, expected: 0, field_name: 'nothing left to assign'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: r2.survey_created, expected: false, field_name: 'no second survey'
+  assign a = before.records.results | json
+  assign b = after.records.results | json
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: b, expected: a, field_name: 'stat rows untouched by the second run'
+  assign sf = { "table": { "value": "modules/cx_feedback/cx_survey" }, "properties": [{ "name": "key", "value": "inspection_reviews" }] }
+  graphql ns = 'modules/cx_feedback/records/count', filter: sf
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: ns.records.total_entries, expected: 1, field_name: 'one default survey'
+  function _ = 'cx_test/reset'
+%}

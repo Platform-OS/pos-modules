@@ -1,0 +1,100 @@
+{% doc %}
+  One batch of migrations/surveys_v1: takes up to batch_size reviews without
+  a survey (oldest id first), sets survey_id on their mention rows and then
+  on the reviews (2 bulk calls; a retry picks the same reviews up again),
+  and recounts the stats of their days (stats/recount_range, every survey,
+  runs of at most 10 days). With `chain` it queues the next batch; the batch
+  that finds nothing marks settings.surveys_v1 done.
+  Returns { assigned, ranges }.
+  @param {string} survey_id - Survey to assign
+  @param {number} [batch_size] - Default 500
+  @param {boolean} [chain] - Queue the next batch (background run)
+  @param {boolean} [inline] - Recount in this request instead of background jobs
+{% enddoc %}
+{% liquid
+  assign out = { "assigned": 0, "ranges": [] }
+  assign keys = []
+  assign keys << survey_id
+  function ok = 'modules/cx_feedback/helpers/require_filter', values: keys
+  unless ok
+    return out
+  endunless
+  assign batch_size = batch_size | default: 500 | plus: 0
+  assign sid = survey_id | append: ''
+
+  assign f = { "table": { "value": "modules/cx_feedback/cx_review" }, "properties": [{ "name": "survey_id", "exists": false }] }
+  graphql r = 'modules/cx_feedback/stats/review_rows', filter: f, per_page: batch_size
+  assign rows = r.records.results
+
+  function settings = 'modules/cx_feedback/helpers/settings'
+  if rows.size == 0
+    assign st = settings.surveys_v1 | default: {}
+    assign st = st | hash_merge: {}
+    assign st.status = 'done'
+    assign st.survey_id = sid
+    assign st.finished_at = 'now' | to_time | to_time: 'UTC' | strftime: '%Y-%m-%dT%H:%M:%SZ'
+    function _ = 'modules/cx_feedback/commands/settings/set', key: 'surveys_v1', value: st
+    return out
+  endif
+
+  assign ids = rows | map: 'id'
+  assign v = { "survey_id": null }
+  assign v.survey_id = sid
+  function props = 'modules/cx_feedback/helpers/props', values: v
+  assign record = { "properties": null }
+  assign record.properties = props
+  # mention rows first: if the job stops in between, the reviews are still unassigned
+  assign mf = { "table": { "value": "modules/cx_feedback/cx_review_topic" }, "properties": [{ "name": "review_id", "value_in": null }] }
+  assign mf.properties[0].value_in = ids
+  graphql mu = 'modules/cx_feedback/records/update_all', table: 'modules/cx_feedback/cx_review_topic', filter: mf, record: record
+  assign rf = { "table": { "value": "modules/cx_feedback/cx_review" }, "id": { "value_in": null }, "properties": [{ "name": "survey_id", "exists": false }] }
+  assign rf.id.value_in = ids
+  graphql ru = 'modules/cx_feedback/records/update_all', table: 'modules/cx_feedback/cx_review', filter: rf, record: record
+  assign out.assigned = rows.size
+
+  # days of this batch → runs of at most 10 days
+  assign days = rows | map: 'day' | array_compact | uniq | sort
+  assign ranges = []
+  assign cur = nil
+  for day in days
+    assign t = day | append: ' 12:00' | to_time: 'UTC' | strftime: '%s' | plus: 0
+    if cur != nil
+      assign span = t | minus: cur.start_s
+      if span < 864000
+        assign cur.to = day
+        continue
+      endif
+      assign ranges << cur
+    endif
+    assign cur = { "from": null, "to": null, "start_s": 0 }
+    assign cur.from = day
+    assign cur.to = day
+    assign cur.start_s = t
+  endfor
+  if cur != nil
+    assign ranges << cur
+  endif
+  for rg in ranges
+    assign one = { "from": null, "to": null }
+    assign one.from = rg.from
+    assign one.to = rg.to
+    assign out.ranges << one
+    if inline
+      function _ = 'modules/cx_feedback/commands/stats/recount_range', day_from: rg.from, day_to: rg.to
+    else
+      background _r = 'modules/cx_feedback/commands/stats/recount_range', day_from: one.from, day_to: one.to, priority: 'low', max_attempts: 3
+    endif
+  endfor
+
+  assign st = settings.surveys_v1 | default: {}
+  assign st = st | hash_merge: {}
+  assign st.status = 'running'
+  assign st.survey_id = sid
+  assign st.assigned = st.assigned | default: 0 | plus: rows.size
+  function _ = 'modules/cx_feedback/commands/settings/set', key: 'surveys_v1', value: st
+
+  if chain
+    background _job = 'modules/cx_feedback/commands/migrations/surveys_v1_batch', survey_id: sid, batch_size: batch_size, chain: true, priority: 'low', max_attempts: 3
+  endif
+  return out
+%}

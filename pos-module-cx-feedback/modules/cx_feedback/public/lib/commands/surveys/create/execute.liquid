@@ -1,0 +1,31 @@
+{% doc %}
+  Stores a new survey. Position defaults to after the last survey.
+  @param {object} object - Output of surveys/create/check
+{% enddoc %}
+{% liquid
+  assign position = object.position
+  if position == blank
+    function list = 'modules/cx_feedback/queries/surveys/all'
+    assign position = 0
+    for s in list
+      if s.position >= position
+        assign position = s.position | plus: 1
+      endif
+    endfor
+  endif
+  function props = 'modules/cx_feedback/commands/surveys/props', object: object, position: position
+  assign p = { "name": "created_by", "value": null }
+  assign p.value = object.created_by
+  assign props << p
+  graphql r = 'modules/cx_feedback/records/create', table: 'modules/cx_feedback/cx_survey', properties: props
+  assign out = { "valid": true, "errors": {}, "survey": null }
+  if r.errors
+    log r.errors, type: 'cx_feedback survey create error'
+    assign out.valid = false
+    assign out.errors = { "base": "write failed" }
+    return out
+  endif
+  function s = 'modules/cx_feedback/queries/surveys/find', id: r.record.id
+  assign out.survey = s
+  return out
+%}

@@ -7,6 +7,7 @@
   the same keeper, so concurrent runs agree. Returns the number deleted.
   @param {string} day_from - YYYY-MM-DD
   @param {string} day_to - YYYY-MM-DD
+  @param {string} [survey_id] - Only this survey's rows (keys include the survey either way)
 {% enddoc %}
 {% liquid
   assign keys = []
@@ -19,6 +20,11 @@
   assign f = { "table": { "value": "modules/cx_feedback/cx_stat_day" }, "properties": [{ "name": "day", "range": { "gte": null, "lte": null } }] }
   assign f.properties[0].range.gte = day_from
   assign f.properties[0].range.lte = day_to
+  if survey_id != blank
+    assign sc = { "name": "survey_id", "value": null }
+    assign sc.value = survey_id | append: ''
+    assign f.properties << sc
+  endif
   function rows = 'modules/cx_feedback/helpers/fetch_all', query: 'modules/cx_feedback/stats/search', filter: f
 
   assign keeper = {}

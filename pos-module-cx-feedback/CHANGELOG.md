@@ -1,6 +1,18 @@
 # Changelog
 
 ## Unreleased
+- Iteration 3, surveys data model (CX-47):
+  - table `cx_survey`; `queries/surveys/find|all|resolve`, `commands/surveys/create|update|set_status`
+    (Build/Check/Execute; unique slug key, scale fixed at 1..5), `commands/surveys/ensure_default`;
+  - `cx_review` + `survey_id`, `channel`, `context`, `answered_by_email`; unique by
+    (survey_id, source, external_id); `reviews/upsert` and `reviews/remove` take `survey_key` /
+    `survey_id` and fall back to the survey with the review's source, then the default survey;
+  - `cx_stat_day` and `cx_review_topic` + `survey_id`; stat key `<survey>|<day>|<agency>|<topic>`;
+    `stats/recount_key|recount_range|replace_rows|dedupe|range|schedule`, Drivers, Trends, the
+    review list and summary read one survey (default: `settings.default_survey_id`);
+  - idempotent migration `commands/migrations/surveys_v1` (module migration
+    `20261209120000_surveys_v1` and `install/apply`): default survey `inspection_reviews`, reviews
+    assigned in batches of 500, stats recounted per batch of days.
 - Iteration 2 (CX-24 – CX-29), notifications and recipient lists:
   - reviewer on reviews: `customer_id`, `customer_email` (upsert, copied onto mention rows),
     `notified_at`; `commands/reviews/backfill_customers`;

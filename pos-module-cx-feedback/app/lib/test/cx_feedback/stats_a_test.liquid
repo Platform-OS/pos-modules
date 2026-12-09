@@ -5,6 +5,7 @@
 {% enddoc %}
 {% liquid
   function _ = 'cx_test/reset'
+  function sid = 'cx_test/survey_id'
   function topics = 'modules/cx_feedback/queries/topics/all_active'
   # fixture rows written in bulk (2 calls): the stats engine reads rows, not commands
   assign scores = '5,4,4,1,3,5,2,5,4,5' | split: ','
@@ -18,6 +19,7 @@
     assign ext = 'st' | append: forloop.index
     assign p = { "source": "unit_test", "external_id": null, "agency_id": null, "score": null, "review_day": "2001-03-04", "reviewed_at": "2001-03-04T12:00:00.000Z", "analysis_status": "analysed" }
     assign p.external_id = ext
+    assign p.survey_id = sid
     assign p.agency_id = agency
     assign p.score = s | plus: 0
     assign rec = { "table": "modules/cx_feedback/cx_review", "properties": null }
@@ -27,6 +29,7 @@
     assign odd = forloop.index | modulo: 2
     assign m = { "review_id": null, "topic_id": null, "sentiment": "positive", "agency_id": null, "score": null, "review_day": "2001-03-04" }
     assign m.review_id = forloop.index0
+    assign m.survey_id = sid
     assign m.topic_id = topics[0].id
     assign m.agency_id = agency
     assign m.score = p.score

@@ -40,7 +40,7 @@
     assign from = '2000-01-01'
     assign to = 'now' | to_time: tz | strftime: '%Y-%m-%d'
   endif
-  function stats = 'modules/cx_feedback/queries/stats/range', from: from, to: to, agencies: filters.agencies
+  function stats = 'modules/cx_feedback/queries/stats/range', from: from, to: to, agencies: filters.agencies, survey_id: filters.survey_id
   assign out.score_counts = {}
   for i in (1..5)
     assign k = i | append: ''
@@ -128,7 +128,8 @@
 
   assign out.no_reviews_at_all = false
   if page.total_entries == 0
-    assign any = { "range": "all", "scores": [], "agencies": [], "topics": [], "sentiments": [], "props": {}, "q": "" }
+    assign any = { "range": "all", "scores": [], "agencies": [], "topics": [], "sentiments": [], "props": {}, "q": "", "survey_id": null }
+    assign any.survey_id = filters.survey_id
     function one = 'modules/cx_feedback/queries/reviews/search', filters: any, per_page: 1
     if one.total_entries == 0
       assign out.no_reviews_at_all = true

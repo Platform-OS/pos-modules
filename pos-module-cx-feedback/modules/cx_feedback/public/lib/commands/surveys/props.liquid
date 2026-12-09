@@ -1,0 +1,19 @@
+{% doc %}
+  The stored properties of a checked survey: scale fixed at 1..5, fields as
+  value_json (an array of hashes; read back with property_json).
+  @param {object} object - Output of surveys/create/check
+  @param {number} position - Position to store
+{% enddoc %}
+{% liquid
+  assign v = { "key": null, "name": null, "description": null, "origin": null, "source": null, "status": null, "question": null, "scale_min": 1, "scale_max": 5, "label_low": null, "label_high": null, "comment_question": null, "thanks_text": null, "position": 0, "updated_by": null }
+  assign names = 'key,name,description,origin,source,status,question,label_low,label_high,comment_question,thanks_text,updated_by' | split: ','
+  for n in names
+    assign v[n] = object[n] | default: nil
+  endfor
+  assign v.position = position | plus: 0
+  function props = 'modules/cx_feedback/helpers/props', values: v
+  assign fp = { "name": "fields", "value_json": null }
+  assign fp.value_json = object.fields
+  assign props << fp
+  return props
+%}

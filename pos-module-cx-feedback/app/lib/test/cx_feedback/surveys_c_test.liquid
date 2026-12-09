@@ -1,0 +1,147 @@
+{% doc %}
+  Surveys never mix (CX-47): reviews/upsert falls back to the survey with the
+  review's source, then to the default survey; survey_key picks a survey;
+  the same host id in two surveys is two reviews. With two seeded surveys,
+  stats/range, the review list and summary, Drivers and remove stay per survey.
+  @param {object} contract - The test contract object
+{% enddoc %}
+{% liquid
+  function _ = 'cx_test/reset'
+  function sid = 'cx_test/survey_id'
+  function topics = 'modules/cx_feedback/queries/topics/all_active'
+  assign b = { "key": "ut-b", "name": "UT B", "status": "live" }
+  function rb = 'modules/cx_feedback/commands/surveys/create', object: b
+  assign bid = rb.survey.id
+  assign s = { "key": "ut-src", "name": "UT Source", "origin": "imported", "source": "ut_src", "status": "live" }
+  function rs = 'modules/cx_feedback/commands/surveys/create', object: s
+
+  # (c) fallbacks: no survey → default survey; source of an imported survey → that survey
+  assign base = { "agency_id": "ut1", "reviewed_at": "2001-08-01T12:00:00Z", "comment": "" }
+  assign o = base | hash_merge: {}
+  assign o.score = 4
+  function o = 'cx_test/review', external_id: 'x1', overrides: o
+  function a1 = 'modules/cx_feedback/commands/reviews/upsert', object: o
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: a1.survey_id, expected: sid, field_name: 'no survey: default survey'
+  function ra = 'modules/cx_feedback/queries/reviews/find', id: a1.review_id
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: ra.channel, expected: 'api', field_name: 'channel defaults to api'
+  assign os = o | hash_merge: {}
+  assign os.source = 'ut_src'
+  assign os.external_id = 'y1'
+  function s1 = 'modules/cx_feedback/commands/reviews/upsert', object: os
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: s1.survey_id, expected: rs.survey.id, field_name: 'source fallback'
+  assign bad = o | hash_merge: {}
+  assign bad.survey_key = 'ut-nope'
+  function e1 = 'modules/cx_feedback/commands/reviews/upsert', object: bad
+  function contract = 'modules/tests/assertions/presence', contract: contract, object: e1.errors, field_name: 'survey'
+  assign bad.survey_key = null
+  assign bad.channel = 'fax'
+  function e2 = 'modules/cx_feedback/commands/reviews/upsert', object: bad
+  function contract = 'modules/tests/assertions/presence', contract: contract, object: e2.errors, field_name: 'channel'
+
+  # (d) the same external_id in survey ut-b is a second review
+  assign ob = o | hash_merge: {}
+  assign ob.survey_key = 'ut-b'
+  assign ob.score = 5
+  assign ob.channel = 'email_link'
+  assign ob.answered_by_email = 'Pat@Example.com'
+  assign ob.context = { "ticket_number": "T-1", "subject": "Leak" }
+  function b1 = 'modules/cx_feedback/commands/reviews/upsert', object: ob
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: b1.survey_id, expected: bid, field_name: 'survey_key'
+  assign two = false
+  if b1.review_id != a1.review_id and b1.review_id != blank
+    assign two = true
+  endif
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: two, expected: true, field_name: 'same host id, two surveys, two reviews'
+  function rb1 = 'modules/cx_feedback/queries/reviews/find', id: b1.review_id
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: rb1.context.subject, expected: 'Leak', field_name: 'context stored'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: rb1.answered_by_email, expected: 'pat@example.com', field_name: 'answered_by_email'
+  function b1again = 'modules/cx_feedback/commands/reviews/upsert', object: ob
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: b1again.changed, expected: false, field_name: 'resend unchanged (context compared)'
+  function a1again = 'modules/cx_feedback/commands/reviews/upsert', object: o
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: a1again.review_id, expected: a1.review_id, field_name: 'default survey review found again'
+
+  # (b) more reviews: default x1 4, x2 2; ut-b x1 5, x3 1, x4 5 (one day, one agency)
+  assign o2 = o | hash_merge: {}
+  assign o2.score = 2
+  assign o2.external_id = 'x2'
+  function a2 = 'modules/cx_feedback/commands/reviews/upsert', object: o2
+  assign o3 = ob | hash_merge: {}
+  assign o3.score = 1
+  assign o3.external_id = 'x3'
+  function b3 = 'modules/cx_feedback/commands/reviews/upsert', object: o3
+  assign o4 = ob | hash_merge: {}
+  assign o4.external_id = 'x4'
+  function b4 = 'modules/cx_feedback/commands/reviews/upsert', object: o4
+  # mention rows: default x1 topic0 negative; ut-b x1, x3 topic0 positive, x4 topic1 negative
+  assign specs = []
+  assign sp = a1.review_id | append: '|' | append: sid | append: '|0|negative|4'
+  assign specs << sp
+  assign sp = b1.review_id | append: '|' | append: bid | append: '|0|positive|5'
+  assign specs << sp
+  assign sp = b3.review_id | append: '|' | append: bid | append: '|0|positive|1'
+  assign specs << sp
+  assign sp = b4.review_id | append: '|' | append: bid | append: '|1|negative|5'
+  assign specs << sp
+  assign recs = []
+  for sp in specs
+    assign p = sp | split: '|'
+    assign ti = p[2] | plus: 0
+    assign m = { "review_id": null, "survey_id": null, "topic_id": null, "sentiment": null, "agency_id": "ut1", "score": 0, "review_day": "2001-08-01", "reviewed_at": "2001-08-01T12:00:00.000Z" }
+    assign m.review_id = p[0]
+    assign m.survey_id = p[1]
+    assign m.topic_id = topics[ti].id
+    assign m.sentiment = p[3]
+    assign m.score = p[4] | plus: 0
+    assign rec = { "table": "modules/cx_feedback/cx_review_topic", "properties": null }
+    assign rec.properties = m
+    assign recs << rec
+  endfor
+  graphql cm = 'modules/cx_feedback/records/create_many', records: recs
+  function _ = 'modules/cx_feedback/commands/stats/recount_key', survey_id: sid, day: '2001-08-01', agency_id: 'ut1'
+  function _ = 'modules/cx_feedback/commands/stats/recount_key', survey_id: bid, day: '2001-08-01', agency_id: 'ut1'
+
+  function sa = 'modules/cx_feedback/queries/stats/range', from: '2001-08-01', to: '2001-08-01', survey_id: sid
+  function sb = 'modules/cx_feedback/queries/stats/range', from: '2001-08-01', to: '2001-08-01', survey_id: bid
+  function sd = 'modules/cx_feedback/queries/stats/range', from: '2001-08-01', to: '2001-08-01'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: sa.totals.reviews, expected: 2, field_name: 'default survey reviews'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: sa.totals.score_sum, expected: 6, field_name: 'default survey score sum'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: sb.totals.reviews, expected: 3, field_name: 'survey B reviews'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: sb.totals.score_sum, expected: 11, field_name: 'survey B score sum'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: sb.totals.positive, expected: 2, field_name: 'survey B positives'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: sa.totals.positive, expected: 0, field_name: 'default survey has no B positives'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: sd.totals.reviews, expected: 2, field_name: 'no survey given: default survey only'
+
+  # review list and summary
+  assign params = { "from": "2001-08-01", "to": "2001-08-01" }
+  function fa = 'modules/cx_feedback/helpers/filters_from_params', params: params
+  function fb = 'modules/cx_feedback/helpers/filters_from_params', params: params, survey_id: bid
+  function la = 'modules/cx_feedback/queries/reviews/search', filters: fa
+  function lb = 'modules/cx_feedback/queries/reviews/search', filters: fb
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: la.total_entries, expected: 2, field_name: 'default survey list'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: lb.total_entries, expected: 3, field_name: 'survey B list'
+  function ma = 'modules/cx_feedback/queries/reviews/summary', filters: fa
+  function mb = 'modules/cx_feedback/queries/reviews/summary', filters: fb
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: ma.mentions.total, expected: 1, field_name: 'default survey mention count'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: mb.mentions.total, expected: 3, field_name: 'survey B mention count'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: mb.scores['5'], expected: 2, field_name: 'survey B fives'
+
+  # Drivers
+  function da = 'modules/cx_feedback/queries/analytics/drivers', from: '2001-08-01', to: '2001-08-01', survey_id: sid
+  function db = 'modules/cx_feedback/queries/analytics/drivers', from: '2001-08-01', to: '2001-08-01', survey_id: bid
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: da.mentions, expected: 1, field_name: 'default survey drivers mentions'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: db.mentions, expected: 3, field_name: 'survey B drivers mentions'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: db.top[0].positive, expected: 2, field_name: 'survey B top topic positives'
+
+  # remove in survey B leaves the default survey's review and stats alone
+  function rm = 'modules/cx_feedback/commands/reviews/remove', source: 'unit_test', external_id: 'x1', survey_key: 'ut-b'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: rm.review_id, expected: b1.review_id, field_name: 'removed survey B review'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: rm.survey_id, expected: bid, field_name: 'removed review survey'
+  function still = 'modules/cx_feedback/queries/reviews/find_by_external', source: 'unit_test', external_id: 'x1', survey_id: sid
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: still.id, expected: a1.review_id, field_name: 'default survey review kept'
+  function _ = 'modules/cx_feedback/commands/stats/recount_key', survey_id: bid, day: '2001-08-01', agency_id: 'ut1'
+  function sb2 = 'modules/cx_feedback/queries/stats/range', from: '2001-08-01', to: '2001-08-01', survey_id: bid
+  function sa2 = 'modules/cx_feedback/queries/stats/range', from: '2001-08-01', to: '2001-08-01', survey_id: sid
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: sb2.totals.reviews, expected: 2, field_name: 'survey B recounted after remove'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: sa2.totals.reviews, expected: 2, field_name: 'default survey unchanged after remove'
+  function _ = 'cx_test/reset'
+%}

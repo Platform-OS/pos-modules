@@ -1,10 +1,13 @@
 {% doc %}
   Background job: rebuilds every stat row of a day range from scratch (all
-  agencies). Used by the nightly recount (chunks of 10 days) and after an
-  import. When `chain` is true it queues the next chunk until `stop_day`,
-  then writes the heartbeat.
+  agencies; every survey, or one survey when survey_id is given). Used by the
+  nightly recount (chunks of 10 days), after an import and by
+  migrations/surveys_v1. Without survey_id the rows of the range are replaced
+  whole, so old rows without a survey are dropped too. When `chain` is true
+  it queues the next chunk until `stop_day`, then writes the heartbeat.
   @param {string} day_from - YYYY-MM-DD (inclusive)
   @param {string} day_to - YYYY-MM-DD (inclusive)
+  @param {string} [survey_id] - Only this survey (default: every survey)
   @param {boolean} [chain] - Continue with the next chunk
   @param {string} [stop_day] - Last day of the whole run (chain only)
   @param {string} [run_id] - Identifies the nightly run (chain only)
@@ -21,12 +24,19 @@
   assign rf = { "table": { "value": "modules/cx_feedback/cx_review" }, "properties": [{ "name": "review_day", "range": { "gte": null, "lte": null } }] }
   assign rf.properties[0].range.gte = day_from
   assign rf.properties[0].range.lte = day_to
+  assign sid = null
+  if survey_id != blank
+    assign sid = survey_id | append: ''
+    assign sc = { "name": "survey_id", "value": null }
+    assign sc.value = sid
+    assign rf.properties << sc
+  endif
   function reviews = 'modules/cx_feedback/helpers/fetch_all', query: 'modules/cx_feedback/stats/review_rows', filter: rf
   assign mf = rf | hash_merge: {}
   assign mf.table = { "value": "modules/cx_feedback/cx_review_topic" }
   function mentions = 'modules/cx_feedback/helpers/fetch_all', query: 'modules/cx_feedback/stats/mention_rows', filter: mf
   function rows = 'modules/cx_feedback/commands/stats/aggregate', reviews: reviews, mentions: mentions, agencies: null, counted_at: started
-  function _ = 'modules/cx_feedback/commands/stats/replace_rows', day_from: day_from, day_to: day_to, agencies: null, rows: rows
+  function _ = 'modules/cx_feedback/commands/stats/replace_rows', day_from: day_from, day_to: day_to, agencies: null, rows: rows, survey_id: sid
 
   if chain
     if day_to < stop_day
@@ -35,7 +45,7 @@
       if next_to > stop_day
         assign next_to = stop_day
       endif
-      background _job = 'modules/cx_feedback/commands/stats/recount_range', day_from: next_from, day_to: next_to, chain: true, stop_day: stop_day, run_id: run_id, priority: 'low', max_attempts: 3
+      background _job = 'modules/cx_feedback/commands/stats/recount_range', day_from: next_from, day_to: next_to, survey_id: sid, chain: true, stop_day: stop_day, run_id: run_id, priority: 'low', max_attempts: 3
     else
       assign now_iso = 'now' | to_time | to_time: 'UTC' | strftime: '%Y-%m-%dT%H:%M:%SZ'
       assign beat = { "run_id": null, "finished_at": null }

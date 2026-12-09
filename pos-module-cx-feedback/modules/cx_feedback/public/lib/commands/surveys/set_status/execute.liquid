@@ -1,0 +1,20 @@
+{% doc %}
+  Writes the status (nothing when unchanged).
+  @param {object} object - Output of set_status/check
+{% enddoc %}
+{% liquid
+  assign out = { "valid": true, "errors": {}, "survey": null, "changed": false }
+  if object.survey.status == object.status
+    assign out.survey = object.survey
+    return out
+  endif
+  assign v = { "status": null, "updated_by": null }
+  assign v.status = object.status
+  assign v.updated_by = object.updated_by | default: nil
+  function props = 'modules/cx_feedback/helpers/props', values: v
+  graphql r = 'modules/cx_feedback/records/update', id: object.survey.id, properties: props
+  function s = 'modules/cx_feedback/queries/surveys/find', id: object.survey.id
+  assign out.survey = s
+  assign out.changed = true
+  return out
+%}

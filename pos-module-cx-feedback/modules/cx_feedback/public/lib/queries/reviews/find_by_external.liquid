@@ -1,8 +1,12 @@
 {% doc %}
-  One review by its host key, or null. Refuses blank keys (a blank filter
-  value would match any row).
+  One review by its host key, or null. The key is (survey_id, source,
+  external_id) since CX-47: with survey_id it returns that survey's review,
+  else a review not yet assigned to any survey (it is adopted by the next
+  upsert); without survey_id it returns the first match. Refuses blank keys
+  (a blank filter value would match any row).
   @param {string} source - Host source name, e.g. "tertius"
   @param {string} external_id - Host review id
+  @param {string} [survey_id] - cx_survey id
 {% enddoc %}
 {% liquid
   assign keys = []
@@ -17,6 +21,21 @@
   assign f = { "table": { "value": "modules/cx_feedback/cx_review" }, "properties": [{ "name": "source", "value": null }, { "name": "external_id", "value": null }] }
   assign f.properties[0].value = src
   assign f.properties[1].value = ext
-  graphql r = 'modules/cx_feedback/reviews/search', filter: f, per_page: 2
-  return r.records.results.first
+  assign sort = [{ "id": { "order": "ASC" } }]
+  graphql r = 'modules/cx_feedback/reviews/search', filter: f, per_page: 50, sort: sort
+  assign rows = r.records.results
+  if survey_id == blank
+    return rows.first
+  endif
+  assign sid = survey_id | append: ''
+  assign legacy = null
+  for row in rows
+    if row.survey_id == sid
+      return row
+    endif
+    if row.survey_id == blank and legacy == null
+      assign legacy = row
+    endif
+  endfor
+  return legacy
 %}

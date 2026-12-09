@@ -1,22 +1,29 @@
 {% doc %}
-  Background job: exact recount of one (day, agency) key and of the day's
-  "_all" agency rows. Skips itself when a recount started after it was
-  queued (coalescing). Idempotent.
+  Background job: exact recount of one (survey, day, agency) key and of the
+  survey's "_all" agency rows of that day. Skips itself when a recount
+  started after it was queued (coalescing). Idempotent.
+  @param {string} [survey_id] - cx_survey id (default: settings.default_survey_id)
   @param {string} day - YYYY-MM-DD
   @param {string} agency_id - Agency id
   @param {number} [queued_at] - Epoch ms when the job was queued
 {% enddoc %}
 {% liquid
+  if survey_id == blank
+    function settings = 'modules/cx_feedback/helpers/settings'
+    assign survey_id = settings.default_survey_id
+  endif
   assign keys = []
+  assign keys << survey_id
   assign keys << day
   assign keys << agency_id
   function ok = 'modules/cx_feedback/helpers/require_filter', values: keys
   unless ok
     return false
   endunless
+  assign sid = survey_id | append: ''
 
   if queued_at
-    assign all_key = day | append: '|' | append: agency_id | append: '|_all'
+    assign all_key = sid | append: '|' | append: day | append: '|' | append: agency_id | append: '|_all'
     assign f = { "table": { "value": "modules/cx_feedback/cx_stat_day" }, "properties": [{ "name": "key", "value": null }] }
     assign f.properties[0].value = all_key
     graphql s = 'modules/cx_feedback/stats/search', filter: f, per_page: 1
@@ -30,11 +37,12 @@
   endif
 
   assign started = 'now' | to_time | to_time: 'UTC' | strftime: '%Y-%m-%dT%H:%M:%S.%LZ'
-  assign rf = { "table": { "value": "modules/cx_feedback/cx_review" }, "properties": [{ "name": "review_day", "value": null }] }
+  assign rf = { "table": { "value": "modules/cx_feedback/cx_review" }, "properties": [{ "name": "review_day", "value": null }, { "name": "survey_id", "value": null }] }
   assign rf.properties[0].value = day
+  assign rf.properties[1].value = sid
   function reviews = 'modules/cx_feedback/helpers/fetch_all', query: 'modules/cx_feedback/stats/review_rows', filter: rf
-  assign mf = { "table": { "value": "modules/cx_feedback/cx_review_topic" }, "properties": [{ "name": "review_day", "value": null }] }
-  assign mf.properties[0].value = day
+  assign mf = rf | hash_merge: {}
+  assign mf.table = { "value": "modules/cx_feedback/cx_review_topic" }
   function mentions = 'modules/cx_feedback/helpers/fetch_all', query: 'modules/cx_feedback/stats/mention_rows', filter: mf
   assign agencies = []
   assign agencies << agency_id
@@ -43,6 +51,6 @@
   assign scope = []
   assign scope << agency_id
   assign scope << '_all'
-  function _ = 'modules/cx_feedback/commands/stats/replace_rows', day_from: day, day_to: day, agencies: scope, rows: rows
+  function _ = 'modules/cx_feedback/commands/stats/replace_rows', day_from: day, day_to: day, agencies: scope, rows: rows, survey_id: sid
   return rows.size
 %}

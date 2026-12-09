@@ -11,7 +11,7 @@ key**. Only the comment text is sent. Default model: `claude-haiku-5-5` (about $
 
 - Dependencies: `core`, `common-styling`. Dev: `tests`.
 - Access: decided by the host through a hook; denied requests get 404.
-- Status: backend (CX-00 – CX-10) and UI pages (CX-11 – CX-16) complete; host integration in CX-17.
+- Status: backend (CX-00 – CX-10) and UI pages (CX-11 – CX-16) complete; host integration in CX-17; surveys data model (CX-47).
 
 ## Install
 
@@ -24,7 +24,54 @@ pos-cli generate run modules/cx_feedback/generators/install
 The generator asks for the API key (sent through a 0600 temporary file, never on a command line,
 never printed), the model, the review property keys with labels, and the time zone. It creates
 the 12-topic starter dictionary when the dictionary is empty, schedules the nightly stats job and
-prints the host wiring steps. Running it again changes only what differs.
+prints the host wiring steps. Running it again changes only what differs. It also runs the
+surveys migration (below).
+
+## Surveys (iteration 3, CX-47)
+
+Every review, mention row and stat row belongs to a survey (`cx_survey`), so feedback types are
+never mixed.
+
+| Field | Meaning |
+|---|---|
+| `key` | Unique slug `^[a-z][a-z0-9_-]{1,49}$` (used in URLs), e.g. `inspection_reviews` |
+| `name`, `description` | Shown in the UI (name required, ≤ 120 chars) |
+| `origin` | `imported` (reviews come from the host via upsert) or `native` (answers collected by CX) |
+| `source` | Imported surveys only: the host `source` of their reviews, e.g. `accela_mp` |
+| `status` | `draft` · `live` · `closed` |
+| `question`, `label_low`, `label_high`, `comment_question`, `thanks_text` | Survey texts |
+| `scale_min`, `scale_max` | Fixed at 1 and 5 (other values are refused) |
+| `fields` | `[{ key, label, filter }]`, stored as JSON (`value_json`); replaces `settings.property_keys` |
+| `position`, `created_by`, `updated_by` | Order in lists; who created / changed it |
+
+```liquid
+function s    = 'modules/cx_feedback/queries/surveys/find', key: 'inspection_reviews'   # or id:
+function list = 'modules/cx_feedback/queries/surveys/all'                                # by position
+function r = 'modules/cx_feedback/commands/surveys/create', object: { "key": "support_desk", "name": "Support feedback", "status": "draft", "created_by": "42" }
+function r = 'modules/cx_feedback/commands/surveys/update', id: s.id, object: { "name": "…", "updated_by": "42" }
+function r = 'modules/cx_feedback/commands/surveys/set_status', id: s.id, status: 'live', updated_by: '42'
+→ { valid, errors, survey }
+```
+
+### Migration `migrations/surveys_v1`
+
+Idempotent and resumable; a second run changes nothing. It runs on deploy (module migration
+`20261209120000_surveys_v1`) and from the install generator (`install/apply`); run it by hand with:
+
+```bash
+pos-cli exec liquid <env> "{% liquid function r = 'modules/cx_feedback/commands/migrations/surveys_v1' %}{{ r | json }}"
+```
+
+1. Creates the imported survey `inspection_reviews` ("Inspection reviews", live) when missing:
+   source = the `source` all existing reviews share, else `accela_mp` (pass `source:` to choose);
+   fields = `settings.property_keys` with their labels, `filter: true`. Stores
+   `settings.default_survey_id`.
+2. Assigns every review without a survey (and its mention rows) to it, 500 per background job.
+3. Each batch recounts the stats of its days exactly (`stats/recount_range`, every survey), which
+   replaces the old stat rows without a survey.
+
+Progress: `settings.surveys_v1` = `{ status: running | done, survey_id, assigned, finished_at }`.
+`settings.property_keys` stays readable as a fallback for one release.
 
 ## Host contract
 
@@ -61,8 +108,12 @@ function result = 'modules/cx_feedback/commands/reviews/upsert', object: {
   "customer_id": "u-77",             optional (iteration 2): the reviewer's user id in the host
   "customer_email": "a@example.com", optional: the reviewer's email (validated, lower-cased)
   "properties": { "ward": "6", "permit": "B2611-0482" }   only configured keys are displayed
+  "survey_key": "inspection_reviews",  optional (iteration 3); or "survey_id"
+  "channel": "api",                  optional: api (default for new reviews) | email_link
+  "context": { "ticket_number": "T-1042", "subject": "…" },   optional (survey answers)
+  "answered_by_email": "a@example.com"   optional (survey answers; validated, lower-cased)
 }
-→ { valid, errors, review_id, changed, analysis_queued }
+→ { valid, errors, review_id, survey_id, changed, analysis_queued }
 ```
 
 - A new review or a changed comment is analysed in the background (typically 1–3 s).
@@ -70,6 +121,12 @@ function result = 'modules/cx_feedback/commands/reviews/upsert', object: {
 - Blank comment → status `no_text` (no API call).
 - `customer_id` / `customer_email`: a key that is not sent keeps the stored value; a blank value
   clears it. `customer_id` is copied onto the review's mention rows (`cx_review_topic`).
+- Survey: `survey_id`, else `survey_key`, else the imported survey whose `source` equals the
+  review's `source`, else the default survey (`settings.default_survey_id`, created by the
+  migration when missing). An unknown `survey_id` / `survey_key` is an error (`errors.survey`).
+  A review is unique by (survey, source, external_id): the same host id in two surveys is two
+  reviews. A review stored before the migration (no survey) is adopted by the next upsert.
+- `channel`, `context`, `answered_by_email`: a key that is not sent keeps the stored value.
 - `properties` keys `inspection_type`, `inspector`, `client_company`, `quadrant`, `permit` are
   always kept in `property_pairs` (`key=value`) for the shared review filter, even when
   `property_keys` does not list them (they are then not displayed).
@@ -83,15 +140,18 @@ function result = 'modules/cx_feedback/commands/reviews/backfill_customers', sou
 ]
 → { valid, errors, updated, unchanged, missing: [external_id], invalid: [{ external_id, errors }] }
 ```
+A host review stored in several surveys is updated in each.
 Reviews whose client has no account are left out of the batch. Properties can be backfilled by
 upserting the review again (no re-analysis unless the comment changed).
 
 When a review is deleted in the host:
 
 ```liquid
-function result = 'modules/cx_feedback/commands/reviews/remove', source: 'tertius', external_id: '12345'
-→ { removed, review_id }
+function result = 'modules/cx_feedback/commands/reviews/remove', source: 'tertius', external_id: '12345', survey_key: 'inspection_reviews'
+→ { removed, review_id, survey_id }
 ```
+`survey_key` / `survey_id` are optional and resolved like the upsert; the stats of the review's
+survey, day and agency are recounted.
 
 ### 3. Importing existing reviews
 
@@ -117,6 +177,8 @@ Message Batches API (50% price, polled every 5 minutes). Progress: `settings.bac
 | `dictionary_version` | `1` | Bumped on every dictionary change |
 | `import_mode` | `false` | Set by import_started / import_finished |
 | `backfill`, `nightly`, `stats_heartbeat` | – | Job state |
+| `default_survey_id` | – | The survey pages and stats read when none is given (CX-47) |
+| `surveys_v1` | – | Surveys migration state |
 
 The API key is the constant `modules/cx_feedback/ANTHROPIC_API_KEY`, never a setting.
 
@@ -125,8 +187,8 @@ The API key is the constant `modules/cx_feedback/ANTHROPIC_API_KEY`, never a set
 | Event | Payload | Consumer |
 |---|---|---|
 | `cx_feedback_review_pending` | review_id | analysis (`commands/analysis/run`) |
-| `cx_feedback_review_analysed` | review_id, day, agency_id, previous_day, previous_agency_id | stats recount (30 s, coalesced) |
-| `cx_feedback_review_removed` | review_id, day, agency_id | stats recount |
+| `cx_feedback_review_analysed` | review_id, survey_id, day, agency_id, previous_day, previous_agency_id | stats recount (30 s, coalesced) |
+| `cx_feedback_review_removed` | review_id, survey_id, day, agency_id | stats recount |
 | `cx_feedback_review_analysis_failed` | review_id, day, agency_id | – (host: notifications). Once, when a review is finally marked `failed` |
 
 Hosts may add their own consumers (`lib/consumers/<event>/<name>.liquid`).
@@ -204,7 +266,7 @@ Pages start with the gate and read data only through these queries:
   function page    = 'modules/cx_feedback/queries/reviews/search', filters: filters, per_page: 20
   function chips   = 'modules/cx_feedback/queries/reviews/mentions', review_ids: ids
   function summary = 'modules/cx_feedback/queries/reviews/summary', filters: filters
-  function stats   = 'modules/cx_feedback/queries/stats/range', from: filters.from, to: filters.to, agencies: filters.agencies
+  function stats   = 'modules/cx_feedback/queries/stats/range', from: filters.from, to: filters.to, agencies: filters.agencies, survey_id: filters.survey_id
   function banner  = 'modules/cx_feedback/helpers/config_status'        # null | not_configured | disabled
 %}
 ```
@@ -213,7 +275,9 @@ Pages start with the gate and read data only through these queries:
 `from=YYYY-MM-DD&to=YYYY-MM-DD`; `score[]`; `agency[]`; `topic[]` (topic record ids);
 `sentiment[]=positive|neutral|negative`; `prop[<key>][]` (configured keys only); `q`;
 `cursor=<reviewed_at ISO>|<id>`. Normalised result:
-`{ range, from, to, scores, agencies, topics, sentiments, props, q, cursor }`.
+`{ range, from, to, scores, agencies, topics, sentiments, props, q, cursor, review_id, survey_id }`.
+`survey_id` is the `survey_id:` argument of `filters_from_params`, else the default survey; the
+review list, summary and mention counts read that survey only.
 OR within a filter, AND between filters; topic + sentiment together match the pair.
 `q` matches every word in the comment and the customer name (case and accents ignored).
 
@@ -223,7 +287,7 @@ OR within a filter, AND between filters; topic + sentiment together match the pa
 | `queries/reviews/mentions` (review_ids) | `{ "<review id>": [{ topic_id, topic_name, sentiment, quote }] }` (topic_name is a snapshot, so deleted/renamed topics still show) |
 | `queries/reviews/summary` (filters) | `{ reviews, avg_score, scores: {"1".."5"}, mentions: { positive, neutral, negative, total } }` — 8 count queries (see D-04) |
 | `queries/review_topics/count` (filters, sentiment) | number |
-| `queries/stats/range` (from, to, agencies, topics) | `{ totals: { reviews, score_sum, score_1..5, positive, neutral, negative, mentions, avg_score }, topics: { id: { reviews, score_sum, positive, neutral, negative, mentions } }, days: { "YYYY-MM-DD": { …totals, topics: {…} } }, rows }`; blank agencies = all agencies |
+| `queries/stats/range` (from, to, agencies, topics, survey_id) | `{ totals: { reviews, score_sum, score_1..5, positive, neutral, negative, mentions, avg_score }, topics: { id: { reviews, score_sum, positive, neutral, negative, mentions } }, days: { "YYYY-MM-DD": { …totals, topics: {…} } }, rows }`; blank agencies = all agencies; one survey only (blank = the default survey). Stat keys: `<survey_id>\|<day>\|<agency_id or _all>\|<topic_id or _all>` |
 | `queries/topics/all_active`, `queries/topics/all` (status) | `[{ id, name, name_key, description, examples, status, position }]` |
 | `queries/analysis/status` | `{ analysed, pending, failed, no_text, stale_pending, failed_display, configured, analysis_enabled, banner, heartbeat_at, heartbeat_stale, backfill }` |
 | `commands/topics/create` (object: { name, description, examples }) | `{ valid, errors, id }` (Build/Check/Execute; unique name, ≤ 80 chars) |

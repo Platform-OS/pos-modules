@@ -1,0 +1,54 @@
+{% doc %}
+  Makes sure the default imported survey exists (CX-47): key
+  "inspection_reviews", name "Inspection reviews", status live, fields from
+  settings.property_keys (filter true). Its source is the given one, else the
+  source every existing review shares, else "accela_mp". Records it as
+  settings.default_survey_id when none is set. Writes nothing when both exist.
+  Returns { survey, created }.
+  @param {string} [source] - Host source of the imported survey
+{% enddoc %}
+{% liquid
+  assign out = { "survey": null, "created": false }
+  function settings = 'modules/cx_feedback/helpers/settings'
+  function s = 'modules/cx_feedback/queries/surveys/find', key: 'inspection_reviews'
+  if s == null
+    assign src = source | append: '' | strip | downcase
+    if src == blank
+      assign src = 'accela_mp'
+      assign f = { "table": { "value": "modules/cx_feedback/cx_review" } }
+      assign sort = [{ "id": { "order": "ASC" } }]
+      graphql r = 'modules/cx_feedback/reviews/search', filter: f, per_page: 1, sort: sort
+      assign first = r.records.results.first
+      if first and first.source != blank
+        assign nf = { "table": { "value": "modules/cx_feedback/cx_review" }, "properties": [{ "name": "source", "not_value": null }] }
+        assign nf.properties[0].not_value = first.source
+        graphql n = 'modules/cx_feedback/records/count', filter: nf
+        if n.records.total_entries == 0
+          assign src = first.source | downcase
+        endif
+      endif
+    endif
+    assign fields = []
+    for pk in settings.property_keys
+      assign fld = { "key": null, "label": null, "filter": true }
+      assign fld.key = pk.key
+      assign fld.label = pk.label | default: pk.key
+      assign fields << fld
+    endfor
+    assign o = { "key": "inspection_reviews", "name": "Inspection reviews", "description": "Reviews imported from the host after each inspection.", "origin": "imported", "source": null, "status": "live", "question": "How was your inspection?", "label_low": "Very poor", "label_high": "Excellent", "position": 0, "created_by": "migrations/surveys_v1" }
+    assign o.source = src
+    assign o.fields = fields
+    function r = 'modules/cx_feedback/commands/surveys/create', object: o
+    unless r.valid
+      log r.errors, type: 'cx_feedback ensure_default survey failed'
+      return out
+    endunless
+    assign s = r.survey
+    assign out.created = true
+  endif
+  assign out.survey = s
+  if settings.default_survey_id == blank
+    function _ = 'modules/cx_feedback/commands/settings/set', key: 'default_survey_id', value: s.id
+  endif
+  return out
+%}

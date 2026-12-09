@@ -1,0 +1,19 @@
+{% doc %}
+  Writes the merged survey.
+  @param {object} object - Output of surveys/create/check (update)
+{% enddoc %}
+{% liquid
+  assign position = object.position | default: object.old_position | default: 0
+  function props = 'modules/cx_feedback/commands/surveys/props', object: object, position: position
+  graphql r = 'modules/cx_feedback/records/update', id: object.id, properties: props
+  assign out = { "valid": true, "errors": {}, "survey": null }
+  if r.errors
+    log r.errors, type: 'cx_feedback survey update error'
+    assign out.valid = false
+    assign out.errors = { "base": "write failed" }
+    return out
+  endif
+  function s = 'modules/cx_feedback/queries/surveys/find', id: object.id
+  assign out.survey = s
+  return out
+%}

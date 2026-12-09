@@ -5,6 +5,7 @@
   rows): no re-analysis, no events, no stats, so nothing is ever sent.
   A review the host has no user for is simply left out of the batch (or sent
   with a blank customer_id, which clears it).
+  A host review stored in several surveys is updated in each (counted once per review).
   Returns { valid, errors, updated, unchanged, missing: [external_id], invalid: [{ external_id, errors }] }.
   @param {string} source - Host source name (as in reviews/upsert)
   @param {object} items - [{ external_id, customer_id, customer_email }], at most 500
@@ -75,44 +76,49 @@
   assign f.properties[0].value = src
   assign f.properties[1].value_in = ext_ids
   graphql r = 'modules/cx_feedback/reviews/search', filter: f, per_page: 1000
+  # one host review can exist in several surveys (CX-47): every match is updated
   assign found = {}
   for review in r.records.results
-    assign found[review.external_id] = review
+    assign list = found[review.external_id] | default: []
+    assign list << review
+    assign found[review.external_id] = list
   endfor
 
   for pair in wanted
-    assign review = found[pair[0]]
-    if review == nil
+    assign matches = found[pair[0]]
+    if matches == nil
       assign out.missing << pair[0]
       continue
     endif
     assign w = pair[1]
-    assign old_id = review.customer_id | append: ''
-    assign old_email = review.customer_email | append: ''
-    assign new_id = w.customer_id | append: ''
-    assign new_email = w.customer_email | append: ''
-    if old_id == new_id and old_email == new_email
-      assign out.unchanged = out.unchanged | plus: 1
-      continue
-    endif
-    function props = 'modules/cx_feedback/helpers/props', values: w
-    # platformos-check-disable NestedGraphQLQuery
-    graphql u = 'modules/cx_feedback/records/update', id: review.id, properties: props
-    # platformos-check-enable NestedGraphQLQuery
-    if old_id != new_id
-      assign rid = review.id | append: ''
-      assign tf = { "table": { "value": "modules/cx_feedback/cx_review_topic" }, "properties": [{ "name": "review_id", "value": null }] }
-      assign tf.properties[0].value = rid
-      assign tv = { "customer_id": null }
-      assign tv.customer_id = w.customer_id
-      function tprops = 'modules/cx_feedback/helpers/props', values: tv
-      assign record = { "properties": null }
-      assign record.properties = tprops
+    for review in matches
+      assign old_id = review.customer_id | append: ''
+      assign old_email = review.customer_email | append: ''
+      assign new_id = w.customer_id | append: ''
+      assign new_email = w.customer_email | append: ''
+      if old_id == new_id and old_email == new_email
+        assign out.unchanged = out.unchanged | plus: 1
+        continue
+      endif
+      function props = 'modules/cx_feedback/helpers/props', values: w
       # platformos-check-disable NestedGraphQLQuery
-      graphql tu = 'modules/cx_feedback/records/update_all', table: 'modules/cx_feedback/cx_review_topic', filter: tf, record: record
+      graphql u = 'modules/cx_feedback/records/update', id: review.id, properties: props
       # platformos-check-enable NestedGraphQLQuery
-    endif
-    assign out.updated = out.updated | plus: 1
+      if old_id != new_id
+        assign rid = review.id | append: ''
+        assign tf = { "table": { "value": "modules/cx_feedback/cx_review_topic" }, "properties": [{ "name": "review_id", "value": null }] }
+        assign tf.properties[0].value = rid
+        assign tv = { "customer_id": null }
+        assign tv.customer_id = w.customer_id
+        function tprops = 'modules/cx_feedback/helpers/props', values: tv
+        assign record = { "properties": null }
+        assign record.properties = tprops
+        # platformos-check-disable NestedGraphQLQuery
+        graphql tu = 'modules/cx_feedback/records/update_all', table: 'modules/cx_feedback/cx_review_topic', filter: tf, record: record
+        # platformos-check-enable NestedGraphQLQuery
+      endif
+      assign out.updated = out.updated | plus: 1
+    endfor
   endfor
   return out
 %}

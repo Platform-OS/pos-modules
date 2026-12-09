@@ -7,19 +7,34 @@
   Stats are recounted for the old and the new (day, agency).
   customer_id / customer_email are written only when the host sent them;
   a changed customer_id is copied onto the mention rows.
+  Surveys (CX-47): the review is found by (survey_id, source, external_id);
+  a review of the same host key without a survey (before the migration) is
+  adopted. Stats keys include the survey. Returns survey_id too.
   @param {object} object - Output of check
 {% enddoc %}
 {% liquid
   function settings = 'modules/cx_feedback/helpers/settings'
-  function existing = 'modules/cx_feedback/queries/reviews/find_by_external', source: object.source, external_id: object.external_id
+  function existing = 'modules/cx_feedback/queries/reviews/find_by_external', source: object.source, external_id: object.external_id, survey_id: object.survey_id
 
-  assign v = { "source": object.source, "external_id": object.external_id, "score": object.score, "score_max": object.score_max, "comment": object.comment, "comment_hash": object.comment_hash, "customer_name": object.customer_name, "inspector_name": object.inspector_name, "agency_name": object.agency_name, "project_number": object.project_number, "agency_id": object.agency_id, "reviewed_at": object.reviewed_at, "review_day": object.review_day, "properties": object.properties, "property_pairs": object.property_pairs, "search_text": object.search_text }
+  assign v = { "survey_id": object.survey_id, "source": object.source, "external_id": object.external_id, "score": object.score, "score_max": object.score_max, "comment": object.comment, "comment_hash": object.comment_hash, "customer_name": object.customer_name, "inspector_name": object.inspector_name, "agency_name": object.agency_name, "project_number": object.project_number, "agency_id": object.agency_id, "reviewed_at": object.reviewed_at, "review_day": object.review_day, "properties": object.properties, "property_pairs": object.property_pairs, "search_text": object.search_text }
   if object.customer_sent
     assign v.customer_id = object.customer_id
     assign v.customer_email = object.customer_email
   endif
+  if object.channel_sent
+    assign v.channel = object.channel
+  elsif existing == nil
+    assign v.channel = 'api'
+  endif
+  if object.context_sent
+    assign v.context = object.context
+  endif
+  if object.answered_by_sent
+    assign v.answered_by_email = object.answered_by_email
+  endif
 
-  assign out = { "valid": true, "errors": {}, "review_id": null, "changed": false, "analysis_queued": false }
+  assign out = { "valid": true, "errors": {}, "review_id": null, "survey_id": null, "changed": false, "analysis_queued": false }
+  assign out.survey_id = object.survey_id
   assign comment_changed = true
   assign filter_changed = false
 
@@ -49,6 +64,14 @@
           if old_pairs == new_pairs
             assign same = true
           endif
+        when 'context'
+          # a hash read back with property_json; key order is not kept
+          assign a = existing.context.ticket_number | append: '|' | append: existing.context.subject
+          assign b = pair[1].ticket_number | append: '|' | append: pair[1].subject
+          assign same = false
+          if a == b
+            assign same = true
+          endif
         else
           assign a = existing[name] | append: ''
           assign b = pair[1] | append: ''
@@ -69,7 +92,7 @@
     if changes.comment_hash != nil
       assign comment_changed = true
     endif
-    assign filter_names = 'reviewed_at,review_day,agency_id,score,property_pairs,search_text,customer_id' | split: ','
+    assign filter_names = 'survey_id,reviewed_at,review_day,agency_id,score,property_pairs,search_text,customer_id' | split: ','
     assign changed_names = changes | hash_keys
     for name in filter_names
       if changed_names contains name
@@ -141,12 +164,12 @@
     assign facet_review.properties = object.filter_properties
     function _ = 'modules/cx_feedback/commands/facets/ensure', review: facet_review
   endif
-  function _ = 'modules/cx_feedback/commands/stats/schedule', day: object.review_day, agency_id: object.agency_id
+  function _ = 'modules/cx_feedback/commands/stats/schedule', survey_id: object.survey_id, day: object.review_day, agency_id: object.agency_id
   if existing
     assign old_day = existing.review_day | append: ''
     assign old_agency = existing.agency_id | append: ''
     if old_day != object.review_day or old_agency != object.agency_id
-      function _ = 'modules/cx_feedback/commands/stats/schedule', day: old_day, agency_id: old_agency
+      function _ = 'modules/cx_feedback/commands/stats/schedule', survey_id: object.survey_id, day: old_day, agency_id: old_agency
     endif
   endif
   return out

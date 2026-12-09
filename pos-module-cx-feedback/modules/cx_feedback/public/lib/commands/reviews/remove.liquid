@@ -1,22 +1,36 @@
 {% doc %}
   Host → module: a review was deleted in the host. Deletes the review and
-  its mention rows and recounts the stats of its (day, agency).
-  Returns { removed, review_id }.
+  its mention rows and recounts the stats of its (survey, day, agency).
+  The survey is resolved like reviews/upsert: survey_id, else survey_key,
+  else the imported survey with this source, else the default survey; a
+  review not yet assigned to a survey is found too.
+  Returns { removed, review_id, survey_id }.
   @param {string} source - Host source name
   @param {string} external_id - Host review id
+  @param {string} [survey_key] - Survey key
+  @param {string} [survey_id] - cx_survey id
 {% enddoc %}
 {% liquid
-  assign out = { "removed": false, "review_id": null }
-  function review = 'modules/cx_feedback/queries/reviews/find_by_external', source: source, external_id: external_id
+  assign out = { "removed": false, "review_id": null, "survey_id": null }
+  function survey = 'modules/cx_feedback/queries/surveys/resolve', survey_id: survey_id, survey_key: survey_key, source: source
+  if survey == null and survey_id != blank
+    return out
+  endif
+  if survey == null and survey_key != blank
+    return out
+  endif
+  function review = 'modules/cx_feedback/queries/reviews/find_by_external', source: source, external_id: external_id, survey_id: survey.id
   if review == null
     return out
   endif
   assign out.review_id = review.id
+  assign out.survey_id = review.survey_id
   function _ = 'modules/cx_feedback/commands/review_topics/delete_for_review', review_id: review.id
   graphql r = 'modules/cx_feedback/records/delete', table: 'modules/cx_feedback/cx_review', id: review.id
   assign out.removed = true
-  assign ev = { "review_id": null, "day": null, "agency_id": null }
+  assign ev = { "review_id": null, "survey_id": null, "day": null, "agency_id": null }
   assign ev.review_id = review.id
+  assign ev.survey_id = review.survey_id
   assign ev.day = review.review_day
   assign ev.agency_id = review.agency_id
   function _ = 'modules/core/commands/events/publish', type: 'cx_feedback_review_removed', object: ev

@@ -1,0 +1,33 @@
+{% doc %}
+  The survey a host call belongs to (reviews/upsert, reviews/remove), or null:
+    1. survey_id when given, else survey_key when given (no fallback when
+       either is given and not found);
+    2. else the first imported survey (by position) whose source equals `source`;
+    3. else the default survey (settings.default_survey_id, written by
+       migrations/surveys_v1).
+  @param {string} [survey_id] - cx_survey id
+  @param {string} [survey_key] - Survey key
+  @param {string} [source] - Host source name of the review
+{% enddoc %}
+{% liquid
+  if survey_id != blank
+    function s = 'modules/cx_feedback/queries/surveys/find', id: survey_id
+    return s
+  endif
+  if survey_key != blank
+    function s = 'modules/cx_feedback/queries/surveys/find', key: survey_key
+    return s
+  endif
+  if source != blank
+    function list = 'modules/cx_feedback/queries/surveys/all', source: source
+    if list.size > 0
+      return list.first
+    endif
+  endif
+  function settings = 'modules/cx_feedback/helpers/settings'
+  if settings.default_survey_id != blank
+    function s = 'modules/cx_feedback/queries/surveys/find', id: settings.default_survey_id
+    return s
+  endif
+  return null
+%}

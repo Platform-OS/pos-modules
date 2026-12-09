@@ -1,9 +1,11 @@
 {% doc %}
-  Replaces the stat rows of a day range (and optionally only some agencies)
-  with the given rows: one delete call, then creates in batches of 500.
+  Replaces the stat rows of a day range (optionally of one survey and only
+  some agencies) with the given rows: one delete call, then creates in
+  batches of 500.
   @param {string} day_from - YYYY-MM-DD
   @param {string} day_to - YYYY-MM-DD
   @param {object} [agencies] - Agency ids whose rows are replaced; null = all
+  @param {string} [survey_id] - Only this survey's rows are replaced; blank = every row of the range
   @param {object} rows - Output of stats/aggregate
 {% enddoc %}
 {% liquid
@@ -17,6 +19,11 @@
   assign f = { "table": { "value": "modules/cx_feedback/cx_stat_day" }, "properties": [{ "name": "day", "range": { "gte": null, "lte": null } }] }
   assign f.properties[0].range.gte = day_from
   assign f.properties[0].range.lte = day_to
+  if survey_id != blank
+    assign sc = { "name": "survey_id", "value": null }
+    assign sc.value = survey_id | append: ''
+    assign f.properties << sc
+  endif
   if agencies != null
     assign af = { "name": "agency_id", "value_in": null }
     assign af.value_in = agencies
@@ -38,6 +45,6 @@
     graphql c = 'modules/cx_feedback/records/create_many', records: batch
   endif
   # concurrent recounts of one day can both create a key (see stats/dedupe)
-  function _ = 'modules/cx_feedback/commands/stats/dedupe', day_from: day_from, day_to: day_to
+  function _ = 'modules/cx_feedback/commands/stats/dedupe', day_from: day_from, day_to: day_to, survey_id: survey_id
   return true
 %}

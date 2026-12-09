@@ -159,7 +159,7 @@ export default class extends Generator {
   function done = 'modules/cx_feedback/commands/install/apply', settings: settings
   echo done | json | html_safe
 %}`);
-      console.log(`Settings written: ${done.settings_written.join(', ') || 'none (unchanged)'}; starter topics created: ${done.topics_created}; nightly stats at ${done.nightly}.`);
+      console.log(`Settings written: ${done.settings_written.join(', ') || 'none (unchanged)'}; starter topics created: ${done.topics_created}; surveys migration: ${(done.surveys && done.surveys.status) || 'n/a'}; nightly stats at ${done.nightly}.`);
     } catch (e) {
       console.error(`\nSetting up "${env}" failed: ${e.message.split('\n')[0]}\nFix the cause and run the generator again; finished steps are skipped.`);
       return;

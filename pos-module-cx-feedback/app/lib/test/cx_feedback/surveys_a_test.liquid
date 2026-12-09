@@ -1,0 +1,81 @@
+{% doc %}
+  Surveys (CX-47): create / update / set_status validation, find by id and
+  key, list order, fields stored as JSON.
+  @param {object} contract - The test contract object
+{% enddoc %}
+{% liquid
+  function _ = 'cx_test/reset'
+
+  assign o = { "key": " UT-Alpha ", "name": "UT Alpha", "status": "live", "question": "How did we do?", "position": 901, "fields": [{ "key": "department", "label": "Department" }, { "key": "agent", "filter": false }], "created_by": "ut" }
+  function r = 'modules/cx_feedback/commands/surveys/create', object: o
+  function contract = 'modules/tests/assertions/valid_object', contract: contract, object: r, field_name: 'create'
+  assign s = r.survey
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: s.key, expected: 'ut-alpha', field_name: 'key normalised'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: s.origin, expected: 'native', field_name: 'origin default'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: s.scale_min, expected: 1, field_name: 'scale_min'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: s.scale_max, expected: 5, field_name: 'scale_max'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: s.fields.size, expected: 2, field_name: 'fields stored'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: s.fields[0].label, expected: 'Department', field_name: 'field label'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: s.fields[1].label, expected: 'agent', field_name: 'field label defaults to key'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: s.fields[1].filter, expected: false, field_name: 'field filter flag'
+
+  function by_key = 'modules/cx_feedback/queries/surveys/find', key: 'ut-alpha'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: by_key.id, expected: s.id, field_name: 'find by key'
+  function by_id = 'modules/cx_feedback/queries/surveys/find', id: s.id
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: by_id.key, expected: 'ut-alpha', field_name: 'find by id'
+  function none = 'modules/cx_feedback/queries/surveys/find', key: ''
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: none, expected: null, field_name: 'blank key refused'
+
+  # validation
+  assign bad = { "key": "ut-alpha", "name": "", "origin": "imported", "status": "open", "scale_max": 10, "fields": [{ "key": "Bad Key" }] }
+  function r2 = 'modules/cx_feedback/commands/surveys/create', object: bad
+  function contract = 'modules/tests/assertions/not_valid_object', contract: contract, object: r2, field_name: 'invalid survey'
+  function contract = 'modules/tests/assertions/presence', contract: contract, object: r2.errors, field_name: 'key'
+  function contract = 'modules/tests/assertions/presence', contract: contract, object: r2.errors, field_name: 'name'
+  function contract = 'modules/tests/assertions/presence', contract: contract, object: r2.errors, field_name: 'source'
+  function contract = 'modules/tests/assertions/presence', contract: contract, object: r2.errors, field_name: 'status'
+  function contract = 'modules/tests/assertions/presence', contract: contract, object: r2.errors, field_name: 'scale_max'
+  function contract = 'modules/tests/assertions/presence', contract: contract, object: r2.errors, field_name: 'fields'
+  assign bad_key = { "key": "1 bad!", "name": "X" }
+  function r3 = 'modules/cx_feedback/commands/surveys/create', object: bad_key
+  function contract = 'modules/tests/assertions/presence', contract: contract, object: r3.errors, field_name: 'key'
+
+  # second survey, list order by position
+  assign o2 = { "key": "ut-beta", "name": "UT Beta", "origin": "imported", "source": "ut_src", "position": 900 }
+  function r4 = 'modules/cx_feedback/commands/surveys/create', object: o2
+  function contract = 'modules/tests/assertions/valid_object', contract: contract, object: r4, field_name: 'imported survey'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: r4.survey.status, expected: 'draft', field_name: 'status default'
+  function list = 'modules/cx_feedback/queries/surveys/all'
+  assign keys = list | map: 'key' | join: ','
+  assign ordered = false
+  if keys contains 'ut-beta,ut-alpha'
+    assign ordered = true
+  endif
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: ordered, expected: true, field_name: 'ordered by position'
+
+  # update: only given keys change; key must stay unique; origin is fixed
+  assign ch = { "name": "UT Alpha 2", "updated_by": "ut2" }
+  function u = 'modules/cx_feedback/commands/surveys/update', id: s.id, object: ch
+  function contract = 'modules/tests/assertions/valid_object', contract: contract, object: u, field_name: 'update'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: u.survey.name, expected: 'UT Alpha 2', field_name: 'name updated'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: u.survey.question, expected: 'How did we do?', field_name: 'other fields kept'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: u.survey.fields.size, expected: 2, field_name: 'fields kept'
+  assign ch = { "key": "ut-beta" }
+  function u2 = 'modules/cx_feedback/commands/surveys/update', id: s.id, object: ch
+  function contract = 'modules/tests/assertions/presence', contract: contract, object: u2.errors, field_name: 'key'
+  assign ch = { "origin": "imported", "source": "x" }
+  function u3 = 'modules/cx_feedback/commands/surveys/update', id: s.id, object: ch
+  function contract = 'modules/tests/assertions/presence', contract: contract, object: u3.errors, field_name: 'origin'
+  function u4 = 'modules/cx_feedback/commands/surveys/update', id: '999999999', object: ch
+  function contract = 'modules/tests/assertions/presence', contract: contract, object: u4.errors, field_name: 'id'
+
+  # set_status
+  function st = 'modules/cx_feedback/commands/surveys/set_status', id: s.id, status: 'closed', updated_by: 'ut'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: st.survey.status, expected: 'closed', field_name: 'status set'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: st.changed, expected: true, field_name: 'status changed'
+  function st2 = 'modules/cx_feedback/commands/surveys/set_status', id: s.id, status: 'closed'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: st2.changed, expected: false, field_name: 'same status writes nothing'
+  function st3 = 'modules/cx_feedback/commands/surveys/set_status', id: s.id, status: 'bogus'
+  function contract = 'modules/tests/assertions/presence', contract: contract, object: st3.errors, field_name: 'status'
+  function _ = 'cx_test/reset'
+%}

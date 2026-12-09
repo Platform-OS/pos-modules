@@ -5,15 +5,20 @@
     score[]=1..5   agency[]=<id>   topic[]=<topic id>
     sentiment[]=positive|neutral|negative   prop[<key>][]=<value>   q=<text>
     cursor=<reviewed_at ISO>|<id>   review=<cx_review id> (one review, any date: notification links)
-  Returns { range, from, to, scores, agencies, topics, sentiments, props, q, cursor, review_id }.
+  Returns { range, from, to, scores, agencies, topics, sentiments, props, q, cursor, review_id, survey_id }.
+  survey_id (CX-47) is the given survey, else the default survey
+  (settings.default_survey_id): the pages read one survey until CX-51 scopes
+  them by URL.
   from/to are days in the settings time zone; both null for range=all.
   @param {object} params - context.params
   @param {string} [default_range] - Default 30d
+  @param {string} [survey_id] - cx_survey id the page shows (default: the default survey)
 {% enddoc %}
 {% liquid
   function settings = 'modules/cx_feedback/helpers/settings'
   assign tz = settings.timezone | default: 'UTC'
-  assign out = { "range": null, "from": null, "to": null, "scores": [], "agencies": [], "topics": [], "sentiments": [], "props": {}, "q": "", "cursor": null, "review_id": null }
+  assign out = { "range": null, "from": null, "to": null, "scores": [], "agencies": [], "topics": [], "sentiments": [], "props": {}, "q": "", "cursor": null, "review_id": null, "survey_id": null }
+  assign out.survey_id = survey_id | default: settings.default_survey_id
 
   function review_id = 'modules/cx_feedback/helpers/param_string', value: params.review
   assign review_ok = review_id | matches: '^[0-9]{1,20}$'

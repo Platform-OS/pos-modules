@@ -3,6 +3,11 @@
   within 1..score_max; score_max: integer 1..10. Converts score, score_max
   and reviewed_at / review_day when valid. customer_email, when given, must be
   an email address; customer_id at most 100 characters.
+  Survey (CX-47): survey_id, else survey_key, else the imported survey whose
+  source is the review's source, else the default survey (created by
+  surveys/ensure_default when missing). A given survey_id / survey_key that
+  does not exist is an error. channel: api | email_link; answered_by_email:
+  an email address; context: a hash { ticket_number, subject }.
   @param {object} object - Output of build
 {% enddoc %}
 {% liquid
@@ -60,6 +65,43 @@
   assign cid_len = object.customer_id | append: '' | size
   if cid_len > 100
     function c = 'modules/core/helpers/register_error', contract: c, field_name: 'customer_id', message: 'must be at most 100 characters'
+  endif
+
+  # survey
+  assign explicit = false
+  if object.survey_id != blank or object.survey_key != blank
+    assign explicit = true
+  endif
+  function survey = 'modules/cx_feedback/queries/surveys/resolve', survey_id: object.survey_id, survey_key: object.survey_key, source: object.source
+  if survey == null and explicit == false
+    function d = 'modules/cx_feedback/commands/surveys/ensure_default'
+    assign survey = d.survey
+  endif
+  if survey == null
+    if explicit
+      function c = 'modules/core/helpers/register_error', contract: c, field_name: 'survey', message: 'not found'
+    else
+      function c = 'modules/core/helpers/register_error', contract: c, field_name: 'survey', message: 'is required'
+    endif
+  else
+    assign object.survey_id = survey.id
+    assign object.survey_key = survey.key
+  endif
+
+  if object.channel_sent
+    assign channels = 'api,email_link' | split: ','
+    unless channels contains object.channel
+      function c = 'modules/core/helpers/register_error', contract: c, field_name: 'channel', message: 'must be api or email_link'
+    endunless
+  endif
+  if object.answered_by_email != blank
+    assign abe_ok = object.answered_by_email | matches: '^[^@\s]+@[^@\s]+\.[^@\s]+$'
+    unless abe_ok
+      function c = 'modules/core/helpers/register_error', contract: c, field_name: 'answered_by_email', message: 'must be an email address'
+    endunless
+  endif
+  if object.context_ok == false
+    function c = 'modules/core/helpers/register_error', contract: c, field_name: 'context', message: 'must be a hash { ticket_number, subject }'
   endif
 
   assign object.valid = c.valid

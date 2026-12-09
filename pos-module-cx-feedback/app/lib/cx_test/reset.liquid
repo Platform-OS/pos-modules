@@ -1,6 +1,6 @@
 {% doc %}
   Test helper (example app, not shipped): deletes unit-test data
-  (source "unit_test", days in 2001), turns import mode on so upserts do not
+  (source "unit_test", days in 2001, surveys whose key starts with "ut-"), turns import mode on so upserts do not
   queue live analyses, and makes sure analysis is enabled.
   @param {boolean} [import_mode] - Import mode after reset (default true)
 {% enddoc %}
@@ -15,6 +15,10 @@
   graphql _ = 'modules/cx_feedback/records/delete_all', table: 'modules/cx_feedback/cx_review_topic', filter: f
   assign f = { "table": { "value": "modules/cx_feedback/cx_facet" }, "properties": [{ "name": "uid", "value_in": ["agency|ut-f", "prop|inspection_type|UT Plumbing", "prop|permit|UT-B26"] }] }
   graphql _ = 'modules/cx_feedback/records/delete_all', table: 'modules/cx_feedback/cx_facet', filter: f
+  assign f = { "table": { "value": "modules/cx_feedback/cx_survey" }, "properties": [{ "name": "key", "starts_with": "ut-" }] }
+  graphql _ = 'modules/cx_feedback/records/delete_all', table: 'modules/cx_feedback/cx_survey', filter: f
+  assign f = { "table": { "value": "modules/cx_feedback/cx_review" }, "properties": [{ "name": "source", "value_in": ["ut_src", "ut_legacy"] }] }
+  graphql _ = 'modules/cx_feedback/records/delete_all', table: 'modules/cx_feedback/cx_review', filter: f
   assign mode = true
   if import_mode == false
     assign mode = false

@@ -16,5 +16,11 @@ description: Work with the platformOS cx_feedback module — sync host reviews, 
    `commands/filters/check`. Trigger `cx_review_analysed` (payload `queries/reviews/payload`);
    host consumers call `commands/reviews/mark_notified` and fire only when `first`.
    Reviewer: `customer_id` / `customer_email` on upsert; `commands/reviews/backfill_customers`.
-6. Never read or log the constant `modules/cx_feedback/ANTHROPIC_API_KEY` outside the client.
+6. Surveys (iteration 3): every review belongs to a `cx_survey` (`queries/surveys/find` by id or
+   key, `queries/surveys/all`; `commands/surveys/create|update|set_status`). Upsert/remove take
+   `survey_key` (or `survey_id`); without it the survey whose `source` matches, else the default
+   survey. Stats keys are `<survey_id>|<day>|<agency>|<topic>`; `stats/range`, `filters_from_params`
+   and Drivers take `survey_id` (blank = `settings.default_survey_id`). Migration:
+   `commands/migrations/surveys_v1` (idempotent; runs on deploy and in install).
+7. Never read or log the constant `modules/cx_feedback/ANTHROPIC_API_KEY` outside the client.
 See README.md for the full contract.

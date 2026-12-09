@@ -1,0 +1,18 @@
+{% doc %}
+  Sets a survey's status (draft | live | closed). Returns { valid, errors, survey, changed }.
+  @param {string} id - cx_survey id
+  @param {string} status - draft | live | closed
+  @param {string} [updated_by] - Who changed it
+{% enddoc %}
+{% liquid
+  function object = 'modules/cx_feedback/commands/surveys/set_status/build', id: id, status: status, updated_by: updated_by
+  function object = 'modules/cx_feedback/commands/surveys/set_status/check', object: object
+  if object.valid
+    function object = 'modules/cx_feedback/commands/surveys/set_status/execute', object: object
+  else
+    assign out = { "valid": false, "survey": null, "changed": false }
+    assign out.errors = object.errors
+    return out
+  endif
+  return object
+%}

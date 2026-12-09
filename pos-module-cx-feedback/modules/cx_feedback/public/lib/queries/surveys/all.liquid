@@ -1,0 +1,29 @@
+{% doc %}
+  Every survey, ordered by position then id (at most 200; a handful is
+  expected). Totals and 30-day change come with the Surveys list (CX-51).
+  @param {string} [status] - Only surveys with this status (draft | live | closed)
+  @param {string} [source] - Only imported surveys with this host source
+{% enddoc %}
+{% liquid
+  assign f = { "table": { "value": "modules/cx_feedback/cx_survey" }, "properties": [] }
+  if status != blank
+    assign c = { "name": "status", "value": null }
+    assign c.value = status | append: ''
+    assign f.properties << c
+  endif
+  if source != blank
+    assign c = { "name": "source", "value": null }
+    assign c.value = source | append: ''
+    assign f.properties << c
+    assign c2 = { "name": "origin", "value": "imported" }
+    assign f.properties << c2
+  endif
+  graphql r = 'modules/cx_feedback/surveys/search', filter: f, per_page: 200
+  assign list = r.records.results
+  for s in list
+    if s.fields == blank
+      assign s.fields = []
+    endif
+  endfor
+  return list
+%}

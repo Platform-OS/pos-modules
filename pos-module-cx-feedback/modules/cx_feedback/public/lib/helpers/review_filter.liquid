@@ -2,7 +2,8 @@
   Normalised filters → RecordsFilterInput for cx_review or cx_review_topic
   (the mention rows carry the same denormalised fields). OR within one
   filter, AND between filters. Empty lists add no condition (an empty
-  array_overlaps would match nothing, D-03).
+  array_overlaps would match nothing, D-03). filters.survey_id (CX-47)
+  limits both tables to one survey.
   @param {object} filters - Output of helpers/filters_from_params
   @param {string} [table] - review (default) | mention
 {% enddoc %}
@@ -16,6 +17,11 @@
   assign f = { "table": { "value": null }, "properties": [] }
   assign f.table.value = table_name
 
+  if filters.survey_id != blank
+    assign c = { "name": "survey_id", "value": null }
+    assign c.value = filters.survey_id | append: ''
+    assign f.properties << c
+  endif
   if filters.review_id != blank
     assign rid = filters.review_id | append: ''
     if table == 'mention'

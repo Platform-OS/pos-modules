@@ -6,7 +6,9 @@
   constants for the rest of a request).
 
   Keys: app_title, model, property_keys ([{key, label}]), timezone, analysis_enabled,
-  confidence_min, dictionary_version, import_mode, backfill, nightly.
+  confidence_min, dictionary_version, import_mode, backfill, nightly,
+  default_survey_id and surveys_v1 (CX-47, written by migrations/surveys_v1).
+  property_keys is kept as a read-only fallback; survey fields live on cx_survey.
 {% enddoc %}
 {% liquid
   assign cached = context.exports.cx_feedback_settings.values
@@ -14,7 +16,7 @@
     return cached
   endif
 
-  assign values = { "app_title": "CX Feedback", "model": "claude-haiku-5-5", "property_keys": [], "timezone": "UTC", "analysis_enabled": true, "confidence_min": 0.5, "dictionary_version": 1, "import_mode": false }
+  assign values = { "app_title": "CX Feedback", "model": "claude-haiku-5-5", "property_keys": [], "timezone": "UTC", "analysis_enabled": true, "confidence_min": 0.5, "dictionary_version": 1, "import_mode": false, "default_survey_id": null }
   graphql r = 'modules/cx_feedback/settings/all'
   for row in r.records.results
     assign wrapped = '{"v":' | append: row.value | append: '}' | parse_json

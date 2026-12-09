@@ -1,12 +1,14 @@
 {% doc %}
   Idempotent install step (CX-09), run by the generator and by tests:
   stores the given settings (only what differs), creates the starter
-  dictionary when no topic exists, and makes sure the nightly stats job is
-  scheduled. Returns { topics_created, settings_written, nightly }.
+  dictionary when no topic exists, runs the surveys migration
+  (migrations/surveys_v1: default survey "inspection_reviews", reviews
+  assigned in background batches) and makes sure the nightly stats job is
+  scheduled. Returns { topics_created, settings_written, surveys, nightly }.
   @param {object} settings - Any of: model, property_keys ([{key,label}]), timezone, analysis_enabled
 {% enddoc %}
 {% liquid
-  assign out = { "topics_created": 0, "settings_written": [], "nightly": null }
+  assign out = { "topics_created": 0, "settings_written": [], "surveys": null, "nightly": null }
   assign allowed = 'model,property_keys,timezone,analysis_enabled,confidence_min' | split: ','
   function current = 'modules/cx_feedback/helpers/settings'
   for pair in settings
@@ -30,6 +32,9 @@
       endif
     endfor
   endif
+
+  function surveys = 'modules/cx_feedback/commands/migrations/surveys_v1'
+  assign out.surveys = surveys
 
   function nightly = 'modules/cx_feedback/commands/stats/ensure_nightly'
   assign out.nightly = nightly

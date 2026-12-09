@@ -11,6 +11,9 @@
     rows: number of stat rows read
   }
   avg_score is null when there are no reviews. Days without reviews are absent.
+  Only one survey's rows are read (CX-47): survey_id, else the default survey
+  (settings.default_survey_id); surveys are never mixed.
+  @param {string} [survey_id] - cx_survey id (default: settings.default_survey_id)
   @param {string} from - YYYY-MM-DD (inclusive)
   @param {string} to - YYYY-MM-DD (inclusive)
   @param {object} [agencies] - Agency ids; blank = all agencies
@@ -31,6 +34,15 @@
   assign f.properties[0].range.lte = to | append: ''
   if agencies != blank
     assign f.properties[1].value_in = agencies
+  endif
+  if survey_id == blank
+    function settings = 'modules/cx_feedback/helpers/settings'
+    assign survey_id = settings.default_survey_id
+  endif
+  if survey_id != blank
+    assign sc = { "name": "survey_id", "value": null }
+    assign sc.value = survey_id | append: ''
+    assign f.properties << sc
   endif
   function rows = 'modules/cx_feedback/helpers/fetch_all', query: 'modules/cx_feedback/stats/search', filter: f, per_page: 2000
   assign out.rows = rows.size

@@ -1,0 +1,98 @@
+{% doc %}
+  Validates a built survey (create and update):
+  key: required, a slug ^[a-z][a-z0-9_-]{1,49}$, unique (another survey's key);
+  name: required, at most 120 characters; origin: imported | native;
+  source: required for imported surveys, ^[a-z0-9][a-z0-9_.-]{0,49}$;
+  status: draft | live | closed; scale_min / scale_max: fixed at 1 / 5 (other
+  values are refused); fields: [{ key ^[a-z][a-z0-9_]{0,39}$, label, filter }]
+  with unique keys, at most 30; position: a whole number 0..9999.
+  @param {object} object - Output of surveys/create/build (id set on update)
+{% enddoc %}
+{% liquid
+  assign c = { "errors": {}, "valid": true }
+  function c = 'modules/core/validations/presence', c: c, object: object, field_name: 'key'
+  if object.key != blank
+    assign key_ok = object.key | matches: '^[a-z][a-z0-9_-]{1,49}$'
+    if key_ok
+      function other = 'modules/cx_feedback/queries/surveys/find', key: object.key
+      if other and other.id != object.id
+        function c = 'modules/core/helpers/register_error', contract: c, field_name: 'key', message: 'is already taken'
+      endif
+    else
+      function c = 'modules/core/helpers/register_error', contract: c, field_name: 'key', message: 'must start with a letter and use only a-z, 0-9, _ and - (2 to 50 characters)'
+    endif
+  endif
+
+  function c = 'modules/core/validations/presence', c: c, object: object, field_name: 'name'
+  if object.name.size > 120
+    function c = 'modules/core/helpers/register_error', contract: c, field_name: 'name', message: 'must be at most 120 characters'
+  endif
+
+  assign origins = 'imported,native' | split: ','
+  unless origins contains object.origin
+    function c = 'modules/core/helpers/register_error', contract: c, field_name: 'origin', message: 'must be imported or native'
+  endunless
+  if object.origin == 'imported'
+    if object.source == blank
+      function c = 'modules/core/helpers/register_error', contract: c, field_name: 'source', message: 'is required for an imported survey'
+    else
+      assign src_ok = object.source | matches: '^[a-z0-9][a-z0-9_.-]{0,49}$'
+      unless src_ok
+        function c = 'modules/core/helpers/register_error', contract: c, field_name: 'source', message: 'must use only a-z, 0-9, _, . and - (at most 50 characters)'
+      endunless
+    endif
+  endif
+
+  assign statuses = 'draft,live,closed' | split: ','
+  unless statuses contains object.status
+    function c = 'modules/core/helpers/register_error', contract: c, field_name: 'status', message: 'must be draft, live or closed'
+  endunless
+
+  # the scale is fixed at 1..5 in this release
+  if object.raw_scale_min != blank
+    assign smin = object.raw_scale_min | append: ''
+    if smin != '1'
+      function c = 'modules/core/helpers/register_error', contract: c, field_name: 'scale_min', message: 'is fixed at 1'
+    endif
+  endif
+  if object.raw_scale_max != blank
+    assign smax = object.raw_scale_max | append: ''
+    if smax != '5'
+      function c = 'modules/core/helpers/register_error', contract: c, field_name: 'scale_max', message: 'is fixed at 5'
+    endif
+  endif
+
+  if object.fields_ok == false
+    function c = 'modules/core/helpers/register_error', contract: c, field_name: 'fields', message: 'must be a list of { key, label, filter }'
+  endif
+  if object.fields.size > 30
+    function c = 'modules/core/helpers/register_error', contract: c, field_name: 'fields', message: 'at most 30 fields'
+  endif
+  assign seen = []
+  for fld in object.fields
+    assign fk_ok = fld.key | matches: '^[a-z][a-z0-9_]{0,39}$'
+    unless fk_ok
+      function c = 'modules/core/helpers/register_error', contract: c, field_name: 'fields', message: 'keys must start with a letter and use only a-z, 0-9 and _'
+      break
+    endunless
+    if seen contains fld.key
+      function c = 'modules/core/helpers/register_error', contract: c, field_name: 'fields', message: 'keys must be unique'
+      break
+    endif
+    assign seen << fld.key
+  endfor
+
+  if object.raw_position != blank
+    assign pos_s = object.raw_position | append: ''
+    assign pos_ok = pos_s | matches: '^[0-9]{1,4}$'
+    if pos_ok
+      assign object.position = pos_s | plus: 0
+    else
+      function c = 'modules/core/helpers/register_error', contract: c, field_name: 'position', message: 'must be a whole number from 0 to 9999'
+    endif
+  endif
+
+  assign object.valid = c.valid
+  assign object.errors = c.errors
+  return object
+%}

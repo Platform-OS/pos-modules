@@ -7,6 +7,10 @@
   customer_id / customer_email (iteration 2): trimmed, the email lower-cased;
   a key missing from the object is kept as "not sent" (an existing review
   keeps its value), a blank value clears it.
+  Surveys (CX-47): survey_id / survey_key are kept for the check, which
+  resolves the survey. channel (api | email_link), context ({ ticket_number,
+  subject }) and answered_by_email follow the customer rule: a key missing
+  from the object is "not sent"; a new review gets channel "api".
   property_pairs also carries the five filter keys of the shared review
   filter (inspection_type, inspector, client_company, quadrant, permit)
   even when property_keys does not list them; properties (display) does not.
@@ -33,6 +37,39 @@
   endif
   if object.comment == null
     assign o.comment = ''
+  endif
+
+  assign o.survey_id = object.survey_id | append: '' | strip
+  assign o.survey_key = object.survey_key | append: '' | strip | downcase
+  assign o.channel_sent = false
+  if sent_keys contains 'channel'
+    assign o.channel_sent = true
+    assign o.channel = object.channel | append: '' | strip | downcase
+  endif
+  assign o.answered_by_sent = false
+  if sent_keys contains 'answered_by_email'
+    assign o.answered_by_sent = true
+    assign abe = object.answered_by_email | append: '' | strip | downcase
+    assign o.answered_by_email = abe | default: nil
+  endif
+  assign o.context_sent = false
+  if sent_keys contains 'context'
+    assign o.context_sent = true
+    assign o.context = null
+    assign o.context_ok = true
+    assign ck = object.context | type_of
+    if ck contains 'Hash'
+      assign ctx = { "ticket_number": null, "subject": null }
+      assign tn = object.context.ticket_number | append: '' | strip | slice: 0, 100
+      assign sj = object.context.subject | append: '' | strip | slice: 0, 300
+      assign ctx.ticket_number = tn | default: nil
+      assign ctx.subject = sj | default: nil
+      if tn != blank or sj != blank
+        assign o.context = ctx
+      endif
+    elsif object.context != blank
+      assign o.context_ok = false
+    endif
   endif
 
   assign o.raw_score = object.score

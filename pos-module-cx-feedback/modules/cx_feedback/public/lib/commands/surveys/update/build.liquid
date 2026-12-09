@@ -1,0 +1,29 @@
+{% doc %}
+  Merges the given fields over the stored survey and normalises the result
+  with surveys/create/build. Returns found: false when the survey does not exist.
+  @param {string} id - cx_survey id
+  @param {object} object - Fields to change
+{% enddoc %}
+{% liquid
+  function existing = 'modules/cx_feedback/queries/surveys/find', id: id
+  if existing == null
+    assign o = { "valid": false, "found": false }
+    return o
+  endif
+  assign merged = existing | hash_merge: {}
+  assign allowed = 'key,name,description,origin,source,status,question,scale_min,scale_max,label_low,label_high,comment_question,thanks_text,fields,position,updated_by' | split: ','
+  assign kind = object | type_of
+  if kind contains 'Hash'
+    for pair in object
+      if allowed contains pair[0]
+        assign merged[pair[0]] = pair[1]
+      endif
+    endfor
+  endif
+  function o = 'modules/cx_feedback/commands/surveys/create/build', object: merged
+  assign o.id = existing.id
+  assign o.found = true
+  assign o.old_origin = existing.origin
+  assign o.old_position = existing.position
+  return o
+%}

@@ -1,0 +1,68 @@
+{% doc %}
+  Surveys migration (CX-47). Idempotent and resumable; running it again
+  changes nothing.
+    1. surveys/ensure_default: the imported survey "inspection_reviews"
+       (fields = settings.property_keys) and settings.default_survey_id.
+    2. Every review without a survey (and its mention rows) gets the default
+       survey, 500 per batch (migrations/surveys_v1_batch, chained background
+       jobs; `inline` runs the batches in this request, for tests).
+    3. Each batch recounts the stats of its days for every survey
+       (stats/recount_range, exact), which also replaces the old stat rows
+       without a survey for those days.
+  settings.surveys_v1 records { status: running | done, survey_id, assigned, finished_at }.
+  settings.property_keys stays readable as a fallback.
+  Returns { survey_id, survey_created, unassigned, status }.
+  @param {string} [source] - Source of the default survey when it is created (default: the
+    source all existing reviews share, else accela_mp)
+  @param {boolean} [inline] - Run every batch now (small data sets and tests only)
+  @param {number} [batch_size] - Reviews per batch (default 500)
+{% enddoc %}
+{% liquid
+  assign batch_size = batch_size | default: 500
+  assign out = { "survey_id": null, "survey_created": false, "unassigned": 0, "status": null }
+  function d = 'modules/cx_feedback/commands/surveys/ensure_default', source: source
+  if d.survey == null
+    assign out.status = 'failed'
+    return out
+  endif
+  assign out.survey_id = d.survey.id
+  assign out.survey_created = d.created
+
+  assign f = { "table": { "value": "modules/cx_feedback/cx_review" }, "properties": [{ "name": "survey_id", "exists": false }] }
+  graphql c = 'modules/cx_feedback/records/count', filter: f
+  assign out.unassigned = c.records.total_entries
+
+  function settings = 'modules/cx_feedback/helpers/settings'
+  if out.unassigned == 0
+    if settings.surveys_v1.status != 'done'
+      assign st = { "status": "done", "survey_id": null, "assigned": 0, "finished_at": null }
+      assign st.survey_id = d.survey.id
+      assign st.finished_at = 'now' | to_time | to_time: 'UTC' | strftime: '%Y-%m-%dT%H:%M:%SZ'
+      function _ = 'modules/cx_feedback/commands/settings/set', key: 'surveys_v1', value: st
+    endif
+    assign out.status = 'done'
+    return out
+  endif
+
+  assign st = { "status": "running", "survey_id": null, "assigned": 0, "finished_at": null }
+  assign st.survey_id = d.survey.id
+  if settings.surveys_v1.status == 'running'
+    assign st.assigned = settings.surveys_v1.assigned | default: 0
+  endif
+  function _ = 'modules/cx_feedback/commands/settings/set', key: 'surveys_v1', value: st
+
+  if inline
+    for i in (1..200)
+      function b = 'modules/cx_feedback/commands/migrations/surveys_v1_batch', survey_id: d.survey.id, batch_size: batch_size, inline: true
+      if b.assigned == 0
+        break
+      endif
+    endfor
+    assign out.status = 'done'
+  else
+    assign sid = d.survey.id | append: ''
+    background _job = 'modules/cx_feedback/commands/migrations/surveys_v1_batch', survey_id: sid, batch_size: batch_size, chain: true, priority: 'low', max_attempts: 3
+    assign out.status = 'running'
+  endif
+  return out
+%}
