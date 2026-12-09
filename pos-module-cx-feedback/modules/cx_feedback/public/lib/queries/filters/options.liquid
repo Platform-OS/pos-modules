@@ -1,0 +1,74 @@
+{% doc %}
+  Options of the shared review filter form (CX-25): active topics in
+  dictionary order, agencies and the distinct values of the five filter
+  property keys, each sorted by label (case-insensitive). Read from the
+  cx_facet rows kept by reviews/upsert and facets/rebuild (3 queries),
+  memoised per request.
+  Returns { topics: [{ id, name }], agencies: [{ id, name }], inspection_types: [],
+  inspectors: [], client_companies: [], quadrants: [], permits: [], more: { <key>: true } }.
+  `more` names a list cut at 2,000 values (never silently: the form says so).
+{% enddoc %}
+{% liquid
+  assign cached = context.exports.cx_feedback_filter_options.value
+  if cached != blank
+    return cached
+  endif
+  assign out = { "topics": [], "agencies": [], "inspection_types": [], "inspectors": [], "client_companies": [], "quadrants": [], "permits": [], "more": {} }
+
+  function topics = 'modules/cx_feedback/queries/topics/all_active'
+  for t in topics
+    assign o = { "id": null, "name": null }
+    assign o.id = t.id | append: ''
+    assign o.name = t.name
+    assign out.topics << o
+  endfor
+
+  assign f = { "table": { "value": "modules/cx_feedback/cx_facet" }, "properties": [{ "name": "kind", "value": "agency" }] }
+  graphql r = 'modules/cx_feedback/facets/search', filter: f, per_page: 2000, page: 1
+  for row in r.records.results
+    assign o = { "id": null, "name": null }
+    assign o.id = row.value
+    assign o.name = row.label | default: row.value
+    assign out.agencies << o
+  endfor
+  if r.records.total_entries > 2000
+    assign out.more.agencies = true
+  endif
+
+  function keys = 'modules/cx_feedback/helpers/filters/keys'
+  assign prop_keys = []
+  assign option_of = {}
+  for k in keys
+    if k.prop != null
+      assign prop_keys << k.prop
+      assign option_of[k.prop] = k.option
+    endif
+  endfor
+  # one read for all five keys; when there are more than 5,000 rows, one read per key
+  assign f = { "table": { "value": "modules/cx_feedback/cx_facet" }, "properties": [{ "name": "kind", "value": "prop" }, { "name": "key", "value_in": null }] }
+  assign f.properties[1].value_in = prop_keys
+  graphql r = 'modules/cx_feedback/facets/search', filter: f, per_page: 5000, page: 1
+  if r.records.total_entries <= 5000
+    for row in r.records.results
+      assign opt = option_of[row.key]
+      assign out[opt] << row.value
+    endfor
+  else
+    for pk in prop_keys
+      assign opt = option_of[pk]
+      assign fk = { "table": { "value": "modules/cx_feedback/cx_facet" }, "properties": [{ "name": "kind", "value": "prop" }, { "name": "key", "value": null }] }
+      assign fk.properties[1].value = pk
+      # platformos-check-disable NestedGraphQLQuery
+      graphql rk = 'modules/cx_feedback/facets/search', filter: fk, per_page: 2000, page: 1
+      # platformos-check-enable NestedGraphQLQuery
+      assign out[opt] = rk.records.results | map: 'value'
+      if rk.records.total_entries > 2000
+        assign out.more[opt] = true
+      endif
+    endfor
+  endif
+
+  assign value = out
+  export value, namespace: 'cx_feedback_filter_options'
+  return out
+%}
