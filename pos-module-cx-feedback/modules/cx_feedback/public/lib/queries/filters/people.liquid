@@ -1,0 +1,108 @@
+{% doc %}
+  People behind the reviews that match a shared review filter (recipient
+  lists, preview): distinct reviewers (customer_id) of matching reviews,
+  newest last review first. Reviews without a customer_id are left out;
+  removed reviews are deleted by reviews/remove, so they never match.
+  One filtered query per 5,000 matching reviews (id keyset), grouped in
+  Liquid (~70 µs a review: 20,000 reviews ≈ 1.5 s). At most `max_reviews`
+  reviews are grouped — beyond that `complete` is false, total_people and the
+  list are lower bounds (never a silent cap); total_reviews is always exact.
+  Background work (sending to a list) passes a higher max_reviews.
+  Returns { results: [{ user_id, email, name, meta: { agency, reviews, last } }],
+  total_people, total_reviews, page, total_pages, per_page, complete }.
+  `last` is the newest matching review time (ISO 8601, UTC).
+  @param {object} filter - JSON string or hash (helpers/filters/normalise)
+  @param {number} [days] - Reviewed in the last N days; null = no date limit
+  @param {number} [page] - 1-based page (default 1)
+  @param {number} [per_page] - Default 50, max 500
+  @param {number} [max_reviews] - Reviews grouped at most (default 20000, max 500000)
+{% enddoc %}
+{% liquid
+  assign page = page | default: 1 | plus: 0 | at_least: 1
+  assign per_page = per_page | default: 50 | plus: 0 | at_least: 1 | at_most: 500
+  assign max_reviews = max_reviews | default: 20000 | plus: 0 | at_least: 5000 | at_most: 500000
+  assign max_pages = max_reviews | plus: 4999 | divided_by: 5000
+  function n = 'modules/cx_feedback/helpers/filters/normalise', filter: filter
+  function f = 'modules/cx_feedback/helpers/filters/records_filter', filter: n.filter, days: days, with_customer: true
+
+  assign people = {}
+  assign total_reviews = 0
+  assign complete = true
+  assign last_id = null
+  for i in (1..max_pages)
+    assign pf = f | hash_merge: {}
+    if last_id
+      assign pf.id = { "range": { "gt": null } }
+      assign pf.id.range.gt = last_id
+    endif
+    graphql r = 'modules/cx_feedback/filters/people_rows', filter: pf, per_page: 5000
+    if i == 1
+      assign total_reviews = r.records.total_entries
+    endif
+    for row in r.records.results
+      assign key = row.customer_id | append: ''
+      assign p = people[key]
+      if p == nil
+        assign p = { "user_id": null, "email": null, "name": null, "meta": { "agency": null, "reviews": 0, "last": "" } }
+        assign p.user_id = key
+      endif
+      assign p.meta.reviews = p.meta.reviews | plus: 1
+      # stored as UTC ISO strings: compared as text, formatted once below
+      assign at = row.reviewed_at | append: ''
+      if at > p.meta.last
+        assign p.meta.last = at
+        assign p.email = row.customer_email
+        assign p.name = row.customer_name
+        assign p.meta.agency = row.agency_name
+      endif
+      assign people[key] = p
+    endfor
+    if r.records.results.size < 5000
+      break
+    endif
+    assign last_id = r.records.results.last.id
+    if i == max_pages
+      assign read = max_pages | times: 5000
+      if total_reviews > read
+        assign complete = false
+      endif
+    endif
+  endfor
+
+  assign list = []
+  for pair in people
+    assign p = pair[1]
+    assign p.meta.last = p.meta.last | to_time: 'UTC' | strftime: '%Y-%m-%dT%H:%M:%SZ'
+    assign list << p
+  endfor
+  # newest last review first, then user id
+  assign keyed = []
+  for p in list
+    assign k = p.meta.last | append: '|' | append: p.user_id
+    assign keyed << k
+  endfor
+  assign keyed = keyed | sort | reverse
+  assign by_key = {}
+  for p in list
+    assign k = p.meta.last | append: '|' | append: p.user_id
+    assign by_key[k] = p
+  endfor
+
+  assign total_people = list.size
+  assign total_pages = total_people | plus: per_page | minus: 1 | divided_by: per_page
+  assign offset = page | minus: 1 | times: per_page
+  assign results = []
+  for k in keyed offset: offset limit: per_page
+    assign results << by_key[k]
+  endfor
+
+  assign out = { "results": null, "total_people": 0, "total_reviews": 0, "page": 1, "total_pages": 0, "per_page": 50, "complete": true }
+  assign out.results = results
+  assign out.total_people = total_people
+  assign out.total_reviews = total_reviews
+  assign out.page = page
+  assign out.total_pages = total_pages
+  assign out.per_page = per_page
+  assign out.complete = complete
+  return out
+%}

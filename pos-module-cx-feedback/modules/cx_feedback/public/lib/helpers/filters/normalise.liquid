@@ -1,0 +1,128 @@
+{% doc %}
+  Shared review filter (iteration 2 contract §1) → canonical hash plus the
+  problems found (no database reads; commands/filters/check adds the topic
+  existence check). Accepts the JSON string a setup stores, a hash, or the
+  form params (`<prefix>[...]`, indexed rows as a hash). Unknown keys are
+  dropped. Returns { filter, errors } where filter is
+  { scores: [int], topics: { match: all|any, rows: [{ topic_id, sentiment }] },
+    agency_ids, inspection_types, inspector_ids, client_companies, quadrants, permits }
+  and errors is { field: [messages] } (empty when valid). Invalid values are
+  left out of filter, lists are cut at 200 values and rows at 10.
+  @param {object} filter - JSON string, hash or null
+{% enddoc %}
+{% liquid
+  assign errors = {}
+  assign raw = filter
+  assign kind = filter | type_of
+  if kind == 'String'
+    assign s = filter | strip
+    if s == blank
+      assign raw = {}
+    else
+      try
+        assign raw = s | parse_json
+      catch e
+        assign raw = {}
+        assign errors.base = ["is not valid JSON"]
+      endtry
+    endif
+  endif
+  assign kind = raw | type_of
+  unless kind contains 'Hash'
+    assign raw = {}
+  endunless
+
+  assign out = { "scores": [], "topics": { "match": "any", "rows": [] }, "agency_ids": [], "inspection_types": [], "inspector_ids": [], "client_companies": [], "quadrants": [], "permits": [] }
+
+  function list = 'modules/cx_feedback/helpers/filters/list', value: raw.scores
+  assign bad_score = false
+  for s in list
+    assign ok = s | matches: '^[1-5]$'
+    if ok
+      assign n = s | plus: 0
+      unless out.scores contains n
+        assign out.scores << n
+      endunless
+    else
+      assign bad_score = true
+    endif
+  endfor
+  assign out.scores = out.scores | sort
+  if bad_score
+    assign errors.scores = ["must be whole numbers from 1 to 5"]
+  endif
+
+  assign t = raw.topics
+  assign tkind = t | type_of
+  if tkind contains 'Hash'
+    assign m = t.match | append: '' | strip
+    if m == 'all' or m == 'any'
+      assign out.topics.match = m
+    elsif m != blank
+      assign errors.topics_match = ["must be all or any"]
+    endif
+    assign rows_raw = []
+    assign rkind = t.rows | type_of
+    if rkind contains 'Array'
+      assign rows_raw = t.rows
+    elsif rkind contains 'Hash'
+      # form params: { "0": {...}, "1": {...} } in index order
+      assign idx = t.rows | hash_keys
+      assign padded = []
+      for k in idx
+        assign p = '0000000000' | append: k | slice: -10, 10
+        assign padded << p
+      endfor
+      assign padded = padded | sort
+      for p in padded
+        for k in idx
+          assign kp = '0000000000' | append: k | slice: -10, 10
+          if kp == p
+            assign row = t.rows[k]
+            assign rows_raw << row
+            break
+          endif
+        endfor
+      endfor
+    endif
+    for row in rows_raw
+      assign rk = row | type_of
+      unless rk contains 'Hash'
+        continue
+      endunless
+      assign tid = row.topic_id | append: '' | strip
+      assign sent = row.sentiment | append: '' | strip | downcase
+      if tid == blank
+        assign errors.topics = ["every topic row needs a topic"]
+        continue
+      endif
+      if sent != blank and sent != 'positive' and sent != 'neutral' and sent != 'negative'
+        assign errors.topics_sentiment = ["must be positive, neutral, negative or blank"]
+        continue
+      endif
+      if out.topics.rows.size >= 10
+        assign errors.topics = ["at most 10 topic rows"]
+        break
+      endif
+      assign r = { "topic_id": null, "sentiment": null }
+      assign r.topic_id = tid
+      assign r.sentiment = sent
+      assign out.topics.rows << r
+    endfor
+  endif
+
+  function keys = 'modules/cx_feedback/helpers/filters/keys'
+  for k in keys
+    function list = 'modules/cx_feedback/helpers/filters/list', value: raw[k.list]
+    if list.size > 200
+      assign errors[k.list] = ["at most 200 values"]
+      assign list = list | slice: 0, 200
+    endif
+    assign out[k.list] = list
+  endfor
+
+  assign result = { "filter": null, "errors": null }
+  assign result.filter = out
+  assign result.errors = errors
+  return result
+%}

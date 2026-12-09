@@ -1,0 +1,107 @@
+{% doc %}
+  Normalised shared review filter → RecordsFilterInput for cx_review (one
+  query, no per-row reads). Lists → value_in / array_overlaps (OR within,
+  AND between keys). Topic rows use the review's denormalised arrays
+  (topic_sentiments "<topic_id>:<sentiment>", topic_ids), which only an
+  analysed review has: match all → array_contains (every row), match any →
+  array_overlaps (one row; an `or` when rows with and without a sentiment
+  are mixed). Empty lists add no condition (D-03).
+  @param {object} filter - Output of helpers/filters/normalise (.filter)
+  @param {number} [days] - Only reviews from the last N days (null: no limit)
+  @param {boolean} [with_customer] - Only reviews with a customer_id
+{% enddoc %}
+{% liquid
+  assign f = { "table": { "value": "modules/cx_feedback/cx_review" }, "properties": [] }
+  if with_customer
+    assign c = { "name": "customer_id", "exists": true }
+    assign f.properties << c
+  endif
+  assign d = days | append: '' | strip
+  assign d_ok = d | matches: '^[0-9]{1,5}$'
+  if d_ok
+    assign back = d | plus: 0 | times: -1
+    assign since = 'now' | to_time | add_to_time: back, 'd' | to_time: 'UTC' | strftime: '%Y-%m-%dT%H:%M:%SZ'
+    assign c = { "name": "reviewed_at", "range": { "gte": null } }
+    assign c.range.gte = since
+    assign f.properties << c
+  endif
+  if filter.scores.size > 0
+    assign scores = []
+    for s in filter.scores
+      assign ss = s | append: ''
+      assign scores << ss
+    endfor
+    assign c = { "name": "score", "value_in": null }
+    assign c.value_in = scores
+    assign f.properties << c
+  endif
+  function keys = 'modules/cx_feedback/helpers/filters/keys'
+  for k in keys
+    assign values = filter[k.list]
+    if values.size == 0
+      continue
+    endif
+    if k.prop == null
+      assign c = { "name": "agency_id", "value_in": null }
+      assign c.value_in = values
+    else
+      assign kvs = []
+      for v in values
+        assign kv = k.prop | append: '=' | append: v
+        assign kvs << kv
+      endfor
+      assign c = { "name": "property_pairs", "array_overlaps": null }
+      assign c.array_overlaps = kvs
+    endif
+    assign f.properties << c
+  endfor
+
+  assign rows = filter.topics.rows
+  if rows.size > 0
+    assign with_sent = []
+    assign bare = []
+    for row in rows
+      if row.sentiment == blank
+        unless bare contains row.topic_id
+          assign bare << row.topic_id
+        endunless
+      else
+        assign ts = row.topic_id | append: ':' | append: row.sentiment
+        unless with_sent contains ts
+          assign with_sent << ts
+        endunless
+      endif
+    endfor
+    if filter.topics.match == 'all'
+      if with_sent.size > 0
+        assign c = { "name": "topic_sentiments", "array_contains": null }
+        assign c.array_contains = with_sent
+        assign f.properties << c
+      endif
+      if bare.size > 0
+        assign c = { "name": "topic_ids", "array_contains": null }
+        assign c.array_contains = bare
+        assign f.properties << c
+      endif
+    else
+      assign c1 = { "name": "topic_sentiments", "array_overlaps": null }
+      assign c1.array_overlaps = with_sent
+      assign c2 = { "name": "topic_ids", "array_overlaps": null }
+      assign c2.array_overlaps = bare
+      if with_sent.size > 0 and bare.size > 0
+        assign a = { "properties": [] }
+        assign a.properties << c1
+        assign b = { "properties": [] }
+        assign b.properties << c2
+        assign f.or = []
+        assign f.or << a
+        assign f.or << b
+      elsif with_sent.size > 0
+        assign f.properties << c1
+      else
+        assign f.properties << c2
+      endif
+    endif
+  endif
+  return f
+%}

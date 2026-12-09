@@ -1,0 +1,151 @@
+{% doc %}
+  Shared review filter (CX-26): check, match truth table, sentence.
+  @param {object} contract - The test contract object
+{% enddoc %}
+{% liquid
+  function topics = 'modules/cx_feedback/queries/topics/all_active'
+  assign t0 = topics[0].id | append: ''
+  assign t1 = topics[1].id | append: ''
+
+  # ---- check
+  function r = 'modules/cx_feedback/commands/filters/check', object: ''
+  function contract = 'modules/tests/assertions/valid_object', contract: contract, object: r, field_name: 'empty filter valid'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: r.object.topics.match, expected: 'any', field_name: 'match defaults to any'
+
+  assign raw = { "scores": ["2", "1", "1"], "topics": { "match": "all", "rows": {} }, "agency_ids": ["a1", " ", "a1", "a2"], "junk": ["x"] }
+  assign row1 = { "topic_id": null, "sentiment": "" }
+  assign row1.topic_id = t1
+  assign row0 = { "topic_id": null, "sentiment": "negative" }
+  assign row0.topic_id = t0
+  assign rows_h = {}
+  assign rows_h["1"] = row1
+  assign rows_h["0"] = row0
+  assign raw.topics.rows = rows_h
+  function r = 'modules/cx_feedback/commands/filters/check', object: raw
+  function contract = 'modules/tests/assertions/valid_object', contract: contract, object: r, field_name: 'form params valid'
+  assign s = r.object.scores | join: ','
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: s, expected: '1,2', field_name: 'scores normalised to sorted ints'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: r.object.topics.rows[0].topic_id, expected: t0, field_name: 'indexed rows in index order'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: r.object.topics.rows[1].sentiment, expected: '', field_name: 'blank sentiment kept'
+  assign a = r.object.agency_ids | join: ','
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: a, expected: 'a1,a2', field_name: 'lists trimmed and deduplicated'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: r.object.junk, expected: nil, field_name: 'unknown keys dropped'
+  assign stored = r.object | json
+  function r2 = 'modules/cx_feedback/commands/filters/check', object: stored
+  assign again = r2.object | json
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: again, expected: stored, field_name: 'JSON round trip'
+
+  assign bad = { "scores": [0, 6], "topics": { "match": "some", "rows": [{ "topic_id": "999999999", "sentiment": "angry" }, { "topic_id": "999999999", "sentiment": "" }] } }
+  function r = 'modules/cx_feedback/commands/filters/check', object: bad
+  function contract = 'modules/tests/assertions/not_valid_object', contract: contract, object: r, field_name: 'bad filter invalid'
+  function contract = 'modules/tests/assertions/presence', contract: contract, object: r.errors, field_name: 'scores'
+  function contract = 'modules/tests/assertions/presence', contract: contract, object: r.errors, field_name: 'topics_match'
+  function contract = 'modules/tests/assertions/presence', contract: contract, object: r.errors, field_name: 'topics_sentiment'
+  function contract = 'modules/tests/assertions/presence', contract: contract, object: r.errors, field_name: 'topics'
+
+  assign rows = []
+  for i in (1..11)
+    assign row = { "topic_id": null, "sentiment": "" }
+    assign row.topic_id = t0
+    assign rows << row
+  endfor
+  assign many = { "topics": { "rows": null } }
+  assign many.topics.rows = rows
+  function r = 'modules/cx_feedback/commands/filters/check', object: many
+  function contract = 'modules/tests/assertions/not_valid_object', contract: contract, object: r, field_name: 'more than 10 rows invalid'
+  assign vals = []
+  for i in (1..201)
+    assign vals << i
+  endfor
+  assign big = { "permits": null }
+  assign big.permits = vals
+  function r = 'modules/cx_feedback/commands/filters/check', object: big
+  function contract = 'modules/tests/assertions/presence', contract: contract, object: r.errors, field_name: 'permits'
+  function r = 'modules/cx_feedback/commands/filters/check', object: '{not json'
+  function contract = 'modules/tests/assertions/not_valid_object', contract: contract, object: r, field_name: 'bad JSON invalid'
+
+  # ---- match truth table
+  assign p = { "score": 2, "agency_id": "a1", "analysis_status": "analysed", "properties": { "inspection_type": "Plumbing", "quadrant": "NW" }, "topics": [{ "id": null, "sentiment": "negative" }, { "id": null, "sentiment": "positive" }] }
+  assign p.topics[0].id = t0
+  assign p.topics[1].id = t1
+  assign failed = p | hash_merge: {}
+  assign failed.analysis_status = 'failed'
+  assign failed.topics = []
+
+  assign cases = []
+  # [filter json, payload, expected, name]
+  assign f_empty = '{}'
+  assign f_s12 = '{"scores":[1,2]}'
+  assign f_s45 = '{"scores":[4,5]}'
+  assign f_agency = '{"agency_ids":["a2","a1"]}'
+  assign f_agency_no = '{"agency_ids":["a2"]}'
+  assign f_prop = '{"inspection_types":["Plumbing"],"quadrants":["NW","SE"]}'
+  assign f_prop_no = '{"inspection_types":["Plumbing"],"quadrants":["SE"]}'
+  assign f_neg = '{"topics":{"rows":[{"topic_id":"' | append: t0 | append: '","sentiment":"negative"}]}}'
+  assign f_pos0 = '{"topics":{"rows":[{"topic_id":"' | append: t0 | append: '","sentiment":"positive"}]}}'
+  assign f_blank1 = '{"topics":{"rows":[{"topic_id":"' | append: t1 | append: '","sentiment":""}]}}'
+  assign f_all_ok = '{"topics":{"match":"all","rows":[{"topic_id":"' | append: t0 | append: '","sentiment":"negative"},{"topic_id":"' | append: t1 | append: '","sentiment":""}]}}'
+  assign f_all_no = '{"topics":{"match":"all","rows":[{"topic_id":"' | append: t0 | append: '","sentiment":"negative"},{"topic_id":"' | append: t1 | append: '","sentiment":"negative"}]}}'
+  assign f_any_ok = '{"topics":{"match":"any","rows":[{"topic_id":"' | append: t0 | append: '","sentiment":"positive"},{"topic_id":"' | append: t1 | append: '","sentiment":"positive"}]}}'
+  assign f_any_no = '{"topics":{"match":"any","rows":[{"topic_id":"' | append: t0 | append: '","sentiment":"positive"},{"topic_id":"' | append: t1 | append: '","sentiment":"negative"}]}}'
+  assign f_combo = '{"scores":[2],"agency_ids":["a1"],"topics":{"rows":[{"topic_id":"' | append: t0 | append: '","sentiment":"negative"}]}}'
+  assign f_combo_no = '{"scores":[3],"agency_ids":["a1"],"topics":{"rows":[{"topic_id":"' | append: t0 | append: '","sentiment":"negative"}]}}'
+
+  function m = 'modules/cx_feedback/helpers/filters/match', filter: f_empty, payload: p
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: m, expected: true, field_name: 'match: empty filter'
+  function m = 'modules/cx_feedback/helpers/filters/match', filter: f_empty, payload: null
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: m, expected: false, field_name: 'match: null payload'
+  function m = 'modules/cx_feedback/helpers/filters/match', filter: f_s12, payload: p
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: m, expected: true, field_name: 'match: score in list'
+  function m = 'modules/cx_feedback/helpers/filters/match', filter: f_s45, payload: p
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: m, expected: false, field_name: 'match: score not in list'
+  function m = 'modules/cx_feedback/helpers/filters/match', filter: f_agency, payload: p
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: m, expected: true, field_name: 'match: agency in list'
+  function m = 'modules/cx_feedback/helpers/filters/match', filter: f_agency_no, payload: p
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: m, expected: false, field_name: 'match: agency not in list'
+  function m = 'modules/cx_feedback/helpers/filters/match', filter: f_prop, payload: p
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: m, expected: true, field_name: 'match: properties AND, OR within'
+  function m = 'modules/cx_feedback/helpers/filters/match', filter: f_prop_no, payload: p
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: m, expected: false, field_name: 'match: one property misses'
+  function m = 'modules/cx_feedback/helpers/filters/match', filter: f_neg, payload: p
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: m, expected: true, field_name: 'match: topic with sentiment'
+  function m = 'modules/cx_feedback/helpers/filters/match', filter: f_pos0, payload: p
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: m, expected: false, field_name: 'match: topic with other sentiment'
+  function m = 'modules/cx_feedback/helpers/filters/match', filter: f_blank1, payload: p
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: m, expected: true, field_name: 'match: blank sentiment = any'
+  function m = 'modules/cx_feedback/helpers/filters/match', filter: f_all_ok, payload: p
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: m, expected: true, field_name: 'match: all, every row hits'
+  function m = 'modules/cx_feedback/helpers/filters/match', filter: f_all_no, payload: p
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: m, expected: false, field_name: 'match: all, one row misses'
+  function m = 'modules/cx_feedback/helpers/filters/match', filter: f_any_ok, payload: p
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: m, expected: true, field_name: 'match: any, one row hits'
+  function m = 'modules/cx_feedback/helpers/filters/match', filter: f_any_no, payload: p
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: m, expected: false, field_name: 'match: any, no row hits'
+  function m = 'modules/cx_feedback/helpers/filters/match', filter: f_combo, payload: p
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: m, expected: true, field_name: 'match: keys AND together'
+  function m = 'modules/cx_feedback/helpers/filters/match', filter: f_combo_no, payload: p
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: m, expected: false, field_name: 'match: one key misses'
+  function m = 'modules/cx_feedback/helpers/filters/match', filter: f_blank1, payload: failed
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: m, expected: false, field_name: 'match: failed analysis never matches topic rows'
+  assign failed_with = p | hash_merge: {}
+  assign failed_with.analysis_status = 'failed'
+  function m = 'modules/cx_feedback/helpers/filters/match', filter: f_neg, payload: failed_with
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: m, expected: false, field_name: 'match: failed status wins over stale topics'
+  function m = 'modules/cx_feedback/helpers/filters/match', filter: f_s12, payload: failed
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: m, expected: true, field_name: 'match: failed analysis still matches non-topic filters'
+
+  # ---- sentence
+  assign opts = { "topics": [{ "id": null, "name": "Punctuality" }, { "id": null, "name": "Communication" }], "agencies": [{ "id": "a1", "name": "Capital Inspections" }] }
+  assign opts.topics[0].id = t0
+  assign opts.topics[1].id = t1
+  function s = 'modules/cx_feedback/helpers/filters/sentence', filter: f_empty, options: opts
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: s, expected: '', field_name: 'sentence: empty'
+  assign full = '{"scores":[2,1],"topics":{"match":"any","rows":[{"topic_id":"' | append: t0 | append: '","sentiment":"negative"},{"topic_id":"' | append: t1 | append: '","sentiment":""}]},"agency_ids":["a1","zz"],"inspection_types":["Plumbing"],"permits":["B1","B2"]}'
+  function s = 'modules/cx_feedback/helpers/filters/sentence', filter: full, options: opts
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: s, expected: 'score is 1 or 2 AND (Punctuality is negative OR Communication is mentioned) AND agency is Capital Inspections or zz AND inspection type is Plumbing AND permit is B1 or B2', field_name: 'sentence: any'
+  function s = 'modules/cx_feedback/helpers/filters/sentence', filter: f_all_no, options: opts
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: s, expected: '(Punctuality is negative AND Communication is negative)', field_name: 'sentence: all'
+  function s = 'modules/cx_feedback/helpers/filters/sentence', filter: f_neg, options: null
+  assign expected = '(' | append: topics[0].name | append: ' is negative)'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: s, expected: expected, field_name: 'sentence: names read without options'
+%}

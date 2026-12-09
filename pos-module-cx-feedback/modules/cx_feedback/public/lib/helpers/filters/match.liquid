@@ -1,0 +1,77 @@
+{% doc %}
+  Does one review payload (the cx_review_analysed trigger payload, see
+  queries/reviews/payload) match a shared review filter? In memory, no reads.
+  Keys combine with AND, values within a list with OR. A topic row matches
+  when the review has that topic with the row's sentiment (blank = any);
+  match all needs every row, any needs one. Topic rows never match a review
+  whose analysis did not succeed (analysis_status other than analysed).
+  An empty filter matches every review; a null payload matches nothing.
+  @param {object} filter - JSON string or hash (helpers/filters/normalise)
+  @param {object} payload - { score, agency_id, properties: {...}, topics: [{ id, sentiment }], analysis_status }
+{% enddoc %}
+{% liquid
+  if payload == blank
+    return false
+  endif
+  function n = 'modules/cx_feedback/helpers/filters/normalise', filter: filter
+  assign f = n.filter
+
+  if f.scores.size > 0
+    assign score = payload.score | append: ''
+    assign scores = []
+    for s in f.scores
+      assign ss = s | append: ''
+      assign scores << ss
+    endfor
+    unless scores contains score
+      return false
+    endunless
+  endif
+
+  function keys = 'modules/cx_feedback/helpers/filters/keys'
+  for k in keys
+    assign wanted = f[k.list]
+    if wanted.size == 0
+      continue
+    endif
+    if k.prop == null
+      assign have = payload.agency_id | default: payload.agency.id | append: ''
+    else
+      assign have = payload.properties[k.prop] | append: ''
+    endif
+    unless wanted contains have
+      return false
+    endunless
+  endfor
+
+  assign rows = f.topics.rows
+  if rows.size > 0
+    if payload.analysis_status != 'analysed'
+      return false
+    endif
+    assign hits = 0
+    for row in rows
+      assign hit = false
+      for t in payload.topics
+        assign tid = t.id | default: t.topic_id | append: ''
+        if tid == row.topic_id
+          if row.sentiment == blank or row.sentiment == t.sentiment
+            assign hit = true
+            break
+          endif
+        endif
+      endfor
+      if hit
+        assign hits = hits | plus: 1
+      endif
+    endfor
+    if f.topics.match == 'all'
+      if hits < rows.size
+        return false
+      endif
+    elsif hits == 0
+      return false
+    endif
+  endif
+  return true
+%}

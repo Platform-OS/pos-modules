@@ -1,0 +1,36 @@
+{% doc %}
+  Validates and normalises a shared review filter (iteration 2 contract §1),
+  e.g. the params of the review_filter form before a notification setup or
+  recipient list stores it. Rules: scores 1–5; at most 10 topic rows, each
+  with a topic that exists (active or deleted) and a sentiment that is blank,
+  positive, neutral or negative; match all|any; at most 200 values per list.
+  Returns { valid, errors, object } — object is the normalised filter (store
+  it with `| json`); errors is { field: [messages] }.
+  @param {object} object - The filter: JSON string, hash or form params
+{% enddoc %}
+{% liquid
+  function n = 'modules/cx_feedback/helpers/filters/normalise', filter: object
+  assign errors = n.errors
+  assign filter = n.filter
+  if filter.topics.rows.size > 0
+    function topics = 'modules/cx_feedback/queries/topics/all'
+    assign known = topics | map: 'id'
+    assign known_s = []
+    for id in known
+      assign s = id | append: ''
+      assign known_s << s
+    endfor
+    for row in filter.topics.rows
+      unless known_s contains row.topic_id
+        assign errors.topics = ["contains a topic that does not exist"]
+      endunless
+    endfor
+  endif
+  assign out = { "valid": true, "errors": null, "object": null }
+  assign out.errors = errors
+  assign out.object = filter
+  if errors.size > 0
+    assign out.valid = false
+  endif
+  return out
+%}

@@ -1,0 +1,81 @@
+{% doc %}
+  The "Reads as" text of a shared review filter, without a subject, e.g.
+  "score is 1 or 2 AND (Punctuality is negative OR Communication is mentioned) AND agency is Capital Inspections".
+  Clauses in form order joined with " AND "; values within a clause with
+  " or "; topic rows in brackets joined with " AND " (match all) or " OR "
+  (any). '' for an empty filter. assets/pos-cx-filter.js builds the same text
+  in the browser. Topic and agency names come from `options`
+  (queries/filters/options); without it they are read (topics, agency labels).
+  @param {object} filter - JSON string or hash (helpers/filters/normalise)
+  @param {object} [options] - queries/filters/options
+{% enddoc %}
+{% liquid
+  function n = 'modules/cx_feedback/helpers/filters/normalise', filter: filter
+  assign f = n.filter
+  assign topic_names = {}
+  assign agency_names = {}
+  if options != blank
+    for t in options.topics
+      assign k = t.id | append: ''
+      assign topic_names[k] = t.name
+    endfor
+    for a in options.agencies
+      assign k = a.id | append: ''
+      assign agency_names[k] = a.name
+    endfor
+  else
+    if f.topics.rows.size > 0
+      function topics = 'modules/cx_feedback/queries/topics/all'
+      for t in topics
+        assign k = t.id | append: ''
+        assign topic_names[k] = t.name
+      endfor
+    endif
+    if f.agency_ids.size > 0
+      function agency_names = 'modules/cx_feedback/queries/facets/labels', kind: 'agency', values: f.agency_ids
+    endif
+  endif
+
+  assign clauses = []
+  if f.scores.size > 0
+    assign joined = f.scores | join: ' or '
+    assign c = 'score is ' | append: joined
+    assign clauses << c
+  endif
+  if f.topics.rows.size > 0
+    assign parts = []
+    for row in f.topics.rows
+      assign name = topic_names[row.topic_id] | default: 'Unknown topic'
+      assign sent = row.sentiment | default: 'mentioned'
+      assign p = name | append: ' is ' | append: sent
+      assign parts << p
+    endfor
+    assign glue = ' OR '
+    if f.topics.match == 'all'
+      assign glue = ' AND '
+    endif
+    assign joined = parts | join: glue
+    assign c = '(' | append: joined | append: ')'
+    assign clauses << c
+  endif
+  function keys = 'modules/cx_feedback/helpers/filters/keys'
+  for k in keys
+    assign values = f[k.list]
+    if values.size == 0
+      continue
+    endif
+    assign shown = values
+    if k.prop == null
+      assign shown = []
+      for v in values
+        assign l = agency_names[v] | default: v
+        assign shown << l
+      endfor
+    endif
+    assign joined = shown | join: ' or '
+    assign c = k.label | downcase | append: ' is ' | append: joined
+    assign clauses << c
+  endfor
+  assign out = clauses | join: ' AND '
+  return out
+%}

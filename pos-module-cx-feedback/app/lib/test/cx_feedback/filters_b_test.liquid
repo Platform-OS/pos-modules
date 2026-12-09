@@ -1,0 +1,123 @@
+{% doc %}
+  Shared review filter (CX-25, CX-26): options and people against seeded
+  reviews (agency ut-f). Expected counts are worked out by hand from the seed:
+    R1 A s1 T0- T1+ Plumbing   R2 A s2 T0-        R3 B s1 T1- Electrical
+    R4 C s5 T0+                R5 – s1 T0- (no customer)
+    R6 D s1 failed analysis    R7 E s2 pending, 2 days ago
+  @param {object} contract - The test contract object
+{% enddoc %}
+{% liquid
+  function _ = 'cx_test/reset'
+  function topics = 'modules/cx_feedback/queries/topics/all_active'
+  assign t0 = topics[0].id | append: ''
+  assign t1 = topics[1].id | append: ''
+  assign recent = 'now' | to_time | add_to_time: -2, 'd' | to_time: 'UTC' | strftime: '%Y-%m-%dT%H:%M:%SZ'
+
+  # id|customer|score|day|mentions (topic index:sentiment;…)|inspection_type|status
+  assign seed = 'f1|A|1|2001-03-01T10:00:00Z|0:negative;1:positive|Plumbing|analysed,f2|A|2|2001-03-05T10:00:00Z|0:negative||analysed,f3|B|1|2001-03-02T10:00:00Z|1:negative|Electrical|analysed,f4|C|5|2001-03-03T10:00:00Z|0:positive||analysed,f5||1|2001-03-04T10:00:00Z|0:negative||analysed,f6|D|1|2001-03-06T10:00:00Z|||failed,f7|E|2|RECENT|||pending' | split: ','
+  for line in seed
+    assign c = line | split: '|'
+    assign o = { "customer_id": null, "customer_email": null, "agency_id": "ut-f", "agency_name": "UT Filter Agency", "score": null, "reviewed_at": null, "properties": { "ward": "1" } }
+    if c[1] != blank
+      assign o.customer_id = 'ut-cust-' | append: c[1]
+      assign o.customer_email = 'ut-' | append: c[1] | downcase | append: '@example.com'
+      assign o.customer_name = 'Customer ' | append: c[1]
+    else
+      assign o.customer_id = ''
+      assign o.customer_email = ''
+    endif
+    assign o.score = c[2] | plus: 0
+    assign o.reviewed_at = c[3] | replace: 'RECENT', recent
+    if c[5] != blank
+      assign o.properties.inspection_type = c[5]
+    endif
+    function o = 'cx_test/review', external_id: c[0], overrides: o
+    function r = 'modules/cx_feedback/commands/reviews/upsert', object: o
+    if c[6] == 'failed'
+      function _ = 'modules/cx_feedback/commands/analysis/mark', review_id: r.review_id, status: 'failed', error: 'permanent', attempts: 3
+    elsif c[6] == 'analysed'
+      function rv = 'modules/cx_feedback/queries/reviews/find', id: r.review_id
+      assign ms = []
+      assign parts = c[4] | split: ';'
+      for part in parts
+        assign tp = part | split: ':'
+        assign ti = tp[0] | plus: 0
+        assign m = { "topic_id": null, "topic_name": null, "sentiment": null, "quote": "late" }
+        assign m.topic_id = topics[ti].id
+        assign m.topic_name = topics[ti].name
+        assign m.sentiment = tp[1]
+        assign ms << m
+      endfor
+      function _ = 'modules/cx_feedback/commands/analysis/store', review: rv, mentions: ms, model: 'stub', dictionary_version: 1
+    endif
+  endfor
+
+  # U1: scores 1, 2 → A (f1, f2), B (f3), D (f6), E (f7); f5 has no customer
+  assign u1 = '{"scores":[1,2],"agency_ids":["ut-f"]}'
+  function p = 'modules/cx_feedback/queries/filters/people', filter: u1, days: null
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: p.total_people, expected: 4, field_name: 'U1 people'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: p.total_reviews, expected: 5, field_name: 'U1 reviews'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: p.results[0].user_id, expected: 'ut-cust-E', field_name: 'U1 newest first'
+  assign a = null
+  for r in p.results
+    if r.user_id == 'ut-cust-A'
+      assign a = r
+    endif
+  endfor
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: a.meta.reviews, expected: 2, field_name: 'U1 A has 2 reviews'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: a.meta.last, expected: '2001-03-05T10:00:00Z', field_name: 'U1 A last review'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: a.email, expected: 'ut-a@example.com', field_name: 'U1 A email'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: a.meta.agency, expected: 'UT Filter Agency', field_name: 'U1 A agency'
+  assign f = { "table": { "value": "modules/cx_feedback/cx_review" }, "properties": [{ "name": "agency_id", "value": "ut-f" }, { "name": "score", "value_in": ["1", "2"] }, { "name": "customer_id", "exists": true }] }
+  graphql direct = 'modules/cx_feedback/records/count', filter: f
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: p.total_reviews, expected: direct.records.total_entries, field_name: 'U1 equals a direct count'
+
+  # paging
+  function p2 = 'modules/cx_feedback/queries/filters/people', filter: u1, days: null, page: 2, per_page: 3
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: p2.total_pages, expected: 2, field_name: 'paging total_pages'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: p2.results.size, expected: 1, field_name: 'paging last page'
+
+  # U2: any of T0 negative, T1 negative → A (f1, f2), B (f3)
+  assign u2 = '{"agency_ids":["ut-f"],"topics":{"match":"any","rows":[{"topic_id":"' | append: t0 | append: '","sentiment":"negative"},{"topic_id":"' | append: t1 | append: '","sentiment":"negative"}]}}'
+  function p = 'modules/cx_feedback/queries/filters/people', filter: u2
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: p.total_people, expected: 2, field_name: 'U2 people'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: p.total_reviews, expected: 3, field_name: 'U2 reviews'
+
+  # U3: all of T0 negative, T1 any sentiment, score 1 → A (f1)
+  assign u3 = '{"scores":[1],"agency_ids":["ut-f"],"topics":{"match":"all","rows":[{"topic_id":"' | append: t0 | append: '","sentiment":"negative"},{"topic_id":"' | append: t1 | append: '","sentiment":""}]}}'
+  function p = 'modules/cx_feedback/queries/filters/people', filter: u3
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: p.total_people, expected: 1, field_name: 'U3 people'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: p.total_reviews, expected: 1, field_name: 'U3 reviews'
+
+  # mixed any: T0 positive OR T1 any sentiment → A (f1), B (f3), C (f4)
+  assign u4 = '{"agency_ids":["ut-f"],"topics":{"match":"any","rows":[{"topic_id":"' | append: t0 | append: '","sentiment":"positive"},{"topic_id":"' | append: t1 | append: '","sentiment":""}]}}'
+  function p = 'modules/cx_feedback/queries/filters/people', filter: u4
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: p.total_people, expected: 3, field_name: 'mixed any people'
+
+  # property list
+  assign u5 = '{"agency_ids":["ut-f"],"inspection_types":["Plumbing","Gas"]}'
+  function p = 'modules/cx_feedback/queries/filters/people', filter: u5
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: p.results[0].user_id, expected: 'ut-cust-A', field_name: 'property filter'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: p.total_reviews, expected: 1, field_name: 'property filter reviews'
+
+  # days
+  function p = 'modules/cx_feedback/queries/filters/people', filter: u1, days: 30
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: p.total_people, expected: 1, field_name: 'days limit'
+
+  # options carry the filter values (cx_facet rows, as upsert keeps them outside import mode)
+  assign fr = { "agency_id": "ut-f", "agency_name": "UT Filter Agency", "properties": { "inspection_type": "UT Plumbing", "permit": "UT-B26" } }
+  function _ = 'modules/cx_feedback/commands/facets/ensure', review: fr
+  function opts = 'modules/cx_feedback/queries/filters/options'
+  function contract = 'modules/tests/assertions/true', contract: contract, value: opts.topics.size, object: null, field_name: 'options topics'
+  assign names = opts.agencies | map: 'name'
+  assign has = false
+  if names contains 'UT Filter Agency'
+    assign has = true
+  endif
+  function contract = 'modules/tests/assertions/true', contract: contract, value: has, object: null, field_name: 'options agencies'
+  assign has = false
+  if opts.inspection_types contains 'UT Plumbing' and opts.permits contains 'UT-B26'
+    assign has = true
+  endif
+  function contract = 'modules/tests/assertions/true', contract: contract, value: has, object: null, field_name: 'options property values'
+%}
