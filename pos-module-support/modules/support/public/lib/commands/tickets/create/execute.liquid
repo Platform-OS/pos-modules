@@ -29,6 +29,16 @@
   assign values.requester_id = object.requester_id
   assign values.channel = object.channel
   assign values.follow_up_of_id = object.follow_up_of_id
+  # a ticket from a CX review (CX-56) starts with its tags, searchable after the
+  # same ' #tags ' marker tickets/update_fields keeps
+  if object.tags.size > 0
+    assign values.tags = object.tags
+    assign tags_text = object.tags | join: ' '
+    assign search_text = search_text | append: ' #tags ' | append: tags_text
+  endif
+  if object.cx_review_id != blank
+    assign values.cx_review_id = object.cx_review_id
+  endif
   assign values.search_text = search_text
   assign values.last_activity_at = 'now' | to_time
   if object.channel == 'agent'

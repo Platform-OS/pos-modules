@@ -1,0 +1,21 @@
+{% doc %}
+  What CX keeps about a ticket made from one of its reviews: the answer of
+  cx_feedback_ticket_create and the params of support_ticket_link_changed.
+  The url is absolute when the desk address (setting base_url) is known.
+  @param {object} ticket - Ticket loaded through queries/tickets/find or returned by tickets/create
+  Returns { ticket_id, number, status_label, status_category, cx_review_id, url }.
+{% enddoc %}
+{% liquid
+  function statuses = 'modules/support/queries/statuses/all'
+  function settings = 'modules/support/helpers/settings'
+  assign status = statuses.by_id[ticket.status_id]
+  assign link = { "ticket_id": null, "number": null, "status_label": null, "status_category": null, "cx_review_id": null, "url": null }
+  assign link.ticket_id = ticket.id
+  assign link.number = ticket.number
+  assign link.status_label = status.label
+  assign link.status_category = ticket.category | default: status.category
+  assign link.cx_review_id = ticket.cx_review_id
+  assign base = settings.base_url | default: ''
+  assign link.url = base | append: '/support-desk/tickets/' | append: ticket.id
+  return link
+%}

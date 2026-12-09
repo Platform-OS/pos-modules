@@ -7,7 +7,8 @@
 {% enddoc %}
 {% liquid
   function ticket = 'modules/support/queries/tickets/find', id: ticket_id, number: null, member: null
-  if ticket == blank or ticket.channel == 'agent' or ticket.category == 'closed'
+  # a ticket from a CX review (channel cx_review) never emails the reviewer
+  if ticket == blank or ticket.channel == 'agent' or ticket.channel == 'cx_review' or ticket.category == 'closed'
     return 'skipped:not_applicable'
   endif
   graphql d = 'modules/support/departments/search', id: ticket.department_id, limit: 1

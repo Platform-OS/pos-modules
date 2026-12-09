@@ -1,0 +1,74 @@
+{% doc %}
+  Creates the ticket for a CX review (Technical PRD §4.3): the reviewer as
+  the requester (found by email, or a new contact without an address, so no
+  reply can be sent), tickets/create with channel cx_review (no
+  acknowledgement or other customer email; alerts, SLA and auto-assignment
+  as usual), the category, an internal cx_review message holding the review
+  for the card (never emailed), a cx_review escalation link to CX, and the
+  created_from_review activity entry. Returns the ticket.
+  @param {object} object - From create_from_review/check, valid
+{% enddoc %}
+{% liquid
+  assign contact = null
+  if object.customer_email != blank
+    function contact = 'modules/support/commands/contacts/find_or_create', email: object.customer_email, name: object.customer_name
+  endif
+  if contact.valid != true
+    assign contact_name = object.customer_name
+    if contact_name == blank
+      assign contact_name = 'modules/support/cx.unknown_customer' | t
+    endif
+    assign no_emails = []
+    graphql created = 'modules/support/contacts/create', name: contact_name, emails: no_emails, organization_id: null
+    assign contact = created.record
+  endif
+
+  assign t = { "channel": "cx_review", "auto_reply": false }
+  assign t.subject = object.subject
+  assign t.department_id = object.department_id
+  assign t.requester_id = contact.id
+  assign t.priority = object.priority
+  assign t.actor_type = object.actor_type
+  assign t.actor_id = object.actor_id
+  assign t.tags = object.tags
+  assign t.cx_review_id = object.review_id
+  function ticket = 'modules/support/commands/tickets/create', object: t
+  unless ticket.valid
+    return ticket
+  endunless
+
+  assign actor = { "type": null, "id": null, "member": null }
+  assign actor.type = object.actor_type
+  assign actor.id = object.actor_id
+  if object.category != blank
+    function categorised = 'modules/support/commands/tickets/set_category', ticket: ticket, category_key: object.category, actor: actor
+    if categorised.valid
+      assign ticket = categorised.ticket
+    endif
+  endif
+
+  assign values = { "author_type": "system", "visibility": "internal", "channel": "cx_review", "kind": "cx_review" }
+  assign values.ticket_id = ticket.id
+  assign values.body_text = object.review.comment
+  assign values.body_stripped = object.review.comment
+  assign values.event_payload = object.review | json
+  function props = 'modules/support/helpers/props', values: values
+  graphql m = 'modules/support/records/create_one', table: 'modules/support/message', properties: props
+
+  if object.url != blank
+    assign link = { "provider": "cx_review", "last_status": null }
+    assign link.ticket_id = ticket.id
+    assign link.issue_url = object.url
+    assign link.issue_ref = object.review_id
+    assign link.linked_by_id = object.actor_id
+    function props = 'modules/support/helpers/props', values: link
+    graphql l = 'modules/support/records/create_one', table: 'modules/support/escalation_link', properties: props
+  endif
+
+  function _ = 'modules/support/commands/ticket_events/log', ticket_id: ticket.id, actor_type: object.actor_type, actor_id: object.actor_id, event_type: 'created_from_review', from_value: object.rule_id, to_value: object.creator_name, reason: object.created_by
+  assign payload = { "ticket_id": null, "actor_id": null }
+  assign payload.ticket_id = ticket.id
+  assign payload.actor_id = object.actor_id
+  function _ = 'modules/core/commands/events/publish', type: 'support_ticket_updated', object: payload, delay: null, max_attempts: null
+  return ticket
+%}

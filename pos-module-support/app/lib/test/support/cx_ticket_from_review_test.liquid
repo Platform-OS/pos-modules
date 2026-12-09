@@ -1,0 +1,155 @@
+{% doc %}
+  @param {object} contract - The test contract object
+{% enddoc %}
+{% liquid
+  # CX-56: a CX review becomes an internal ticket. CX is faked by firing its
+  # hook and by calling the command's steps; tickets go to the quiet test
+  # department (execute directly, since check offers CX active departments only)
+  function f = 'support_test_helpers/ticket_fixture', label: 'cxrev'
+  function options = 'modules/support/queries/cx/ticket_options'
+  function categories = 'modules/support/queries/ticket_categories/all'
+  assign category_key = categories.active.first.key
+  assign suffix = 8 | random_string | downcase
+  assign review_id = 'test-review-' | append: suffix
+  assign email = 'reviewer-' | append: suffix | append: '@example.com'
+  assign comment = 'Late again <script>alert(1)</script> & no call'
+
+  assign review = { "score": 2, "score_max": 5, "topics": [{ "name": " Punctuality ", "sentiment": "negative" }, { "name": "punctuality", "sentiment": "negative" }, { "name": "", "sentiment": "neutral" }, { "name": "Technical knowledge", "sentiment": "positive" }, { "name": "Communication", "sentiment": "odd" }], "customer": { "name": "Rafael Kaplan", "email": null }, "agency": { "id": "7", "name": "Rock Creek Code Consultants" }, "inspector": "Marcus Brennan", "project_number": "906", "properties": { "inspection_type": "Building Framing", "permit": "B2610097" }, "url": "https://cx.example.com/cx-feedback/reviews?review=1" }
+  assign review.id = review_id
+  assign review.comment = comment
+  assign review.customer.email = email
+  assign input = { "survey": { "id": "s1", "name": "Inspection reviews" }, "priority": "p1", "rule": { "id": "rule-1", "name": "Low scores → TP oversight" }, "actor": { "type": "system", "id": null, "name": null } }
+  assign input.review = review
+  assign input.category = category_key
+
+  # validation through the hook, as CX calls it (nothing is written)
+  assign bad = input | deep_clone
+  assign bad.department_id = f.department_id
+  assign bad.priority = 'p9'
+  assign bad.category = 'no_such_category'
+  function results = 'modules/core/commands/hook/fire', hook: 'cx_feedback_ticket_create', params: bad, merge_to_object: false
+  assign answer = results.first
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: results.size, expected: 1, field_name: 'one answer to the create hook'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: answer.valid, expected: false, field_name: 'invalid input refused'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: answer.errors.department_id, expected: 'modules/support/cx.errors.department', field_name: 'quiet test department refused'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: answer.errors.priority, expected: 'modules/support/cx.errors.priority', field_name: 'unknown priority refused'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: answer.errors.category, expected: 'modules/support/cx.errors.category', field_name: 'unknown category refused'
+
+  # created by a rule
+  assign input.department_id = f.department_id
+  function object = 'modules/support/commands/tickets/create_from_review/build', object: input
+  function ticket = 'modules/support/commands/tickets/create_from_review/execute', object: object
+  function ticket = 'modules/support/queries/tickets/find', id: ticket.id, number: null, member: null
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: ticket.subject, expected: '★2 · Rock Creek Code Consultants · Inspection #906', field_name: 'subject'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: ticket.channel, expected: 'cx_review', field_name: 'channel'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: ticket.cx_review_id, expected: review_id, field_name: 'cx_review_id'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: ticket.priority, expected: 'p1', field_name: 'priority'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: ticket.department_id, expected: f.department_id, field_name: 'department'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: ticket.ticket_category, expected: category_key, field_name: 'category'
+  assign tags = ticket.tags | join: ','
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: tags, expected: 'cx-review,punctuality,technical knowledge,communication', field_name: 'tags: cx-review and topic names, trimmed and unique'
+
+  graphql rc = 'modules/support/contacts/search', id: ticket.requester_id, limit: 1
+  assign contact_email = rc.records.results.first.emails.first
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: contact_email, expected: email, field_name: 'requester found or created by the review email'
+
+  graphql m = 'modules/support/messages/search', ticket_id: ticket.id, limit: 5
+  assign card = null
+  for message in m.records.results
+    if message.kind == 'cx_review'
+      assign card = message
+    endif
+  endfor
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: card.visibility, expected: 'internal', field_name: 'review message is internal'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: card.delivery_state, expected: nil, field_name: 'review message is never delivered'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: card.event_payload.comment, expected: comment, field_name: 'review comment stored as data'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: card.event_payload.topics.size, expected: 4, field_name: 'topics kept for the card (blank one dropped)'
+  assign last_topic = card.event_payload.topics | last
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: last_topic.sentiment, expected: 'neutral', field_name: 'unknown sentiment shown as neutral'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: card.event_payload.properties.permit, expected: 'B2610097', field_name: 'review properties kept'
+
+  graphql links = 'modules/support/escalation_links/search', ticket_id: ticket.id, limit: 5
+  assign link = links.records.results.first
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: link.provider, expected: 'cx_review', field_name: 'escalation link provider'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: link.issue_url, expected: review.url, field_name: 'escalation link to CX'
+
+  graphql ev = 'modules/support/ticket_events/search', ticket_id: ticket.id, event_type: 'created_from_review', limit: 1
+  assign event = ev.records.results.first
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: event.to_value, expected: 'Low scores → TP oversight', field_name: 'activity names the rule'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: event.actor_type, expected: 'system', field_name: 'a rule acts as the system'
+
+  # no email of any kind to the reviewer
+  function ack = 'modules/support/commands/messages/acknowledge', ticket_id: ticket.id
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: ack, expected: 'skipped:not_applicable', field_name: 'no acknowledgement'
+  function decision = 'modules/support/queries/messages/acknowledgement_decision', ticket: ticket
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: decision, expected: 'skipped:not_applicable', field_name: 'acknowledgement decision skips cx_review'
+  function statuses = 'modules/support/queries/statuses/all'
+  assign solved_key = null
+  for s in statuses.list
+    if s.category == 'solved' and solved_key == blank
+      assign solved_key = s.key
+    endif
+  endfor
+  assign system_actor = { "type": "system", "id": null, "member": null }
+  function changed = 'modules/support/commands/tickets/change_status', ticket: ticket, status_key: solved_key, actor: system_actor
+  function confirm = 'modules/support/commands/messages/confirm_solution', ticket_id: ticket.id
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: confirm, expected: 'skipped:cx_review', field_name: 'no solved confirmation email'
+
+  # status back to CX through support_ticket_link_changed (app fake on)
+  assign on = true
+  export on, namespace: 'cx_fake'
+  function sent = 'modules/support/commands/cx/notify_link_changed', ticket_id: ticket.id
+  assign got = context.exports.cx_fake.link_changed
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: got.cx_review_id, expected: review_id, field_name: 'link_changed carries the review id'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: got.status_category, expected: 'solved', field_name: 'link_changed carries the new status category'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: got.number, expected: ticket.number, field_name: 'link_changed carries the number'
+  function contract = 'modules/tests/assertions/presence', contract: contract, field_name: 'status_label', object: got
+  assign link_changed = null
+  export link_changed, namespace: 'cx_fake'
+  function plain = 'modules/support/commands/cx/notify_link_changed', ticket_id: f.ticket.id
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: context.exports.cx_fake.link_changed, expected: nil, field_name: 'an ordinary ticket fires nothing'
+  assign on = false
+  export on, namespace: 'cx_fake'
+
+  # the same review again answers with its ticket instead of a second one
+  assign again = input | deep_clone
+  assign again.department_id = options.default_department_id
+  function object = 'modules/support/commands/tickets/create_from_review/build', object: again
+  function object = 'modules/support/commands/tickets/create_from_review/check', object: object
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: object.existing_ticket_id, expected: ticket.id, field_name: 'review that has a ticket is found'
+  function result = 'modules/support/commands/tickets/create_from_review', object: again
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: result.valid, expected: true, field_name: 'hook answer valid'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: result.ticket_id, expected: ticket.id, field_name: 'hook answer names the existing ticket'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: result.status_category, expected: 'solved', field_name: 'hook answer status category'
+  assign url_ok = false
+  assign url_tail = '/support-desk/tickets/' | append: ticket.id
+  if result.url contains url_tail
+    assign url_ok = true
+  endif
+  function contract = 'modules/tests/assertions/true', contract: contract, value: url_ok, field_name: 'hook answer links the ticket', object: null
+
+  # by hand, from a reviewer without an email address
+  assign hand = input | deep_clone
+  assign hand.rule = null
+  assign hand.actor = { "type": "user", "id": "cx-user-1", "name": "Agnes Admin" }
+  assign hand.review.id = review_id | append: '-b'
+  assign hand.review.customer = { "name": "Dana Ortiz", "email": "not an email" }
+  assign hand.review.agency = null
+  assign hand.review.project_number = null
+  function object = 'modules/support/commands/tickets/create_from_review/build', object: hand
+  function second = 'modules/support/commands/tickets/create_from_review/execute', object: object
+  function second = 'modules/support/queries/tickets/find', id: second.id, number: null, member: null
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: second.subject, expected: '★2 · Inspection reviews', field_name: 'subject without agency or project'
+  graphql req = 'modules/support/contacts/search', id: second.requester_id, limit: 1
+  assign requester = req.records.results.first
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: requester.name, expected: 'Dana Ortiz', field_name: 'contact named after the reviewer'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: requester.emails.size, expected: 0, field_name: 'contact has no address'
+  assign reply = { "body_text": "Hello", "attachments_size": 0 }
+  assign reply.ticket = second
+  function checked = 'modules/support/commands/messages/create_reply/check', object: reply
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: checked.errors.body, expected: 'modules/support/tickets.errors.no_requester_email', field_name: 'no reply to a requester without an address'
+  graphql ev = 'modules/support/ticket_events/search', ticket_id: second.id, event_type: 'created_from_review', limit: 1
+  assign event = ev.records.results.first
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: event.to_value, expected: 'Agnes Admin', field_name: 'activity names the person'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: event.reason, expected: 'user', field_name: 'created by hand'
+%}

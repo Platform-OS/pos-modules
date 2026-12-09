@@ -32,6 +32,20 @@
   if kept_note != blank
     assign note_open = true
   endif
+  # a ticket from a CX review starts with a note (the reviewer got no email);
+  # a requester without an address cannot be replied to at all
+  assign can_reply = true
+  if requester_email == blank
+    assign can_reply = false
+  endif
+  if data.ticket.channel == 'cx_review' and kept_reply == blank
+    assign reply_open = false
+    assign note_open = true
+  endif
+  unless can_reply
+    assign reply_open = false
+    assign note_open = true
+  endunless
   # the newest customer message this page showed: a reply to an older state needs the acknowledgement below
   assign seen_customer_id = ''
   for m in data.messages
@@ -55,7 +69,10 @@
     </div>
     {% if data.requester.bounced %}<p class="pos-support-callout pos-support-callout-danger" role="alert">{% render 'modules/support/icon', name: 'triangle-alert', size: null %}{{ 'modules/support/ticket.bounced_warning' | t }}</p>{% endif %}
 
+    {% unless can_reply %}<p class="pos-supplementary" data-support-no-reply>{% render 'modules/support/icon', name: 'lock', size: 'sm' %} {{ 'modules/support/tickets.errors.no_requester_email' | t }}</p>{% endunless %}
+
     <div class="pos-support-composer-parts">
+      {% if can_reply %}
       <div class="pos-support-part pos-support-part-reply" data-support-part="reply" data-support-open="{{ reply_open }}" role="group" aria-labelledby="pos-support-part-reply-title">
         <div class="pos-support-part-head">
           {% render 'modules/support/icon', name: 'mail', size: null %}
@@ -95,6 +112,7 @@
         <span>{{ 'modules/support/ticket.part_reply_add' | t_escape: name: first_name }}</span>
         <span class="pos-support-part-audience">{{ 'modules/support/ticket.part_reply_audience' | t }}</span>
       </button>
+      {% endif %}
 
       <div class="pos-support-part pos-support-part-note" data-support-part="note" data-support-open="{{ note_open }}" role="group" aria-labelledby="pos-support-part-note-title">
         <div class="pos-support-part-head">

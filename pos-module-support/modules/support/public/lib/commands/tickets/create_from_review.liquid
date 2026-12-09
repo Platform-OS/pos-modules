@@ -1,0 +1,35 @@
+{% doc %}
+  Creates an internal ticket from a CX review (CX-56, Technical PRD §4.3),
+  called by the cx_feedback_ticket_create hook. Build/Check/Execute:
+  create_from_review/build, /check, /execute. A review that already has a
+  ticket answers with that ticket instead of a second one.
+  @param {object} object - { review, survey, department_id, priority, category, rule: {id, name} | null, actor: {type, id, name} }
+  Returns { valid, ticket_id, number, status_label, status_category, url, errors }.
+{% enddoc %}
+{% liquid
+  assign result = { "valid": false, "ticket_id": null, "number": null, "status_label": null, "status_category": null, "url": null, "errors": {} }
+  function object = 'modules/support/commands/tickets/create_from_review/build', object: object
+  function object = 'modules/support/commands/tickets/create_from_review/check', object: object
+  unless object.valid
+    assign result.errors = object.errors
+    return result
+  endunless
+
+  if object.existing_ticket_id != blank
+    function ticket = 'modules/support/queries/tickets/find', id: object.existing_ticket_id, number: null, member: null
+  else
+    function ticket = 'modules/support/commands/tickets/create_from_review/execute', object: object
+    unless ticket.valid
+      assign result.errors = ticket.errors
+      return result
+    endunless
+  endif
+  function link = 'modules/support/queries/cx/ticket_link', ticket: ticket
+  assign result.valid = true
+  assign result.ticket_id = link.ticket_id
+  assign result.number = link.number
+  assign result.status_label = link.status_label
+  assign result.status_category = link.status_category
+  assign result.url = link.url
+  return result
+%}

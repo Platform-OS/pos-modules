@@ -1,6 +1,7 @@
 {% doc %}
   A reply needs text, and its attachments may add up to 14 MB of base64
-  (10 MB of files: what a background job can carry). The first problem
+  (10 MB of files: what a background job can carry), and the requester needs
+  an email address. The first problem
   found is reported.
   @param {object} object - From create_reply/build
 {% enddoc %}
@@ -12,6 +13,14 @@
   elsif object.attachments_size > 14000000
     assign c.valid = false
     assign c.errors.attachments = 'modules/support/tickets.errors.attachments_size'
+  elsif object.ticket.requester_id != blank
+    # a requester without an address (a CX reviewer who left no email) cannot be replied to
+    graphql req = 'modules/support/contacts/search', id: object.ticket.requester_id, limit: 1
+    assign requester_emails = req.records.results.first.emails | default: []
+    if requester_emails.size == 0
+      assign c.valid = false
+      assign c.errors.body = 'modules/support/tickets.errors.no_requester_email'
+    endif
   endif
   assign object.valid = c.valid
   assign object.errors = c.errors

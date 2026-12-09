@@ -1,0 +1,44 @@
+{% doc %}
+  A ticket from a review needs the review id and a score in range, one of
+  the departments, priorities and (when given) categories the desk offers CX
+  (queries/cx/ticket_options). A review that already has a ticket is not
+  created twice: existing_ticket_id is set instead.
+  @param {object} object - From create_from_review/build
+{% enddoc %}
+{% liquid
+  assign c = { "errors": {}, "valid": true }
+  function options = 'modules/support/queries/cx/ticket_options'
+
+  if object.review_id == blank
+    assign c.valid = false
+    assign c.errors.review = 'modules/support/cx.errors.review'
+  endif
+  if object.score < 1 or object.score > object.score_max
+    assign c.valid = false
+    assign c.errors.score = 'modules/support/cx.errors.score'
+  endif
+  assign department_ids = options.departments | map: 'id'
+  unless department_ids contains object.department_id
+    assign c.valid = false
+    assign c.errors.department_id = 'modules/support/cx.errors.department'
+  endunless
+  unless options.priorities contains object.priority
+    assign c.valid = false
+    assign c.errors.priority = 'modules/support/cx.errors.priority'
+  endunless
+  if object.category != blank
+    assign category_keys = options.categories | map: 'key'
+    unless category_keys contains object.category
+      assign c.valid = false
+      assign c.errors.category = 'modules/support/cx.errors.category'
+    endunless
+  endif
+
+  if c.valid
+    graphql r = 'modules/support/records/find_by', table: 'modules/support/ticket', name: 'cx_review_id', value: object.review_id
+    assign object.existing_ticket_id = r.records.results.first.id
+  endif
+  assign object.valid = c.valid
+  assign object.errors = c.errors
+  return object
+%}

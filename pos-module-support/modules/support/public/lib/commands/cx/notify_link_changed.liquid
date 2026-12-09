@@ -1,0 +1,16 @@
+{% doc %}
+  Tells CX the new status of a ticket created from one of its reviews
+  (CX-56): fires support_ticket_link_changed with { ticket_id, number,
+  status_label, status_category, cx_review_id, url }. Other tickets fire
+  nothing; without CX nobody answers. Returns the params sent, or null.
+  @param {string} ticket_id - The ticket
+{% enddoc %}
+{% liquid
+  function ticket = 'modules/support/queries/tickets/find', id: ticket_id, number: null, member: null
+  if ticket.cx_review_id == blank
+    return null
+  endif
+  function link = 'modules/support/queries/cx/ticket_link', ticket: ticket
+  function _ = 'modules/core/commands/hook/fire', hook: 'support_ticket_link_changed', params: link, merge_to_object: false
+  return link
+%}

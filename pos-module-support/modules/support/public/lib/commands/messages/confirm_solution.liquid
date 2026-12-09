@@ -10,6 +10,10 @@
   if ticket == blank or ticket.category != 'solved'
     return 'skipped:not_solved'
   endif
+  # a ticket from a CX review never emails the reviewer
+  if ticket.channel == 'cx_review'
+    return 'skipped:cx_review'
+  endif
   graphql d = 'modules/support/departments/search', id: ticket.department_id, limit: 1
   if d.records.results.first.quiet
     return 'skipped:quiet_department'

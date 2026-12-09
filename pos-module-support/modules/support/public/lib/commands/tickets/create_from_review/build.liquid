@@ -1,0 +1,128 @@
+{% doc %}
+  Normalises a CX review (Technical PRD §2.1) into what the ticket needs:
+  the subject "★<score> · <agency> · Inspection #<project>" (a missing part
+  is left out), the tags cx-review plus the topic names (lower case, trimmed,
+  unique, at most 10 in all, as tickets/update_fields keeps tags), the review
+  kept for the card (topic sentiment positive | neutral | negative, the link
+  only when it is http(s)), the customer's address when it is valid, and who
+  created it: a rule (actor system) or a CX user by hand (actor user).
+  @param {object} object - { review, survey, department_id, priority, category, rule, actor }
+{% enddoc %}
+{% liquid
+  assign review = object.review
+  if review == blank
+    assign review = {}
+  endif
+  assign o = { "valid": false, "errors": {}, "review": null, "department_id": null, "priority": null, "category": null, "subject": null, "tags": [], "review_id": null, "score": 0, "score_max": 5, "customer_email": null, "customer_name": null, "actor_type": "system", "actor_id": null, "created_by": "rule", "creator_name": null, "rule_id": null, "url": null }
+
+  assign o.review_id = review.id | default: review.review_id | append: '' | strip
+  assign o.score = review.score | plus: 0
+  assign o.score_max = review.score_max | default: 5 | plus: 0
+  assign o.department_id = object.department_id | append: '' | strip
+  assign o.priority = object.priority | default: 'p2' | append: '' | strip | downcase
+  assign o.category = object.category | append: '' | strip
+
+  # agency: a name, or CX's { id, name }
+  assign agency = review.agency.name | default: ''
+  if agency == blank
+    assign agency_kind = review.agency | type_of
+    if agency_kind == 'String'
+      assign agency = review.agency
+    endif
+  endif
+  assign agency = agency | append: '' | strip
+  assign project = review.project_number | default: review.project | append: '' | strip
+  assign inspector = review.inspector | default: review.properties.inspector | append: '' | strip
+
+  assign email = review.customer.email | append: '' | downcase | strip
+  assign email_ok = email | is_email_valid
+  if email_ok
+    assign o.customer_email = email
+  endif
+  assign o.customer_name = review.customer.name | append: '' | strip
+
+  assign url = review.url | append: '' | strip
+  assign url_ok = url | matches: '\Ahttps?://[^\s"<>]+\z'
+  if url_ok
+    assign o.url = url
+  endif
+
+  assign parts = []
+  assign star = '★' | append: o.score
+  assign parts << star
+  if agency != blank
+    assign parts << agency
+  endif
+  if project != blank
+    assign project_part = 'modules/support/cx.subject_project' | t: project: project
+    assign parts << project_part
+  endif
+  if parts.size == 1
+    assign fallback = review.survey_name | default: object.survey.name | default: ''
+    if fallback == blank
+      assign fallback = 'modules/support/cx.subject_fallback' | t
+    endif
+    assign parts << fallback
+  endif
+  assign o.subject = parts | join: ' · '
+
+  assign tags = ["cx-review"]
+  assign topics = []
+  for topic in review.topics
+    assign name = topic.name | append: '' | strip
+    if name == blank
+      continue
+    endif
+    assign sentiment = topic.sentiment | append: '' | downcase
+    unless sentiment == 'positive' or sentiment == 'negative'
+      assign sentiment = 'neutral'
+    endunless
+    assign item = { "name": null, "sentiment": null }
+    assign item.name = name
+    assign item.sentiment = sentiment
+    assign topics << item
+    assign tag = name | downcase | truncate: 40, ''
+    if tags.size < 10
+      unless tags contains tag
+        assign tags << tag
+      endunless
+    endif
+  endfor
+  assign o.tags = tags
+
+  assign properties = {}
+  if review.properties.first
+    for pair in review.properties
+      assign properties[pair[0]] = pair[1] | append: ''
+    endfor
+  endif
+
+  assign card = { "id": null, "score": null, "score_max": null, "comment": null, "topics": [], "customer": { "name": null, "email": null }, "agency": null, "inspector": null, "project_number": null, "properties": {}, "url": null, "day": null, "survey": { "id": null, "name": null } }
+  assign card.id = o.review_id
+  assign card.score = o.score
+  assign card.score_max = o.score_max
+  assign card.comment = review.comment | append: '' | strip
+  assign card.topics = topics
+  assign card.customer.name = o.customer_name
+  assign card.customer.email = o.customer_email
+  assign card.agency = agency
+  assign card.inspector = inspector
+  assign card.project_number = project
+  assign card.properties = properties
+  assign card.url = o.url
+  assign card.day = review.day | default: review.reviewed_at
+  assign card.survey.id = object.survey.id
+  assign card.survey.name = object.survey.name | default: review.survey_name
+  assign o.review = card
+
+  if object.rule.id != blank or object.rule.name != blank
+    assign o.rule_id = object.rule.id | append: ''
+    assign o.creator_name = object.rule.name | default: object.rule.id | append: ''
+  else
+    assign o.created_by = 'user'
+    assign o.actor_type = 'user'
+    assign o.actor_id = object.actor.id | append: ''
+    assign o.creator_name = object.actor.name | default: object.actor.id | append: ''
+  endif
+  return o
+%}
