@@ -1,0 +1,26 @@
+---
+metadata:
+  label: TP CX Feedback · analysed reviews
+  form: modules/cx_feedback/filters/review_filter
+  options: modules/cx_feedback/queries/filters/options
+  match: modules/cx_feedback/helpers/filters/match
+  people: modules/cx_feedback/queries/filters/people
+  sentence: modules/cx_feedback/helpers/filters/sentence
+  check: modules/cx_feedback/commands/filters/check
+---
+{% doc %}
+  Filter provider `cx_reviews` for the notifications module (CX-28, iteration 2
+  contract §2). Data only: the notifications module reads the metadata; never
+  rendered, and nothing in cx_feedback depends on it (the module works the
+  same when the notifications module is absent).
+    form      render, params: prefix, filter, options (+ optional no_topics, no_topics_text,
+              reads_as, reads_as_lead, reads_as_empty, errors, id)
+    options   function () → { topics:[{id,name}], agencies:[{id,name}], inspection_types:[],
+              inspectors:[], client_companies:[], quadrants:[], permits:[], more:{} }
+    match     function (filter, payload) → true | false
+    people    function (filter, days, page, per_page [, max_reviews]) → { results:[{ user_id, email,
+              name, meta:{ agency, reviews, last } }], total_people, total_reviews, page,
+              total_pages, per_page, complete }
+    sentence  function (filter, options) → string ('' when empty)
+    check     function (object) → { valid, errors, object }
+{% enddoc %}
