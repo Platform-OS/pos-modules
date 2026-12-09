@@ -1,0 +1,48 @@
+{% doc %}
+  What a ticket created from a CX review may be set to (CX-55): the active
+  departments (not the quiet test fixtures), the priorities, the active ticket
+  categories, and the department CX should preselect (setting
+  cx_default_department_id when it is one of the listed departments, else
+  the default department, else the first one). Every active department is
+  listed, not only the caller's: CX admins choose where tickets go.
+  Returns { departments: [{id, name}], priorities, categories: [{key, label}], default_department_id }.
+{% enddoc %}
+{% liquid
+  assign options = { "departments": [], "priorities": ["p0", "p1", "p2", "p3"], "categories": [], "default_department_id": null }
+  assign fixtures = "testfixtures,testscope,deliverytest" | split: ','
+  assign ids = []
+  assign default_id = null
+  function departments = 'modules/support/queries/departments/all'
+  for d in departments.results
+    if d.active != true or d.quiet == true or fixtures contains d.inbound_local_part
+      continue
+    endif
+    assign item = { "id": null, "name": null }
+    assign item.id = d.id
+    assign item.name = d.name
+    assign options.departments << item
+    assign ids << d.id
+    if d.is_default
+      assign default_id = d.id
+    endif
+  endfor
+
+  function categories = 'modules/support/queries/ticket_categories/all'
+  for c in categories.active
+    assign item = { "key": null, "label": null }
+    assign item.key = c.key
+    assign item.label = c.label
+    assign options.categories << item
+  endfor
+
+  function settings = 'modules/support/helpers/settings'
+  assign chosen = settings.cx_default_department_id | default: ''
+  if chosen != blank and ids contains chosen
+    assign options.default_department_id = chosen
+  elsif default_id != blank
+    assign options.default_department_id = default_id
+  else
+    assign options.default_department_id = ids.first
+  endif
+  return options
+%}

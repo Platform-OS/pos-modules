@@ -1,0 +1,61 @@
+{% doc %}
+  @param {object} contract - The test contract object
+{% enddoc %}
+{% liquid
+  # CX-55: CX fires cx_feedback_ticket_options through core; the desk answers
+  # (fakes the CX side by firing the hook exactly as CX does)
+  function f = 'support_test_helpers/ticket_fixture', label: 'cxopt'
+  function results = 'modules/core/commands/hook/fire', hook: 'cx_feedback_ticket_options', params: null, merge_to_object: false
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: results.size, expected: 1, field_name: 'one answer to the options hook'
+  assign options = results.first
+
+  assign priorities = options.priorities | join: ','
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: priorities, expected: 'p0,p1,p2,p3', field_name: 'priorities p0..p3'
+
+  assign department_ids = options.departments | map: 'id'
+  assign fixture_listed = false
+  if department_ids contains f.department_id
+    assign fixture_listed = true
+  endif
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: fixture_listed, expected: false, field_name: 'test fixture department left out'
+
+  function all = 'modules/support/queries/departments/all'
+  assign expected_ids = []
+  assign default_id = null
+  assign other_id = null
+  for d in all.results
+    if d.active and d.quiet != true
+      assign expected_ids << d.id
+      if d.is_default
+        assign default_id = d.id
+      elsif other_id == blank
+        assign other_id = d.id
+      endif
+    endif
+  endfor
+  assign given_ids = department_ids | join: ','
+  assign expected_joined = expected_ids | join: ','
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: given_ids, expected: expected_joined, field_name: 'every active department listed'
+  assign first = options.departments.first
+  function contract = 'modules/tests/assertions/presence', contract: contract, field_name: 'name', object: first
+
+  function categories = 'modules/support/queries/ticket_categories/all'
+  assign expected_keys = categories.active | map: 'key' | join: ','
+  assign given_keys = options.categories | map: 'key' | join: ','
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: given_keys, expected: expected_keys, field_name: 'active categories listed'
+  assign first_category = options.categories.first
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: first_category.label, expected: categories.active.first.label, field_name: 'category label'
+
+  # default department: the setting when valid, else the default department
+  function settings = 'modules/support/helpers/settings'
+  assign previous = settings.cx_default_department_id
+  function _ = 'modules/support/commands/settings/set', key: 'cx_default_department_id', value: f.department_id
+  function options = 'modules/support/queries/cx/ticket_options'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: options.default_department_id, expected: default_id, field_name: 'a test department as the setting falls back to the default department'
+  if other_id != blank
+    function _ = 'modules/support/commands/settings/set', key: 'cx_default_department_id', value: other_id
+    function options = 'modules/support/queries/cx/ticket_options'
+    function contract = 'modules/tests/assertions/equal', contract: contract, given: options.default_department_id, expected: other_id, field_name: 'cx_default_department_id setting preselects its department'
+  endif
+  function _ = 'modules/support/commands/settings/set', key: 'cx_default_department_id', value: previous
+%}
