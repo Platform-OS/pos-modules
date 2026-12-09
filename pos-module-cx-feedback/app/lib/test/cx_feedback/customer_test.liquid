@@ -1,0 +1,96 @@
+{% doc %}
+  Reviewer on reviews (CX-24): upsert customer fields, validation, copy onto
+  mention rows, backfill_customers.
+  @param {object} contract - The test contract object
+{% enddoc %}
+{% liquid
+  function _ = 'cx_test/reset'
+
+  # validation
+  assign bad = { "customer_id": "u-77", "customer_email": "not-an-email" }
+  function o = 'cx_test/review', external_id: 'c-bad', overrides: bad
+  function r = 'modules/cx_feedback/commands/reviews/upsert', object: o
+  function contract = 'modules/tests/assertions/not_valid_object', contract: contract, object: r, field_name: 'bad email rejected'
+  function contract = 'modules/tests/assertions/presence', contract: contract, object: r.errors, field_name: 'customer_email'
+
+  # create with customer fields (email lower-cased, trimmed)
+  assign ch = { "customer_id": " u-77 ", "customer_email": " Zoe@Example.COM " }
+  function o = 'cx_test/review', external_id: 'c1', overrides: ch
+  function r = 'modules/cx_feedback/commands/reviews/upsert', object: o
+  function contract = 'modules/tests/assertions/valid_object', contract: contract, object: r, field_name: 'created with customer'
+  function rv = 'modules/cx_feedback/queries/reviews/find', id: r.review_id
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: rv.customer_id, expected: 'u-77', field_name: 'customer_id stored'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: rv.customer_email, expected: 'zoe@example.com', field_name: 'customer_email stored'
+
+  # mention rows carry customer_id
+  function topics = 'modules/cx_feedback/queries/topics/all_active'
+  assign m = { "topic_id": null, "topic_name": null, "sentiment": "negative", "quote": "arrived late" }
+  assign m.topic_id = topics[1].id
+  assign m.topic_name = topics[1].name
+  assign ms = []
+  assign ms << m
+  function _ = 'modules/cx_feedback/commands/analysis/store', review: rv, mentions: ms, model: 'stub', dictionary_version: 1
+  assign f = { "table": { "value": "modules/cx_feedback/cx_review_topic" }, "properties": [{ "name": "review_id", "value": null }, { "name": "customer_id", "value": "u-77" }] }
+  assign f.properties[0].value = r.review_id
+  graphql c = 'modules/cx_feedback/records/count', filter: f
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: c.records.total_entries, expected: 1, field_name: 'mention row has customer_id'
+
+  # upsert without the customer keys keeps them
+  function o2 = 'cx_test/review', external_id: 'c1'
+  function r2 = 'modules/cx_feedback/commands/reviews/upsert', object: o2
+  function contract = 'modules/tests/assertions/not_true', contract: contract, value: r2.changed, object: null, field_name: 'missing customer keys change nothing'
+  function rv2 = 'modules/cx_feedback/queries/reviews/find', id: r.review_id
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: rv2.customer_id, expected: 'u-77', field_name: 'customer_id kept'
+
+  # changed customer_id follows onto mention rows, no re-analysis
+  assign ch = { "customer_id": "u-78", "customer_email": "zoe@example.com" }
+  function o3 = 'cx_test/review', external_id: 'c1', overrides: ch
+  function r3 = 'modules/cx_feedback/commands/reviews/upsert', object: o3
+  function contract = 'modules/tests/assertions/not_true', contract: contract, value: r3.analysis_queued, object: null, field_name: 'customer change does not re-analyse'
+  assign f.properties[1].value = 'u-78'
+  graphql c = 'modules/cx_feedback/records/count', filter: f
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: c.records.total_entries, expected: 1, field_name: 'mention row follows customer_id'
+
+  # blank clears
+  assign ch = { "customer_id": "", "customer_email": "" }
+  function o4 = 'cx_test/review', external_id: 'c1', overrides: ch
+  function _ = 'modules/cx_feedback/commands/reviews/upsert', object: o4
+  function rv4 = 'modules/cx_feedback/queries/reviews/find', id: r.review_id
+  function contract = 'modules/tests/assertions/blank', contract: contract, object: rv4, field_name: 'customer_id'
+  assign f2 = { "table": { "value": "modules/cx_feedback/cx_review" }, "properties": [{ "name": "source", "value": "unit_test" }, { "name": "external_id", "value": "c1" }, { "name": "customer_id", "exists": true }] }
+  graphql c = 'modules/cx_feedback/records/count', filter: f2
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: c.records.total_entries, expected: 0, field_name: 'cleared customer_id does not exist'
+
+  # filter keys always kept in property_pairs, not in display properties
+  assign ch = { "properties": { "ward": "6", "inspection_type": "Plumbing", "quadrant": "NW" } }
+  function o5 = 'cx_test/review', external_id: 'c2', overrides: ch
+  function r5 = 'modules/cx_feedback/commands/reviews/upsert', object: o5
+  function rv5 = 'modules/cx_feedback/queries/reviews/find', id: r5.review_id
+  assign pairs = rv5.property_pairs | join: ','
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: pairs, expected: 'project_type=New building,inspection_type=Plumbing,ward=6,quadrant=NW', field_name: 'filter keys in property_pairs'
+
+  # backfill
+  function o6 = 'cx_test/review', external_id: 'c3'
+  function _ = 'modules/cx_feedback/commands/reviews/upsert', object: o6
+  assign items = []
+  assign it = { "external_id": "c3", "customer_id": "u-90", "customer_email": "u90@example.com" }
+  assign items << it
+  assign it = { "external_id": "c2", "customer_id": "u-91", "customer_email": "u91@example.com" }
+  assign items << it
+  assign it = { "external_id": "nope", "customer_id": "u-92", "customer_email": "" }
+  assign items << it
+  assign it = { "external_id": "c1", "customer_id": "u-93", "customer_email": "bad" }
+  assign items << it
+  function b = 'modules/cx_feedback/commands/reviews/backfill_customers', source: 'unit_test', items: items
+  function contract = 'modules/tests/assertions/valid_object', contract: contract, object: b, field_name: 'backfill valid'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: b.updated, expected: 2, field_name: 'backfill updated'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: b.missing.size, expected: 1, field_name: 'backfill missing'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: b.invalid.size, expected: 1, field_name: 'backfill invalid'
+  function rv6 = 'modules/cx_feedback/queries/reviews/find_by_external', source: 'unit_test', external_id: 'c3'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: rv6.customer_email, expected: 'u90@example.com', field_name: 'backfilled email'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: rv6.analysis_status, expected: 'pending', field_name: 'backfill leaves analysis alone'
+  function b2 = 'modules/cx_feedback/commands/reviews/backfill_customers', source: 'unit_test', items: items
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: b2.unchanged, expected: 2, field_name: 'second backfill unchanged'
+  function b3 = 'modules/cx_feedback/commands/reviews/backfill_customers', source: '', items: items
+  function contract = 'modules/tests/assertions/not_valid_object', contract: contract, object: b3, field_name: 'backfill needs source'
+%}

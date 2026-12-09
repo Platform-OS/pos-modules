@@ -4,6 +4,12 @@
   (only configured keys, in configured order; all keys when none are
   configured), property_pairs ("key=value"), reviewed_at (UTC ISO) and
   review_day (in the settings time zone).
+  customer_id / customer_email (iteration 2): trimmed, the email lower-cased;
+  a key missing from the object is kept as "not sent" (an existing review
+  keeps its value), a blank value clears it.
+  property_pairs also carries the five filter keys of the shared review
+  filter (inspection_type, inspector, client_company, quadrant, permit)
+  even when property_keys does not list them; properties (display) does not.
   @param {object} object - The review from the host
 {% enddoc %}
 {% liquid
@@ -16,6 +22,15 @@
     assign o[name] = v
   endfor
   assign o.comment = object.comment | append: '' | strip
+  assign o.customer_sent = false
+  assign sent_keys = object | hash_keys
+  if sent_keys contains 'customer_id' or sent_keys contains 'customer_email'
+    assign o.customer_sent = true
+    assign cid = object.customer_id | append: '' | strip
+    assign cem = object.customer_email | append: '' | strip | downcase
+    assign o.customer_id = cid | default: nil
+    assign o.customer_email = cem | default: nil
+  endif
   if object.comment == null
     assign o.comment = ''
   endif
@@ -57,6 +72,22 @@
     assign kv = pair[0] | append: '=' | append: pair[1]
     assign pairs << kv
   endfor
+  # filter keys of the shared review filter (CX-25), always kept for filtering
+  assign filter_props = props | hash_merge: {}
+  if kind contains 'Hash'
+    assign filter_keys = 'inspection_type,inspector,client_company,quadrant,permit' | split: ','
+    for fk in filter_keys
+      if props[fk] == nil
+        assign pv = raw_props[fk] | append: '' | strip
+        if pv != blank
+          assign filter_props[fk] = pv
+          assign kv = fk | append: '=' | append: pv
+          assign pairs << kv
+        endif
+      endif
+    endfor
+  endif
+  assign o.filter_properties = filter_props
   assign o.properties = props
   assign o.property_pairs = pairs
   return o

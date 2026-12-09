@@ -1,7 +1,8 @@
 {% doc %}
   Required: source, external_id, agency_id, reviewed_at (ISO 8601). score: integer
   within 1..score_max; score_max: integer 1..10. Converts score, score_max
-  and reviewed_at / review_day when valid.
+  and reviewed_at / review_day when valid. customer_email, when given, must be
+  an email address; customer_id at most 100 characters.
   @param {object} object - Output of build
 {% enddoc %}
 {% liquid
@@ -48,6 +49,17 @@
     assign object.review_day = utc | to_time: settings.timezone | strftime: '%Y-%m-%d'
   else
     function c = 'modules/core/helpers/register_error', contract: c, field_name: 'reviewed_at', message: 'must be an ISO 8601 date-time'
+  endif
+
+  if object.customer_email != blank
+    assign email_ok = object.customer_email | matches: '^[^@\s]+@[^@\s]+\.[^@\s]+$'
+    unless email_ok
+      function c = 'modules/core/helpers/register_error', contract: c, field_name: 'customer_email', message: 'must be an email address'
+    endunless
+  endif
+  assign cid_len = object.customer_id | append: '' | size
+  if cid_len > 100
+    function c = 'modules/core/helpers/register_error', contract: c, field_name: 'customer_id', message: 'must be at most 100 characters'
   endif
 
   assign object.valid = c.valid

@@ -1,0 +1,118 @@
+{% doc %}
+  Host → module (CX-24): sets the reviewer (customer_id, customer_email) of
+  existing reviews in batches, e.g. from a host background job walking its
+  reviews. Writes only the two fields (and customer_id on the review's mention
+  rows): no re-analysis, no events, no stats, so nothing is ever sent.
+  A review the host has no user for is simply left out of the batch (or sent
+  with a blank customer_id, which clears it).
+  Returns { valid, errors, updated, unchanged, missing: [external_id], invalid: [{ external_id, errors }] }.
+  @param {string} source - Host source name (as in reviews/upsert)
+  @param {object} items - [{ external_id, customer_id, customer_email }], at most 500
+{% enddoc %}
+{% liquid
+  assign out = { "valid": true, "errors": {}, "updated": 0, "unchanged": 0, "missing": [], "invalid": [] }
+  assign keys = []
+  assign keys << source
+  function ok = 'modules/cx_feedback/helpers/require_filter', values: keys
+  unless ok
+    assign out.valid = false
+    assign out.errors = { "source": ["is required"] }
+    return out
+  endunless
+  assign kind = items | type_of
+  unless kind contains 'Array'
+    assign out.valid = false
+    assign out.errors = { "items": ["must be a list"] }
+    return out
+  endunless
+  if items.size > 500
+    assign out.valid = false
+    assign out.errors = { "items": ["at most 500 per call"] }
+    return out
+  endif
+  if items.size == 0
+    return out
+  endif
+
+  # validate every item first
+  assign wanted = {}
+  for item in items
+    assign ext = item.external_id | append: '' | strip
+    assign cid = item.customer_id | append: '' | strip
+    assign cem = item.customer_email | append: '' | strip | downcase
+    assign errs = []
+    if ext == blank
+      assign errs << 'external_id is required'
+    endif
+    if cem != blank
+      assign email_ok = cem | matches: '^[^@\s]+@[^@\s]+\.[^@\s]+$'
+      unless email_ok
+        assign errs << 'customer_email must be an email address'
+      endunless
+    endif
+    if cid.size > 100
+      assign errs << 'customer_id must be at most 100 characters'
+    endif
+    if errs.size > 0
+      assign bad = { "external_id": null, "errors": null }
+      assign bad.external_id = ext
+      assign bad.errors = errs
+      assign out.invalid << bad
+      continue
+    endif
+    assign w = { "customer_id": null, "customer_email": null }
+    assign w.customer_id = cid | default: nil
+    assign w.customer_email = cem | default: nil
+    assign wanted[ext] = w
+  endfor
+  if wanted.size == 0
+    return out
+  endif
+
+  assign src = source | append: ''
+  assign ext_ids = wanted | hash_keys
+  assign f = { "table": { "value": "modules/cx_feedback/cx_review" }, "properties": [{ "name": "source", "value": null }, { "name": "external_id", "value_in": null }] }
+  assign f.properties[0].value = src
+  assign f.properties[1].value_in = ext_ids
+  graphql r = 'modules/cx_feedback/reviews/search', filter: f, per_page: 1000
+  assign found = {}
+  for review in r.records.results
+    assign found[review.external_id] = review
+  endfor
+
+  for pair in wanted
+    assign review = found[pair[0]]
+    if review == nil
+      assign out.missing << pair[0]
+      continue
+    endif
+    assign w = pair[1]
+    assign old_id = review.customer_id | append: ''
+    assign old_email = review.customer_email | append: ''
+    assign new_id = w.customer_id | append: ''
+    assign new_email = w.customer_email | append: ''
+    if old_id == new_id and old_email == new_email
+      assign out.unchanged = out.unchanged | plus: 1
+      continue
+    endif
+    function props = 'modules/cx_feedback/helpers/props', values: w
+    # platformos-check-disable NestedGraphQLQuery
+    graphql u = 'modules/cx_feedback/records/update', id: review.id, properties: props
+    # platformos-check-enable NestedGraphQLQuery
+    if old_id != new_id
+      assign rid = review.id | append: ''
+      assign tf = { "table": { "value": "modules/cx_feedback/cx_review_topic" }, "properties": [{ "name": "review_id", "value": null }] }
+      assign tf.properties[0].value = rid
+      assign tv = { "customer_id": null }
+      assign tv.customer_id = w.customer_id
+      function tprops = 'modules/cx_feedback/helpers/props', values: tv
+      assign record = { "properties": null }
+      assign record.properties = tprops
+      # platformos-check-disable NestedGraphQLQuery
+      graphql tu = 'modules/cx_feedback/records/update_all', table: 'modules/cx_feedback/cx_review_topic', filter: tf, record: record
+      # platformos-check-enable NestedGraphQLQuery
+    endif
+    assign out.updated = out.updated | plus: 1
+  endfor
+  return out
+%}

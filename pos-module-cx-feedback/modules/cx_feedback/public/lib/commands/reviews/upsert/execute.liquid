@@ -5,6 +5,8 @@
   (not in import mode: the backfill picks pending reviews up). Changed
   filter fields → the review's mention rows get the new denormalised values.
   Stats are recounted for the old and the new (day, agency).
+  customer_id / customer_email are written only when the host sent them;
+  a changed customer_id is copied onto the mention rows.
   @param {object} object - Output of check
 {% enddoc %}
 {% liquid
@@ -12,6 +14,10 @@
   function existing = 'modules/cx_feedback/queries/reviews/find_by_external', source: object.source, external_id: object.external_id
 
   assign v = { "source": object.source, "external_id": object.external_id, "score": object.score, "score_max": object.score_max, "comment": object.comment, "comment_hash": object.comment_hash, "customer_name": object.customer_name, "inspector_name": object.inspector_name, "agency_name": object.agency_name, "project_number": object.project_number, "agency_id": object.agency_id, "reviewed_at": object.reviewed_at, "review_day": object.review_day, "properties": object.properties, "property_pairs": object.property_pairs, "search_text": object.search_text }
+  if object.customer_sent
+    assign v.customer_id = object.customer_id
+    assign v.customer_email = object.customer_email
+  endif
 
   assign out = { "valid": true, "errors": {}, "review_id": null, "changed": false, "analysis_queued": false }
   assign comment_changed = true
@@ -63,9 +69,10 @@
     if changes.comment_hash != nil
       assign comment_changed = true
     endif
-    assign filter_names = 'reviewed_at,review_day,agency_id,score,property_pairs,search_text' | split: ','
+    assign filter_names = 'reviewed_at,review_day,agency_id,score,property_pairs,search_text,customer_id' | split: ','
+    assign changed_names = changes | hash_keys
     for name in filter_names
-      if changes[name] != nil
+      if changed_names contains name
         assign filter_changed = true
       endif
     endfor
@@ -128,7 +135,11 @@
   endif
   # filter values (agencies, property values) offered on the Reviews page
   if existing == nil or changes.agency_id != nil or changes.agency_name != nil or changes.property_pairs != nil
-    function _ = 'modules/cx_feedback/commands/facets/ensure', review: object
+    assign facet_review = { "agency_id": null, "agency_name": null, "properties": null }
+    assign facet_review.agency_id = object.agency_id
+    assign facet_review.agency_name = object.agency_name
+    assign facet_review.properties = object.filter_properties
+    function _ = 'modules/cx_feedback/commands/facets/ensure', review: facet_review
   endif
   function _ = 'modules/cx_feedback/commands/stats/schedule', day: object.review_day, agency_id: object.agency_id
   if existing
