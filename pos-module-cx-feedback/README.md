@@ -58,7 +58,9 @@ function result = 'modules/cx_feedback/commands/reviews/upsert', object: {
   "reviewed_at": "2026-12-04T15:20:00Z",   required, ISO 8601 with time (a bare date means 12:00 UTC)
   "comment": "…", "customer_name": "…", "agency_name": "…",
   "project_number": "7391", "inspector_name": "…",
-  "properties": { "ward": "6", "permit": "B2611-0482" }   only configured keys are kept
+  "customer_id": "u-77",             optional (iteration 2): the reviewer's user id in the host
+  "customer_email": "a@example.com", optional: the reviewer's email (validated, lower-cased)
+  "properties": { "ward": "6", "permit": "B2611-0482" }   only configured keys are displayed
 }
 → { valid, errors, review_id, changed, analysis_queued }
 ```
@@ -66,6 +68,23 @@ function result = 'modules/cx_feedback/commands/reviews/upsert', object: {
 - A new review or a changed comment is analysed in the background (typically 1–3 s).
 - Display-only changes (agency name, inspector…) are stored without a new analysis.
 - Blank comment → status `no_text` (no API call).
+- `customer_id` / `customer_email`: a key that is not sent keeps the stored value; a blank value
+  clears it. `customer_id` is copied onto the review's mention rows (`cx_review_topic`).
+- `properties` keys `inspection_type`, `inspector`, `client_company`, `quadrant`, `permit` are
+  always kept in `property_pairs` (`key=value`) for the shared review filter, even when
+  `property_keys` does not list them (they are then not displayed).
+
+Backfill of the reviewer on existing reviews (no re-analysis, no events, nothing sent), in
+batches of up to 500 from a host background job:
+
+```liquid
+function result = 'modules/cx_feedback/commands/reviews/backfill_customers', source: 'tertius', items: [
+  { "external_id": "12345", "customer_id": "u-77", "customer_email": "a@example.com" }, …
+]
+→ { valid, errors, updated, unchanged, missing: [external_id], invalid: [{ external_id, errors }] }
+```
+Reviews whose client has no account are left out of the batch. Properties can be backfilled by
+upserting the review again (no re-analysis unless the comment changed).
 
 When a review is deleted in the host:
 
@@ -108,8 +127,68 @@ The API key is the constant `modules/cx_feedback/ANTHROPIC_API_KEY`, never a set
 | `cx_feedback_review_pending` | review_id | analysis (`commands/analysis/run`) |
 | `cx_feedback_review_analysed` | review_id, day, agency_id, previous_day, previous_agency_id | stats recount (30 s, coalesced) |
 | `cx_feedback_review_removed` | review_id, day, agency_id | stats recount |
+| `cx_feedback_review_analysis_failed` | review_id, day, agency_id | – (host: notifications). Once, when a review is finally marked `failed` |
 
 Hosts may add their own consumers (`lib/consumers/<event>/<name>.liquid`).
+Note: `cx_feedback_review_analysed` / `_analysis_failed` are also published for reviews analysed
+by the import backfill; a host that notifies on them should skip old reviews (e.g. mark them
+notified, or check `day`) before an import.
+
+## Notifications and shared review filter (iteration 2)
+
+Interface with the notifications module (`~/pos/CX/iteration2-contract.md`). The definition
+files are data-only front matter; nothing in `cx_feedback` depends on the notifications module.
+
+### Filter JSON (stored as a string by notification setups and recipient lists)
+
+```json
+{ "scores": [1, 2],
+  "topics": { "match": "any", "rows": [{ "topic_id": "123", "sentiment": "negative" }, { "topic_id": "456", "sentiment": "" }] },
+  "agency_ids": [], "inspection_types": [], "inspector_ids": [], "client_companies": [], "quadrants": [], "permits": [] }
+```
+Keys combine with AND, values within a list with OR; empty = no restriction. A topic row matches
+a review with that topic and sentiment (blank = any); `all` needs every row, `any` one.
+Topic rows never match a review whose analysis did not succeed. Reviews without `customer_id`
+never appear in people results; removed reviews are deleted, so never match.
+Property lists match `property_pairs` `inspection_type=`, `inspector=` (inspector_ids),
+`client_company=`, `quadrant=`, `permit=`.
+
+### Provider `cx_reviews` (`lib/notifications/filters/cx_reviews.liquid`)
+
+| Metadata | Call | Returns |
+|---|---|---|
+| `form` | `render 'modules/cx_feedback/filters/review_filter', prefix:, filter:, options:` (+ optional `no_topics`, `no_topics_text`, `reads_as` (false hides), `reads_as_lead`, `reads_as_empty`, `errors`, `id`) | inputs `<prefix>[scores][]`, `<prefix>[topics][match]`, `<prefix>[topics][rows][N][topic_id\|sentiment]`, `<prefix>[agency_ids][]`, … ; own CSS/JS (`pos-cx-filter.*`), event `cx:filter-change` |
+| `options` | `function o = 'modules/cx_feedback/queries/filters/options'` | `{ topics:[{id,name}], agencies:[{id,name}], inspection_types:[], inspectors:[], client_companies:[], quadrants:[], permits:[], more:{} }` |
+| `match` | `function ok = 'modules/cx_feedback/helpers/filters/match', filter:, payload:` | true / false |
+| `people` | `function p = 'modules/cx_feedback/queries/filters/people', filter:, days:, page:, per_page:` (optional `max_reviews`, default 20,000) | `{ results:[{user_id,email,name,meta:{agency,reviews,last}}], total_people, total_reviews, page, total_pages, per_page, complete }` |
+| `sentence` | `function s = 'modules/cx_feedback/helpers/filters/sentence', filter:, options:` | e.g. `score is 1 or 2 AND (Punctuality is negative OR Communication is mentioned)`; `''` when empty |
+| `check` | `function r = 'modules/cx_feedback/commands/filters/check', object:` | `{ valid, errors, object }` (object = normalised filter; store `object \| json`) |
+
+`filter` may be the stored JSON string, a hash or the form params. `people` groups matching
+reviews in Liquid (about 1.5 s per 20,000 reviews); past `max_reviews` it returns
+`complete: false` (total_reviews stays exact). Background sending should pass a larger
+`max_reviews`.
+
+### Trigger `cx_review_analysed`
+
+Files: `lib/notifications/triggers/cx_review_analysed.liquid` (params `review_id`, optional
+`host`; `filter_provider: cx_reviews`; recipients `dob_admins`, `cx_agency_managers` — resolvers
+the host provides; empty `default_rules`), `lib/notifications/templates/cx_review_analysed/en.liquid`,
+`lib/notifications/groups/cx_feedback.liquid` (label CX Feedback, roles admin, position 0).
+The payload is `queries/reviews/payload` (review_id, score, comment, quote, day, customer
+{id,name,email}, agency {id,name}, agency_id, inspector, project, properties {…}, topics
+[{id,name,sentiment}], negative_topics, positive_topics, negative_topics_text,
+positive_topics_text, analysis_status, url → `/cx-feedback/reviews?review=<id>`).
+
+Host consumers of `cx_feedback_review_analysed` and `cx_feedback_review_analysis_failed`:
+
+```liquid
+function n = 'modules/cx_feedback/commands/reviews/mark_notified', review_id: event.review_id
+# → { valid, errors, first } — first is true only once per review (conditional update)
+if n.first
+  function _ = 'modules/notifications/commands/trigger', key: 'cx_review_analysed', params: { "review_id": event.review_id }
+endif
+```
 
 ## Contract for the UI pages (CX-11+)
 
