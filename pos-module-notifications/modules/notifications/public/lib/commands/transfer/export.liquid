@@ -1,0 +1,29 @@
+{% doc %}
+  Every admin template and rule as JSON-ready data, to import on another
+  instance (modules/notifications/commands/transfer/import):
+  `{ format: "modules/notifications/1", exported_at, templates: [{
+  trigger_key, channel, locale, title, body, heading, button }], rules: [{
+  trigger_key, channel, enabled, resolvers }] }`.
+
+  @example
+  {% function data = 'modules/notifications/commands/transfer/export' %}
+{% enddoc %}
+{% liquid
+  function template_rows = 'modules/notifications/queries/templates/search', trigger_key: null, channel: null, locale: null
+  function rule_rows = 'modules/notifications/queries/rules/search', trigger_key: null, channel: null
+
+  assign templates = []
+  for row in template_rows
+    assign entry = { "trigger_key": row.trigger_key, "channel": row.channel, "locale": row.locale, "title": row.title, "body": row.body, "heading": row.heading, "button": row.button }
+    assign templates << entry
+  endfor
+  assign rules = []
+  for row in rule_rows
+    assign entry = { "trigger_key": row.trigger_key, "channel": row.channel, "enabled": row.enabled, "resolvers": row.resolvers }
+    assign rules << entry
+  endfor
+
+  assign exported_at = 'now' | to_time | date: '%Y-%m-%dT%H:%M:%S%z'
+  assign data = { "format": "modules/notifications/1", "exported_at": exported_at, "templates": templates, "rules": rules }
+  return data
+%}

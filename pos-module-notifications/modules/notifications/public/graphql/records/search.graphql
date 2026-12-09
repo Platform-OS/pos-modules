@@ -1,0 +1,16 @@
+# Read-only: the records of any table that match property filters, each reduced to the property that links it to a user;
+# see modules/notifications/queries/records/search
+query ($table: String!, $properties: [PropertyFilterInput!], $user_property: String!, $page: Int = 1, $limit: Int = 1000) {
+  records(
+    page: $page
+    per_page: $limit
+    filter: { table: { value: $table }, properties: $properties }
+    sort: [{ id: { order: ASC } }]
+  ) {
+    total_entries
+    has_next_page
+    results {
+      user_id: property(name: $user_property)
+    }
+  }
+}

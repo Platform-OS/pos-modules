@@ -1,0 +1,20 @@
+---
+slug: notifications/unsubscribe
+method: post
+layout: modules/notifications/application
+---
+{% doc %}
+  Unsubscribes the address of a campaign email's link (u, e, s;
+  modules/notifications/commands/campaigns/unsubscribe): from the button on
+  pages notifications/unsubscribe, or the one-click request a mail app
+  sends from the List-Unsubscribe-Post header (RFC 8058). No CSRF check:
+  mail apps post without a session, so the link's signature protects it.
+  An invalid link gets 400.
+{% enddoc %}
+{% liquid
+  function object = 'modules/notifications/commands/campaigns/unsubscribe', user_id: context.params.u, email: context.params.e, signature: context.params.s
+  unless object.valid
+    response_status 400
+  endunless
+%}
+{% render 'modules/notifications/unsubscribe', user_id: context.params.u, email: object.email, signature: context.params.s, valid: object.valid, done: object.valid %}

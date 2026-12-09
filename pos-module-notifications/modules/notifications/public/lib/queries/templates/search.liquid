@@ -1,0 +1,20 @@
+{% doc %}
+  Admin templates (modules/notifications/notification_template), optionally
+  only of one trigger, channel and locale, oldest first, at most 500.
+
+  @param {string} [trigger_key] - The trigger key
+  @param {string} [channel] - in_app, email, push or sms
+  @param {string} [locale] - The locale
+
+  @example
+  {% function rows = 'modules/notifications/queries/templates/search', trigger_key: key, channel: null, locale: null %}
+{% enddoc %}
+{% liquid
+  assign trigger_key = trigger_key | append: '' | strip | default: null
+  assign channel = channel | append: '' | strip | default: null
+  assign locale = locale | append: '' | strip | default: null
+
+  graphql r = 'modules/notifications/templates/search', trigger_key: trigger_key, channel: channel, locale: locale, page: 1, limit: 500
+
+  return r.records.results
+%}

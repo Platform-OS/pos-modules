@@ -1,0 +1,21 @@
+{% doc %}
+  Every table of the instance with its properties (`[{ parameterized_name,
+  properties: [{ name, attribute_type, belongs_to }] }]`): the schema, never
+  record data.
+
+  @example
+  {% function tables = 'modules/notifications/queries/tables/search' %}
+{% enddoc %}
+{% liquid
+  assign tables = []
+  for page in (1..10)
+    # platformos-check-disable NestedGraphQLQuery
+    graphql r = 'modules/notifications/tables/search', page: page
+    # platformos-check-enable NestedGraphQLQuery
+    assign tables = tables | concat: r.admin_tables.results
+    unless r.admin_tables.has_next_page
+      break
+    endunless
+  endfor
+  return tables
+%}

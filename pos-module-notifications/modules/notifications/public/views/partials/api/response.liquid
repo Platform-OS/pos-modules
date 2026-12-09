@@ -1,0 +1,33 @@
+{% doc %}
+  JSON body of the module's API pages (api/notifications/v1): 404 for a
+  blank object (an empty list is not blank), 400 with `{ valid: false,
+  errors }` for an invalid object, else the object under `key`, with `valid`
+  when it has one. The same shape as most platformOS app APIs, so clients
+  read `model`.
+
+  @param {object} object - What to respond with
+  @param {string} [key] - The key the object goes under, model by default
+{% enddoc %}
+{%- liquid
+  assign key = key | default: 'model'
+
+  if object == blank and object != empty
+    response_status 404
+    assign response = { "errors": { "404": ["NOT FOUND"] }, "model": null }
+    echo response | json
+    break
+  endif
+
+  if object.valid == false and object.errors != blank
+    response_status 400
+    assign response = { "valid": false, "errors": object.errors }
+  elsif object.valid != blank
+    assign response = { "valid": object.valid }
+    assign response[key] = object
+  else
+    assign response = {}
+    assign response[key] = object
+  endif
+
+  echo response | json
+-%}

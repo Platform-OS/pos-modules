@@ -1,0 +1,14 @@
+{% doc %}
+  Logs one attempt to deliver a notification to one recipient on one
+  channel (modules/notifications/notification_delivery), for support to
+  answer "did they get it?". Returns the delivery.
+
+  @param {object} object - `{ trigger_key, campaign_id, notification_group, channel, recipient_id, email, delivery_status, error, provider_id, notification_id, digest_item, held_until }`; delivery_status is stored, queued, sent, failed, held or digest
+
+  @example
+  {% function delivery = 'modules/notifications/commands/deliveries/log', object: { "trigger_key": key, "channel": "email", "recipient_id": user_id, "email": email, "delivery_status": "sent" } %}
+{% enddoc %}
+{% liquid
+  function delivery = 'modules/core/commands/execute', mutation_name: 'modules/notifications/deliveries/create', object: object, selection: 'record'
+  return delivery
+%}

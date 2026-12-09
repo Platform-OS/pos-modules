@@ -1,0 +1,39 @@
+{% doc %}
+  Saves a campaign draft (modules/notifications/notification_campaign):
+  creates it, or changes a draft. See save/build for what is checked.
+  Returns the campaign (modules/notifications/queries/campaigns/find) or the
+  invalid object.
+
+  @param {object} object - Usually context.params.campaign: `{ title, channels, texts, audience, audience_sentence }`
+  @param {object} [campaign] - The draft to change; null creates one
+  @param {string} [user_id] - Who saves it
+  @param {object} [definitions] - modules/notifications/helpers/definitions; loaded when blank
+  @param {object} [settings] - modules/notifications/helpers/settings; loaded when blank
+
+  @example
+  {% function object = 'modules/notifications/commands/campaigns/save', object: context.params.campaign, campaign: null, user_id: current_profile.user.id, definitions: null, settings: null %}
+{% enddoc %}
+{% liquid
+  if definitions == blank
+    function definitions = 'modules/notifications/helpers/definitions'
+  endif
+  if settings == blank
+    function settings = 'modules/notifications/helpers/settings'
+  endif
+
+  function object = 'modules/notifications/commands/campaigns/save/build', object: object, campaign: campaign, user_id: user_id, definitions: definitions, settings: settings
+  function object = 'modules/notifications/commands/campaigns/save/check', object: object
+  unless object.valid
+    log object.errors, type: 'ERROR: modules/notifications/commands/campaigns/save invalid object'
+    return object
+  endunless
+
+  if object.id == blank
+    function saved = 'modules/core/commands/execute', mutation_name: 'modules/notifications/campaigns/create', object: object, selection: 'record'
+  else
+    function saved = 'modules/core/commands/execute', mutation_name: 'modules/notifications/campaigns/update', object: object, selection: 'record'
+  endif
+  function campaign = 'modules/notifications/queries/campaigns/find', id: saved.id
+  assign campaign.valid = true
+  return campaign
+%}

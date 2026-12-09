@@ -1,0 +1,24 @@
+{% doc %}
+  Subscribes one of a user's browsers to push notifications
+  (modules/push_notifications/commands/subscriptions/create, which checks the
+  endpoint is a known push service and returns the existing record for the
+  same user and endpoint). Returns `{ valid, id, endpoint, browser, created_at }`
+  without the browser's keys, or `{ valid: false, errors }`.
+
+  @param {object} object - The browser's PushSubscription.toJSON(): `{ endpoint, keys: { p256dh, auth } }`
+  @param {string} user_id - The signed-in user
+
+  @example
+  {% function object = 'modules/notifications/commands/push_subscriptions/create', object: context.params.push_subscription, user_id: current_profile.user.id %}
+{% enddoc %}
+{% liquid
+  function result = 'modules/push_notifications/commands/subscriptions/create', user_id: user_id, endpoint: object.endpoint, p256dh: object.keys.p256dh, auth: object.keys.auth
+  if result.valid
+    assign object = { "valid": true, "id": result.id, "endpoint": result.endpoint, "browser": result.browser, "created_at": result.created_at }
+  else
+    assign object = { "valid": false, "errors": result.errors }
+    log object, type: 'ERROR: modules/notifications/commands/push_subscriptions/create invalid object'
+  endif
+
+  return object
+%}

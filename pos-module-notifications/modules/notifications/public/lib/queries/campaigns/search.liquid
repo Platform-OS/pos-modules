@@ -1,0 +1,21 @@
+{% doc %}
+  Campaigns, newest first, optionally in one state: `{ results,
+  total_entries, total_pages, has_next_page, has_previous_page }`.
+
+  @param {string} [campaign_state] - draft, scheduled, sending, paused, sent, cancelled or failed
+  @param {number} [page] - Default 1
+  @param {number} [limit] - Default 20, at most 100
+
+  @example
+  {% function campaigns = 'modules/notifications/queries/campaigns/search', campaign_state: null, page: 1, limit: 20 %}
+{% enddoc %}
+{% liquid
+  assign campaign_state = campaign_state | append: '' | strip | default: null
+  assign page = page | to_positive_integer: 1
+  assign limit = limit | to_positive_integer: 20
+  if limit > 100
+    assign limit = 100
+  endif
+  graphql r = 'modules/notifications/campaigns/search', id: null, campaign_state: campaign_state, page: page, limit: limit
+  return r.records
+%}

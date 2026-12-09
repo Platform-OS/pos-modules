@@ -1,0 +1,45 @@
+---
+slug: notifications/:id/read
+method: post
+layout: modules/notifications/application
+---
+{% doc %}
+  Marks one of the signed-in user's notifications read from the inbox
+  (modules/notifications/commands/notifications/mark_read), then goes to its
+  link when open is "true" and the link is an app path, else back to the
+  inbox. Only its recipient; an invalid CSRF token or someone else's
+  notification is refused, a guest is sent to sign in.
+{% enddoc %}
+{% liquid
+  unless context.csrf_request_valid
+    response_status 403
+    echo 'modules/notifications/ui.errors.session' | t
+    break
+  endunless
+
+  function current_profile = 'modules/user/helpers/current_profile'
+  function notification = 'modules/notifications/queries/notifications/find', id: context.params.id
+  if notification == blank
+    response_status 404
+    echo 'modules/notifications/ui.errors.not_found' | t
+    break
+  endif
+
+  # platformos-check-disable DeprecatedTag
+  include 'modules/user/helpers/can_do_or_unauthorized', requester: current_profile, do: 'notifications.view_own', entity: notification, access_callback: 'modules/notifications/helpers/notifications/can_manage', forbidden_partial: null, anonymous_return_to: '/notifications', redirect_anonymous_to_login: true
+  # platformos-check-enable DeprecatedTag
+
+  function _ = 'modules/notifications/commands/notifications/mark_read', notification: notification
+
+  assign target = '/notifications'
+  if context.params.open == 'true'
+    assign first = notification.url | slice: 0, 1
+    assign second = notification.url | slice: 1, 1
+    if first == '/'
+      unless second == '/' or second == '\\'
+        assign target = notification.url
+      endunless
+    endif
+  endif
+  redirect_to target
+%}

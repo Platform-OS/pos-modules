@@ -1,0 +1,23 @@
+---
+slug: notifications
+layout: modules/notifications/application
+---
+{% doc %}
+  The signed-in user's inbox (modules/notifications/inbox): unread
+  ("true": only unread) and page params, 20 a page. Every signed-in user
+  (notifications.view_own); a guest is sent to sign in.
+{% enddoc %}
+{% liquid
+  function current_profile = 'modules/user/helpers/current_profile'
+  # platformos-check-disable DeprecatedTag
+  include 'modules/user/helpers/can_do_or_unauthorized', requester: current_profile, do: 'notifications.view_own', entity: null, access_callback: null, forbidden_partial: null, anonymous_return_to: context.location.href, redirect_anonymous_to_login: true
+  # platformos-check-enable DeprecatedTag
+
+  assign unread = false
+  if context.params.unread == 'true'
+    assign unread = true
+  endif
+  assign page = context.params.page | to_positive_integer: 1
+  function notifications = 'modules/notifications/queries/notifications/search', recipient_id: current_profile.user.id, unread: unread, page: page, limit: 20
+%}
+{% render 'modules/notifications/inbox', notifications: notifications, unread: unread, page: page %}

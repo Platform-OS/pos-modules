@@ -1,0 +1,16 @@
+{% doc %}
+  One campaign (modules/notifications/notification_campaign), or null.
+
+  @param {string} id - The campaign id
+
+  @example
+  {% function campaign = 'modules/notifications/queries/campaigns/find', id: context.params.id %}
+{% enddoc %}
+{% liquid
+  assign id = id | append: '' | strip
+  if id == blank
+    return null
+  endif
+  graphql r = 'modules/notifications/campaigns/search', id: id, campaign_state: null, page: 1, limit: 1
+  return r.records.results.first
+%}

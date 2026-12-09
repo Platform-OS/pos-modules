@@ -1,0 +1,45 @@
+---
+slug: api/notifications/v1/admin/campaign_audience
+method: post
+format: json
+layout: ''
+---
+{% doc %}
+  Proposes a campaign audience from a sentence: audience[sentence,
+  channels, campaign_id] (modules/notifications/helpers/audience/translate),
+  and starts working out what it matches in a background job
+  (modules/notifications/commands/audience_runs/create). Responds with `{
+  sentence, filter, assumptions, provider, run }` under `model` (run
+  running; poll GET audience_runs/:id), 400 with the errors. Nothing is
+  saved on the campaign: the admin changes and confirms the filter in the
+  editor. Superadmins only (notifications.campaigns); a guest gets 401,
+  anybody else and an invalid CSRF token 403.
+{% enddoc %}
+{% liquid
+  unless context.csrf_request_valid
+    response_status 403
+    assign response = { "errors": { "base": ["Your session has expired. Reload the page and try again."] } }
+    echo response | json
+    break
+  endunless
+
+  function current_profile = 'modules/user/helpers/current_profile'
+  # platformos-check-disable DeprecatedTag
+  include 'modules/user/helpers/can_do_or_unauthorized', requester: current_profile, do: 'notifications.campaigns', entity: null, access_callback: null, forbidden_partial: 'modules/notifications/api/forbidden', anonymous_return_to: null, redirect_anonymous_to_login: null
+  # platformos-check-enable DeprecatedTag
+
+  function definitions = 'modules/notifications/helpers/definitions'
+  function settings = 'modules/notifications/helpers/settings'
+  assign sentence = context.params.audience.sentence
+  function proposal = 'modules/notifications/helpers/audience/translate', sentence: sentence, definitions: definitions, settings: settings
+  if proposal.valid
+    assign run_object = { "audience": proposal.filter, "channels": context.params.audience.channels, "campaign_id": context.params.audience.campaign_id }
+    function run = 'modules/notifications/commands/audience_runs/create', object: run_object, user_id: current_profile.user.id, definitions: definitions, settings: settings, inline: false
+    function shown = 'modules/notifications/helpers/audience_runs/page', run: run, page: 1
+    assign object = { "valid": true, "sentence": sentence, "filter": proposal.filter, "assumptions": proposal.assumptions, "provider": proposal.provider, "run": shown }
+  else
+    assign object = { "valid": false, "errors": { "sentence": proposal.errors } }
+  endif
+
+  render 'modules/notifications/api/response', object: object, key: null
+%}

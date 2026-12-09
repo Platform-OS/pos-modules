@@ -1,0 +1,44 @@
+{% doc %}
+  The admin's export and import page (pages notifications/admin/transfer):
+  a download of every changed text and rule
+  (api/notifications/v1/admin/export) and a form to paste one in. Texts
+  from modules/notifications/ui.admin.transfer.
+
+  @param {string} [data] - The pasted export, shown again when it was refused
+  @param {string} [message] - What was done
+  @param {object} [errors] - Why it was not done
+{% enddoc %}
+<div class="na-page-head">
+  <h1>{{ 'modules/notifications/ui.admin.transfer.title' | t }}</h1>
+</div>
+{% render 'modules/notifications/admin/messages', message: message, notes: null, errors: errors %}
+<div class="na-grid-2">
+  <section class="na-panel">
+    <div class="na-panel-head">
+      <div>
+        <h2>{{ 'modules/notifications/ui.admin.transfer.export_title' | t }}</h2>
+        <p class="na-muted">{{ 'modules/notifications/ui.admin.transfer.export_intro' | t }}</p>
+      </div>
+    </div>
+    <a class="na-btn na-btn-primary" href="/api/notifications/v1/admin/export" download="notifications-export.json">{{ 'modules/notifications/ui.admin.transfer.export' | t }}</a>
+  </section>
+
+  <section class="na-panel na-transfer">
+    <div class="na-panel-head">
+      <div>
+        <h2>{{ 'modules/notifications/ui.admin.transfer.import_title' | t }}</h2>
+        <p class="na-muted">{{ 'modules/notifications/ui.admin.transfer.import_intro' | t }}</p>
+      </div>
+    </div>
+    <form method="post" action="/notifications/admin/transfer">
+      <input type="hidden" name="authenticity_token" value="{{ context.authenticity_token }}">
+      <div class="na-field">
+        <label for="transfer-data">{{ 'modules/notifications/ui.admin.transfer.data' | t }}</label>
+        <textarea id="transfer-data" name="transfer[data]" required>{{ data }}</textarea>
+      </div>
+      <div class="na-actions">
+        <button type="submit" class="na-btn na-btn-primary">{{ 'modules/notifications/ui.admin.transfer.import' | t }}</button>
+      </div>
+    </form>
+  </section>
+</div>

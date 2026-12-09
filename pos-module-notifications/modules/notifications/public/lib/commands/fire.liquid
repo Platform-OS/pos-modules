@@ -1,0 +1,62 @@
+{% doc %}
+  Fires a notification trigger with the payload its trigger file
+  (app/lib/notifications/triggers/<key>.liquid) built: checks the payload
+  against the trigger's variables, then notifies every recipient its
+  effective rules name (an admin rule, else default_rules, plus the
+  required ones; modules/notifications/helpers/rules/effective) with the
+  admin's texts, else the default ones (modules/notifications/commands/send).
+  An unknown key, a missing variable key or a blank required variable
+  stops it: logged, nothing sent, returned with valid false and errors. A
+  null payload skips (valid, skipped true). Returns the object with
+  `results` (one per recipient, from commands/send) and `recipient_errors`
+  (unknown resolvers).
+
+  Call it only from the trigger file, which passes its own key; the
+  application calls the trigger file by its path.
+
+  @param {string} key - The trigger key, its file name
+  @param {object} [payload] - What the trigger file built; null skips the trigger
+  @param {string} [actor_user_id] - Who did what it is about, never notified
+  @param {object} [definitions] - modules/notifications/helpers/definitions; loaded when blank
+  @param {object} [settings] - modules/notifications/helpers/settings; loaded when blank (tests pass their own, e.g. without quiet hours)
+
+  @example
+  {% function result = 'modules/notifications/commands/fire', key: 'export_ready', payload: payload, actor_user_id: actor_user_id, definitions: definitions, settings: null %}
+{% enddoc %}
+{% liquid
+  if definitions == blank
+    function definitions = 'modules/notifications/helpers/definitions'
+  endif
+
+  function object = 'modules/notifications/commands/fire/build', key: key, payload: payload, actor_user_id: actor_user_id, triggers: definitions.triggers
+  function object = 'modules/notifications/commands/fire/check', object: object
+  unless object.valid
+    log object, type: 'ERROR: modules/notifications/commands/fire invalid object'
+    return object
+  endunless
+  if object.skipped
+    return object
+  endif
+
+  if settings == blank
+    function settings = 'modules/notifications/helpers/settings'
+  endif
+  assign trigger = definitions.triggers[object.key]
+  function rule_rows = 'modules/notifications/queries/rules/search', trigger_key: object.key, channel: null
+  function effective = 'modules/notifications/helpers/rules/effective', trigger: trigger, rows: rule_rows, channels: settings.channels
+  function admin_templates = 'modules/notifications/queries/templates/search', trigger_key: object.key, channel: null, locale: null
+  function found = 'modules/notifications/helpers/recipients', effective: effective, payload: object.payload, resolvers: definitions.recipients, channels: settings.channels
+  if found.errors.size > 0
+    log found.errors, type: 'ERROR: modules/notifications/commands/fire recipients'
+  endif
+
+  assign results = []
+  for recipient in found.recipients
+    function sent = 'modules/notifications/commands/send', trigger: trigger, payload: object.payload, recipient: recipient, actor_id: object.actor_id, definitions: definitions, settings: settings, admin_templates: admin_templates
+    assign results << sent
+  endfor
+  assign object.results = results
+  assign object.recipient_errors = found.errors
+
+  return object
+%}

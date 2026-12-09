@@ -1,0 +1,34 @@
+{% doc %}
+  Test trigger file (modules/notifications/tests/engine_test and the other
+  notification tests): builds the payload from its arguments and fires it
+  with modules/notifications/commands/fire under the given key, since the
+  tests register it as several triggers (test_trigger, urgent_trigger,
+  required_trigger). The payload is null when skip is true and has no
+  item.date when drop_date is true.
+
+  @param {string} key - The key the test registered it under
+  @param {string} item_id - The item's id; also the payload's record_id
+  @param {string} [item_name] - The item's name
+  @param {string} [item_date] - The item's date
+  @param {string} [url] - The payload's url
+  @param {object[]} [people] - What the people resolver returns
+  @param {object[]} [admins] - What the admins resolver returns
+  @param {boolean} [skip] - true: the payload is null
+  @param {boolean} [drop_date] - true: the item has no date key
+  @param {string} [actor_user_id] - Who did what it is about
+  @param {object} [definitions] - The test's definitions
+  @param {object} [settings] - The test's settings
+{% enddoc %}
+{% liquid
+  assign payload = null
+  unless skip
+    assign item = { "id": item_id, "name": item_name, "date": item_date }
+    if drop_date
+      assign item = { "id": item_id, "name": item_name }
+    endif
+    assign payload = { "item": item, "url": url, "record_id": item_id, "people": people, "admins": admins }
+  endunless
+
+  function result = 'modules/notifications/commands/fire', key: key, payload: payload, actor_user_id: actor_user_id, definitions: definitions, settings: settings
+  return result
+%}

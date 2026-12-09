@@ -1,0 +1,30 @@
+{% doc %}
+  The outcome of an admin action above a form: a message, notes (warnings)
+  and errors (`{ "<field>": [messages] }`).
+
+  @param {string} [message] - What was done
+  @param {string[]} [notes] - Warnings to show with it
+  @param {object} [errors] - Why it was not done
+{% enddoc %}
+{% if message != blank or notes != blank or errors != blank %}
+  <div class="na-stack">
+    {% if message != blank %}
+      <p class="na-alert na-alert-success" role="status">{{ message }}</p>
+    {% endif %}
+    {% for note in notes %}
+      <p class="na-alert na-alert-warning" role="status">{{ note }}</p>
+    {% endfor %}
+    {% if errors != blank %}
+      <div class="na-alert na-alert-error" role="alert">
+        <strong>{{ 'modules/notifications/ui.admin.not_done' | t }}</strong>
+        <ul>
+          {% for pair in errors %}
+            {% for error in pair[1] %}
+              <li>{{ error }}</li>
+            {% endfor %}
+          {% endfor %}
+        </ul>
+      </div>
+    {% endif %}
+  </div>
+{% endif %}

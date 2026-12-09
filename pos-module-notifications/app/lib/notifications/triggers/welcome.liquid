@@ -1,0 +1,39 @@
+---
+metadata:
+  label: "Welcome"
+  group: general
+  priority: p2
+  record_type: user
+  variables:
+    site.name: required
+  recipients: [user]
+  default_rules:
+    in_app: [user]
+    email: [user]
+    push: [user]
+    sms: []
+---
+{% doc %}
+  Example trigger: welcomes a new user. Returns the result of
+  modules/notifications/commands/fire.
+
+  @param {string} user_id - The new user
+  @param {string} [site_name] - The site's name in the texts; the instance host when blank
+  @param {string} [actor_user_id] - Who did what it is about, never notified
+  @param {object} [definitions] - modules/notifications/helpers/definitions; loaded when blank
+
+  @example
+  {% function result = 'notifications/triggers/welcome', user_id: user.id, site_name: null, actor_user_id: null, definitions: null %}
+{% enddoc %}
+{% liquid
+  assign name = site_name | default: context.location.host
+  assign payload = {
+    "site": { "name": name },
+    "user": { "id": user_id },
+    "url": "/notifications",
+    "record_id": user_id
+  }
+
+  function result = 'modules/notifications/commands/fire', key: 'welcome', payload: payload, actor_user_id: actor_user_id, definitions: definitions, settings: null
+  return result
+%}

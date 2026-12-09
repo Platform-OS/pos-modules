@@ -1,0 +1,50 @@
+{% doc %}
+  An audience run as the editor shows it, with one page of the matched
+  people (25 a page): the user module's profiles, or for a list used as it
+  is the list's rows: `{ id, campaign_id, audience, channels, run_state,
+  error, total, channel_counts, nobody, suppressed, unmatched,
+  unmatched_rows, created_at, finished_at, people: [{ user_id, email, name
+  }], page, total_pages }`. The stored list of every matched id, and the
+  imported list's rows, are not returned (audience.list keeps its counts
+  and skipped rows).
+
+  @param {object} run - From modules/notifications/queries/audience_runs/find
+  @param {number} [page] - Default 1
+
+  @example
+  {% function shown = 'modules/notifications/helpers/audience_runs/page', run: run, page: context.params.page %}
+{% enddoc %}
+{% liquid
+  assign none = []
+  assign per_page = 25
+  assign page = page | to_positive_integer: 1
+  assign total = run.run_total | plus: 0
+  assign total_pages = total | plus: 24 | divided_by: per_page
+  assign offset = page | minus: 1 | times: per_page
+  assign audience = run.audience
+  if audience.list != blank
+    if audience.list.mode == 'emails'
+      assign rows = audience.list.rows | default: none
+      assign shown_rows = rows | slice: offset, per_page
+      assign people = []
+      for row in shown_rows
+        assign person = { "user_id": null, "email": row.email, "name": row.full_name }
+        assign people << person
+      endfor
+    endif
+    assign list = audience.list | hash_merge: rows: none
+    assign audience = { "list": list }
+  endif
+  if audience.list.mode != 'emails'
+    assign all_ids = run.user_ids | default: none
+    assign ids = all_ids | slice: offset, per_page
+    function people = 'modules/notifications/queries/people/search', user_ids: ids, emails: null
+  endif
+  assign nobody = run.run_nobody | plus: 0
+  assign suppressed = run.run_suppressed | plus: 0
+  assign unmatched = run.run_unmatched | plus: 0
+  assign unmatched_rows = run.unmatched_rows | default: none
+  assign counts = run.channel_counts | default: {}
+  assign shown = { "id": run.id, "campaign_id": run.campaign_id, "audience": audience, "channels": run.run_channels, "run_state": run.run_state, "error": run.error, "total": total, "channel_counts": counts, "nobody": nobody, "suppressed": suppressed, "unmatched": unmatched, "unmatched_rows": unmatched_rows, "created_at": run.created_at, "finished_at": run.finished_at, "people": people, "page": page, "total_pages": total_pages }
+  return shown
+%}

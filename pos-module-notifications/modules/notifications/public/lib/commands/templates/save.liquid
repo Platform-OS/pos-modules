@@ -1,0 +1,43 @@
+{% doc %}
+  Saves an admin's text of a trigger for one channel and locale
+  (modules/notifications/notification_template), replacing the default
+  template file's text: HTML bodies (in_app, email) are sanitized with the
+  channel's allowlist and `removed` lists what was taken out; titles,
+  subjects, email headings and button labels and push or SMS texts are
+  plain. A placeholder that is not a variable of the trigger is refused; an
+  optional one without a default fallback is only listed in `no_fallback`.
+  The change is logged (modules/notifications/commands/changes/log).
+  Returns the template with `valid`, `removed` and `no_fallback`, or the
+  invalid object.
+
+  @param {object} object - `{ trigger_key, channel, locale, title, body, heading, button }`; locale defaults to settings.default_locale; heading and button are for email
+  @param {string} [user_id] - Who saves it
+  @param {object} [definitions] - modules/notifications/helpers/definitions; loaded when blank
+  @param {string} [action] - save (default) or import, for the change log
+
+  @example
+  {% function object = 'modules/notifications/commands/templates/save', object: context.params.template, user_id: current_profile.user.id, definitions: null, action: null %}
+{% enddoc %}
+{% liquid
+  function object = 'modules/notifications/commands/templates/save/build', object: object, user_id: user_id, definitions: definitions
+  function object = 'modules/notifications/commands/templates/save/check', object: object
+  unless object.valid
+    log object, type: 'ERROR: modules/notifications/commands/templates/save invalid object'
+    return object
+  endunless
+
+  assign args = { "id": object.id, "trigger_key": object.trigger_key, "channel": object.channel, "locale": object.locale, "title": object.title, "body": object.body, "heading": object.heading, "button": object.button, "updated_by": object.updated_by }
+  if object.id == blank
+    function record = 'modules/core/commands/execute', mutation_name: 'modules/notifications/templates/create', object: args, selection: 'record'
+  else
+    function record = 'modules/core/commands/execute', mutation_name: 'modules/notifications/templates/update', object: args, selection: 'record'
+  endif
+
+  assign after = { "title": record.title, "body": record.body, "heading": record.heading, "button": record.button }
+  assign change_action = action | default: 'save'
+  function _ = 'modules/notifications/commands/changes/log', kind: 'template', trigger_key: object.trigger_key, channel: object.channel, locale: object.locale, action: change_action, before: object.before, after: after, user_id: object.updated_by
+
+  assign extra = { "valid": true, "removed": object.removed, "no_fallback": object.no_fallback }
+  assign record = record | hash_merge: extra
+  return record
+%}

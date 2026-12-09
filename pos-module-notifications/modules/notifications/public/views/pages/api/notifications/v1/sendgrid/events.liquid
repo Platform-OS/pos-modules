@@ -1,0 +1,35 @@
+---
+slug: api/notifications/v1/sendgrid/events
+method: post
+layout: ''
+---
+{% doc %}
+  SendGrid's Event Webhook (SendGrid: Settings > Mail Settings > Event
+  Webhook): a JSON array of events, applied to the delivery log
+  (modules/notifications/commands/sendgrid/events). The URL carries token,
+  the HMAC of "sendgrid-events" with the constant
+  modules/notifications/SIGNING_SECRET; a missing or wrong token gets 403,
+  a body that is not an array 400. No CSRF check: SendGrid posts without a
+  session, so the token protects it.
+{% enddoc %}
+{% liquid
+  assign allowed = false
+  assign secret = context.constants['modules/notifications/SIGNING_SECRET']
+  if secret != blank
+    assign expected = 'sendgrid-events' | compute_hmac: secret
+    if context.params.token == expected
+      assign allowed = true
+    endif
+  endif
+  unless allowed
+    response_status 403
+    echo 'Forbidden'
+    break
+  endunless
+
+  function result = 'modules/notifications/commands/sendgrid/events', events: context.params._json, settings: null
+  unless result.valid
+    response_status 400
+  endunless
+  echo result | json
+%}

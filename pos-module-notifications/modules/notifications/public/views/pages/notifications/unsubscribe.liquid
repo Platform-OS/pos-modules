@@ -1,0 +1,19 @@
+---
+slug: notifications/unsubscribe
+layout: modules/notifications/application
+---
+{% doc %}
+  Where a campaign email's unsubscribe link leads (u, e, s from
+  modules/notifications/helpers/campaigns/unsubscribe_url): a button that
+  posts the link (pages notifications/unsubscribe_confirm). Opening the page
+  changes nothing, so mail scanners that follow links unsubscribe nobody.
+  An invalid link gets 400 and says so. Anyone; the signature protects it.
+{% enddoc %}
+{% liquid
+  function settings = 'modules/notifications/helpers/settings'
+  function valid = 'modules/notifications/helpers/campaigns/unsubscribe_url', user_id: context.params.u, email: context.params.e, settings: settings, signature: context.params.s, verify: true
+  unless valid
+    response_status 400
+  endunless
+%}
+{% render 'modules/notifications/unsubscribe', user_id: context.params.u, email: context.params.e, signature: context.params.s, valid: valid, done: false %}

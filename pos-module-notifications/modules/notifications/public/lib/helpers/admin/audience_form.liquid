@@ -1,0 +1,38 @@
+{% doc %}
+  An audience filter as the admin's campaign editor shows it: `{ match,
+  values, records_json }`. match is all or any; values the chosen values of
+  each registered field condition at the top level; records_json every
+  other top-level condition (conditions on the data and groups) as a JSON
+  list.
+
+  @param {object} [filter] - `{ all: [...] }` or `{ any: [...] }`
+
+  @example
+  {% function shown = 'modules/notifications/helpers/admin/audience_form', filter: campaign.audience %}
+{% enddoc %}
+{% liquid
+  assign none = []
+  assign match = 'all'
+  assign conditions = filter.all
+  if filter.all == blank and filter.any != blank
+    assign match = 'any'
+    assign conditions = filter.any
+  endif
+  assign conditions = conditions | default: none
+
+  assign values = {}
+  assign others = []
+  for condition in conditions
+    if condition.type == 'records' or condition.type == 'group'
+      assign others << condition
+    else
+      assign values[condition.field] = condition.value
+    endif
+  endfor
+  assign records_json = ''
+  if others.size > 0
+    assign records_json = others | json
+  endif
+  assign result = { "match": match, "values": values, "records_json": records_json }
+  return result
+%}

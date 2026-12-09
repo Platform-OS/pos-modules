@@ -1,0 +1,81 @@
+{% doc %}
+  Admin rules with test definitions (rolled back): without a rule a
+  trigger's default_rules apply and its required resolvers always do; a
+  rule may not drop a required resolver, switch off a channel that has
+  one, or name a resolver the trigger does not list; a rule switching a
+  channel off stops it for that trigger's recipients; coverage tells when
+  nobody would be reached; reset restores the default and every change is
+  logged.
+
+  @param {object} contract - test contract passed in by the modules/tests runner
+{% enddoc %}
+{% liquid
+  echo '=== notification rules ==='
+
+  assign trigger_metadata = { "label": "Test", "group": "test_group", "variables": { "item.id": "required", "url": "required" }, "recipients": ["people", "admins"], "default_rules": { "in_app": ["people"], "email": ["people"], "push": [] }, "required": { "email": ["admins"] } }
+  assign in_app_title = 'Item #{{ item.id }}'
+  assign templates = { "test_trigger/en": { "key": "test_trigger/en", "metadata": { "in_app": { "title": in_app_title, "body": "Body" } } } }
+  assign definitions = {
+    "triggers": { "test_trigger": { "key": "test_trigger", "path": "modules/notifications/tests/fixtures/trigger", "metadata": trigger_metadata } },
+    "recipients": {
+      "people": { "key": "people", "path": "modules/notifications/tests/fixtures/people", "metadata": {} },
+      "admins": { "key": "admins", "path": "modules/notifications/tests/fixtures/admins", "metadata": {} }
+    },
+    "groups": {},
+    "templates": templates
+  }
+  function settings = 'modules/notifications/helpers/settings'
+  assign trigger = definitions.triggers.test_trigger
+  assign none = []
+  assign s = 8 | random_string | downcase
+  assign admin_id = 'rules-admin-' | append: s
+
+  function effective = 'modules/notifications/helpers/rules/effective', trigger: trigger, rows: none, channels: settings.channels
+  assign given = effective.in_app.resolvers | join: ','
+  function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'default_in_app', given: given, expected: 'people'
+  assign given = effective.email.resolvers | join: ','
+  function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'default_email_with_required', given: given, expected: 'people,admins'
+  function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'default_not_customized', given: effective.email.customized, expected: false
+
+  transaction
+    assign object = { "trigger_key": "test_trigger", "channel": "email", "enabled": "true", "resolvers": ["people"] }
+    function saved = 'modules/notifications/commands/rules/save', object: object, user_id: admin_id, definitions: definitions, action: null
+    function contract = 'modules/tests/assertions/not_valid_object', contract: contract, field_name: 'required_kept', object: saved
+    assign object = { "trigger_key": "test_trigger", "channel": "email", "enabled": "false", "resolvers": [] }
+    function saved = 'modules/notifications/commands/rules/save', object: object, user_id: admin_id, definitions: definitions, action: null
+    function contract = 'modules/tests/assertions/not_valid_object', contract: contract, field_name: 'required_channel_stays_on', object: saved
+    assign object = { "trigger_key": "test_trigger", "channel": "push", "enabled": "true", "resolvers": "people,nope" }
+    function saved = 'modules/notifications/commands/rules/save', object: object, user_id: admin_id, definitions: definitions, action: null
+    function contract = 'modules/tests/assertions/not_valid_object', contract: contract, field_name: 'unlisted_resolver_refused', object: saved
+
+    assign object = { "trigger_key": "test_trigger", "channel": "in_app", "enabled": "false", "resolvers": ["people"] }
+    function saved = 'modules/notifications/commands/rules/save', object: object, user_id: admin_id, definitions: definitions, action: null
+    function contract = 'modules/tests/assertions/valid_object', contract: contract, field_name: 'in_app_off_saved', object: saved
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'still_reaches_somebody', given: saved.reaches_anybody, expected: true
+
+    # the rule applies when the trigger fires: Ann gets the email, no in-app
+    assign ann = { "user_id": "930401", "email": "e2e-rules-ann@example.com", "name": "Ann" }
+    assign people = [ann]
+    assign admins = []
+    function fired = 'modules/notifications/tests/fixtures/trigger', key: 'test_trigger', item_id: '7', item_name: null, item_date: null, url: '/items/7', people: people, admins: admins, skip: false, drop_date: false, actor_user_id: null, definitions: definitions, settings: null
+    assign channels = fired.results.first.channels | join: ','
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'in_app_off_applies', given: channels, expected: 'email'
+
+    assign nobody = { "in_app": { "resolvers": [] }, "email": { "resolvers": [] } }
+    function coverage = 'modules/notifications/helpers/rules/coverage', effective: nobody
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'reaches_nobody', given: coverage.reaches_anybody, expected: false
+
+    function reset = 'modules/notifications/commands/rules/reset', trigger_key: 'test_trigger', channel: 'in_app', user_id: admin_id
+    function contract = 'modules/tests/assertions/valid_object', contract: contract, field_name: 'reset', object: reset
+    function rows = 'modules/notifications/queries/rules/search', trigger_key: 'test_trigger', channel: null
+    function effective = 'modules/notifications/helpers/rules/effective', trigger: trigger, rows: rows, channels: settings.channels
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'reset_back_to_default', given: effective.in_app.enabled, expected: true
+    function changes = 'modules/notifications/queries/changes/search', trigger_key: 'test_trigger', page: 1, limit: 10
+    assign actions = changes.results | map: 'action' | join: ','
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'changes_logged', given: actions, expected: 'reset,save'
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'change_after', given: changes.results.last.after.enabled, expected: false
+    rollback
+  endtransaction
+
+  echo '=== done ==='
+%}

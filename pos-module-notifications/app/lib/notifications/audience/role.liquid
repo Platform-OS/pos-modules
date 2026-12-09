@@ -1,0 +1,32 @@
+---
+metadata:
+  label: "Role"
+  description: "Users who have any of the chosen roles."
+  operators: [in]
+  values:
+    - { value: member, label: "Members" }
+    - { value: admin, label: "Admins" }
+    - { value: superadmin, label: "Superadmins" }
+---
+{% doc %}
+  Example campaign audience field: the ids of the users whose profile has
+  any of the roles (operator in, the only one), 500 a page.
+
+  @param {string[]} value - The roles
+{% enddoc %}
+{% liquid
+  assign user_ids = []
+  for page in (1..200)
+    # platformos-check-disable NestedGraphQLQuery
+    graphql r = 'notifications/profiles_with_roles', roles: value, page: page
+    # platformos-check-enable NestedGraphQLQuery
+    for profile in r.records.results
+      assign user_ids << profile.user_id
+    endfor
+    unless r.records.has_next_page
+      break
+    endunless
+  endfor
+  assign user_ids = user_ids | uniq
+  return user_ids
+%}

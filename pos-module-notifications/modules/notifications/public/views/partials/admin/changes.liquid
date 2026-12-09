@@ -1,0 +1,81 @@
+{% doc %}
+  The admin's change log (pages notifications/admin/changes): every change
+  to texts and rules, newest first, with what was there before and after,
+  optionally of one trigger. Texts from modules/notifications/ui.admin.changes.
+
+  @param {object} changes - From modules/notifications/queries/changes/search
+  @param {string} [trigger_key] - The trigger the log is limited to
+  @param {number} page - The page shown
+{% enddoc %}
+{% liquid
+  assign filter = ''
+  if trigger_key != blank
+    assign filter = '&trigger_key=' | append: trigger_key
+  endif
+  assign newer = page | minus: 1
+  assign older = page | plus: 1
+%}
+<div class="na-page-head">
+  <h1>{{ 'modules/notifications/ui.admin.changes.title' | t }}</h1>
+  <p class="na-muted">
+    {{ 'modules/notifications/ui.admin.changes.intro' | t }}
+    {% if trigger_key != blank %}
+      <code class="na-code">{{ trigger_key }}</code> &middot; <a href="/notifications/admin/changes">{{ 'modules/notifications/ui.admin.changes.all' | t }}</a>
+    {% endif %}
+  </p>
+</div>
+<section class="na-panel">
+  {% if changes.results.size == 0 %}
+    <p class="na-muted">{{ 'modules/notifications/ui.admin.changes.none' | t }}</p>
+  {% else %}
+    <div class="na-table-wrap">
+      <table class="na-table">
+        <thead>
+          <tr>
+            <th scope="col">{{ 'modules/notifications/ui.admin.changes.when' | t }}</th>
+            <th scope="col">{{ 'modules/notifications/ui.admin.changes.change' | t }}</th>
+            <th scope="col">{{ 'modules/notifications/ui.admin.changes.notification' | t }}</th>
+            <th scope="col">{{ 'modules/notifications/ui.admin.changes.channel' | t }}</th>
+            <th scope="col">{{ 'modules/notifications/ui.admin.changes.by' | t }}</th>
+            <th scope="col"><span class="na-sr">{{ 'modules/notifications/ui.admin.changes.details' | t }}</span></th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for change in changes.results %}
+            {% liquid
+              assign channel_key = 'modules/notifications/ui.channels.' | append: change.channel
+              assign kind_key = 'modules/notifications/ui.admin.changes.kinds.' | append: change.kind
+              assign action_key = 'modules/notifications/ui.admin.changes.actions.' | append: change.action
+            %}
+            <tr>
+              <td style="white-space: nowrap;">{{ change.created_at | to_time | date: '%b %-d, %Y %-I:%M %p' }}</td>
+              <td>{{ action_key | t }} {{ kind_key | t }}</td>
+              <td><a href="/notifications/admin/changes?trigger_key={{ change.trigger_key }}">{{ change.trigger_key }}</a></td>
+              <td>{{ channel_key | t }}{% if change.locale != blank %} <span class="na-muted">({{ change.locale }})</span>{% endif %}</td>
+              <td class="na-muted">{{ change.user_id }}</td>
+              <td>
+                <details>
+                  <summary>{{ 'modules/notifications/ui.admin.changes.details' | t }}</summary>
+                  <p class="na-muted" style="margin-top: .5rem;">{{ 'modules/notifications/ui.admin.changes.before' | t }}</p>
+                  <pre>{{ change.before | json }}</pre>
+                  <p class="na-muted" style="margin-top: .5rem;">{{ 'modules/notifications/ui.admin.changes.after' | t }}</p>
+                  <pre>{{ change.after | json }}</pre>
+                </details>
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% if changes.has_previous_page or changes.has_next_page %}
+      <div class="na-actions" style="margin-top: 1rem;">
+        {% if changes.has_previous_page %}
+          <a class="na-btn na-btn-small" href="/notifications/admin/changes?page={{ newer }}{{ filter }}">{{ 'modules/notifications/ui.inbox.newer' | t }}</a>
+        {% endif %}
+        {% if changes.has_next_page %}
+          <a class="na-btn na-btn-small" href="/notifications/admin/changes?page={{ older }}{{ filter }}">{{ 'modules/notifications/ui.inbox.older' | t }}</a>
+        {% endif %}
+      </div>
+    {% endif %}
+  {% endif %}
+</section>

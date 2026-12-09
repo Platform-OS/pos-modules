@@ -1,0 +1,75 @@
+{% doc %}
+  Sends a campaign to the admin editing it, on each of its channels, with
+  "[Test] " before the title and the subject, whatever their preferences
+  say. Nothing goes into the delivery log. Email goes through SendGrid
+  (commands/email/sendgrid; in sandbox mode when settings.sendgrid_sandbox).
+  Returns `{ valid, sent: { in_app, push, email } }` or `{ valid: false,
+  sent, errors }`.
+
+  @param {object} campaign - From modules/notifications/queries/campaigns/find
+  @param {string} user_id - The admin
+  @param {object} [settings] - modules/notifications/helpers/settings; loaded when blank
+
+  @example
+  {% function object = 'modules/notifications/commands/campaigns/test_send', campaign: campaign, user_id: current_profile.user.id, settings: null %}
+{% enddoc %}
+{% liquid
+  if settings == blank
+    function settings = 'modules/notifications/helpers/settings'
+  endif
+  function people = 'modules/notifications/queries/people/search', user_ids: [user_id]
+  assign person = people.first
+  if person == blank
+    assign result = { "valid": false, "errors": { "base": ["You have no profile to send the test to."] } }
+    log result, type: 'ERROR: modules/notifications/commands/campaigns/test_send invalid object'
+    return result
+  endif
+
+  function unsubscribe_url = 'modules/notifications/helpers/campaigns/unsubscribe_url', user_id: person.user_id, email: person.email, settings: settings, signature: null, verify: false
+  assign recipient = { "first_name": person.name, "full_name": person.full_name, "email": person.email, "unsubscribe_url": unsubscribe_url }
+  function rendered = 'modules/notifications/helpers/campaigns/render', campaign: campaign, recipient: recipient, settings: settings
+
+  assign sent = { "in_app": false, "push": false, "email": false }
+  assign errors = []
+  assign notification_id = null
+  if campaign.campaign_channels contains 'in_app'
+    assign title = '[Test] ' | append: rendered.in_app.title
+    assign args = { "recipient_id": person.user_id, "notification_type": "campaign", "notification_group": settings.campaign_group, "title": title, "body": rendered.in_app.body, "body_html": rendered.in_app.body_html, "url": rendered.in_app.url, "record_type": "campaign", "record_id": campaign.id, "actor_id": user_id }
+    function notification = 'modules/core/commands/execute', mutation_name: 'modules/notifications/notifications/create', object: args, selection: 'record'
+    assign notification_id = notification.id
+    function _ = 'modules/notifications/commands/announce', user_id: person.user_id, notification: notification, channel_name: settings.websocket_channel
+    assign sent.in_app = true
+  endif
+
+  if campaign.campaign_channels contains 'push'
+    assign title = '[Test] ' | append: rendered.push.title
+    assign push_payload = { "title": title, "body": rendered.push.body, "url": rendered.push.url, "tag": "test", "notification_id": notification_id }
+    function _ = 'modules/push_notifications/commands/notifications/broadcast', user_ids: [person.user_id], payload: push_payload, ttl: null, urgency: null
+    assign sent.push = true
+  endif
+
+  if campaign.campaign_channels contains 'email'
+    if person.email == blank
+      assign errors << 'You have no email address to send the test to.'
+    else
+      assign subject = '[Test] ' | append: rendered.email.subject
+      assign none = {}
+      assign personalization = { "to_email": person.email, "to_name": person.full_name, "substitutions": none, "unsubscribe_url": unsubscribe_url, "custom_args": none }
+      assign message = { "from": settings.campaign_from, "from_name": null, "subject": subject, "html": rendered.email.html, "text": rendered.email.text, "personalizations": [personalization], "sandbox": settings.sendgrid_sandbox, "category": "campaign_test" }
+      function emailed = 'modules/notifications/commands/email/sendgrid', object: message
+      if emailed.valid
+        assign sent.email = true
+      else
+        assign errors = errors | concat: emailed.errors
+      endif
+    endif
+  endif
+
+  if errors.size > 0
+    assign result = { "valid": false, "sent": sent, "errors": { "base": errors } }
+    log result, type: 'ERROR: modules/notifications/commands/campaigns/test_send invalid object'
+  else
+    assign result = { "valid": true, "sent": sent }
+  endif
+  return result
+%}

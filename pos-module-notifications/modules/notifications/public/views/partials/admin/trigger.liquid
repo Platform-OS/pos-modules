@@ -1,0 +1,285 @@
+{% doc %}
+  The admin's trigger page (pages notifications/admin/triggers/:key): who
+  gets it per channel (a card and form per channel, posted to .../rules)
+  and its text for one locale and channel (posted to .../templates with
+  commit save, preview, test_send or reset). In-app and email texts are
+  edited in Quill (layout modules/notifications/admin), the others in a
+  text field; placeholder buttons insert `{{ path }}` where the cursor was.
+  Previews render in sandboxed frames. Texts from
+  modules/notifications/ui.admin.
+
+  @param {object} trigger - From modules/notifications/helpers/admin/trigger
+  @param {string} locale - The locale whose text is edited
+  @param {string} channel - The channel whose text is edited
+  @param {object} [draft] - The posted text, shown instead of the saved one
+  @param {object} [preview] - From modules/notifications/helpers/templates/preview
+  @param {string} [message] - What was done
+  @param {string[]} [notes] - Warnings to show with it
+  @param {object} [errors] - Why it was not done
+{% enddoc %}
+{% liquid
+  assign saved = trigger.texts[locale][channel]
+  assign text = draft | default: saved
+  assign html_channels = ["in_app", "email"]
+  assign html = false
+  if html_channels contains channel
+    assign html = true
+  endif
+  assign changed_on = saved.updated_at | to_time | date: '%b %-d, %Y'
+  assign base = '/notifications/admin/triggers/' | append: trigger.key
+  assign described = trigger.recipients | map: 'description' | array_compact
+%}
+<div class="na-page-head">
+  <a class="na-back" href="/notifications/admin">&larr; {{ 'modules/notifications/ui.admin.back' | t }}</a>
+  <h1>{{ trigger.label }}</h1>
+  <p class="na-muted">{{ trigger.group.label }} &middot; <code class="na-code">{{ trigger.key }}</code></p>
+</div>
+{% render 'modules/notifications/admin/messages', message: message, notes: notes, errors: errors %}
+
+<section class="na-panel" aria-labelledby="rules-title">
+  <div class="na-panel-head">
+    <div>
+      <h2 id="rules-title">{{ 'modules/notifications/ui.admin.rules.title' | t }}</h2>
+      <p class="na-muted">{{ 'modules/notifications/ui.admin.rules.intro' | t }}</p>
+    </div>
+  </div>
+  {% if trigger.coverage.reaches_anybody == false %}
+    <p class="na-alert na-alert-warning" role="alert" style="margin-bottom: 1rem;">{{ 'modules/notifications/ui.admin.rules.reaches_nobody' | t }}</p>
+  {% endif %}
+  <div class="na-rules">
+    {% for rule_channel in trigger.channels %}
+      {% liquid
+        assign rule = trigger.rules[rule_channel]
+        assign label_key = 'modules/notifications/ui.channels.' | append: rule_channel
+        assign locked = false
+        if rule.required.size > 0
+          assign locked = true
+        endif
+      %}
+      <form method="post" action="{{ base }}/rules">
+        <input type="hidden" name="authenticity_token" value="{{ context.authenticity_token }}">
+        <input type="hidden" name="rule[trigger_key]" value="{{ trigger.key }}">
+        <input type="hidden" name="rule[channel]" value="{{ rule_channel }}">
+        <fieldset class="na-rule" aria-labelledby="rule-{{ rule_channel }}">
+          <div class="na-rule-head">
+            <h3 id="rule-{{ rule_channel }}">
+              {{ label_key | t }}
+              {% if rule.customized %}<span class="na-chip na-chip-changed">{{ 'modules/notifications/ui.admin.customized' | t }}</span>{% endif %}
+            </h3>
+            <label class="na-switch">
+              {% if locked %}
+                <input type="hidden" name="rule[enabled]" value="true">
+                <input type="checkbox" checked disabled>
+              {% else %}
+                <input type="hidden" name="rule[enabled]" value="false">
+                <input type="checkbox" name="rule[enabled]" value="true" {% if rule.enabled %}checked{% endif %}>
+              {% endif %}
+              {{ 'modules/notifications/ui.admin.rules.enabled' | t }}
+            </label>
+          </div>
+          {% for recipient in trigger.recipients %}
+            <label class="na-check">
+              {% if rule.required contains recipient.key %}
+                <input type="hidden" name="rule[resolvers][]" value="{{ recipient.key }}">
+                <input type="checkbox" checked disabled>
+                <span>{{ recipient.label }} <span class="na-muted">({{ 'modules/notifications/ui.admin.rules.required' | t }})</span></span>
+              {% else %}
+                <input type="checkbox" name="rule[resolvers][]" value="{{ recipient.key }}" {% if rule.resolvers contains recipient.key %}checked{% endif %}>
+                <span>{{ recipient.label }}</span>
+              {% endif %}
+            </label>
+          {% endfor %}
+          <div class="na-actions na-actions-end">
+            <button type="submit" name="commit" value="save" class="na-btn na-btn-small">{{ 'modules/notifications/ui.admin.rules.save' | t }}</button>
+            {% if rule.customized %}
+              <button type="submit" name="commit" value="reset" class="na-btn na-btn-small na-btn-quiet">{{ 'modules/notifications/ui.admin.reset' | t }}</button>
+            {% endif %}
+          </div>
+        </fieldset>
+      </form>
+    {% endfor %}
+  </div>
+  {% if described.size > 0 %}
+    <dl class="na-recipients">
+      {% for recipient in trigger.recipients %}
+        {% if recipient.description != blank %}
+          <div><dt>{{ recipient.label }}</dt><dd>{{ recipient.description }}</dd></div>
+        {% endif %}
+      {% endfor %}
+    </dl>
+  {% endif %}
+</section>
+
+<section class="na-panel" id="texts" aria-labelledby="texts-title">
+  <div class="na-panel-head">
+    <div>
+      <h2 id="texts-title">{{ 'modules/notifications/ui.admin.texts.title' | t }}</h2>
+      {% if saved.customized %}
+        <p class="na-muted">{{ 'modules/notifications/ui.admin.texts.customized' | t: date: changed_on }}</p>
+      {% endif %}
+    </div>
+    {% if trigger.locales.size > 1 %}
+      <nav class="na-segmented" aria-label="{{ 'modules/notifications/ui.admin.texts.locale' | t }}">
+        {% for item in trigger.locales %}
+          {% if item == locale %}<span aria-current="page">{{ item }}</span>{% else %}<a href="{{ base }}?locale={{ item }}&channel={{ channel }}#texts">{{ item }}</a>{% endif %}
+        {% endfor %}
+      </nav>
+    {% endif %}
+  </div>
+  <nav class="na-tabs" aria-label="{{ 'modules/notifications/ui.admin.texts.channel' | t }}">
+    {% for item in trigger.channels %}
+      {% assign item_key = 'modules/notifications/ui.channels.' | append: item %}
+      {% if item == channel %}<span aria-current="page">{{ item_key | t }}</span>{% else %}<a href="{{ base }}?locale={{ locale }}&channel={{ item }}#texts">{{ item_key | t }}</a>{% endif %}
+    {% endfor %}
+  </nav>
+
+  <form method="post" action="{{ base }}/templates#texts" data-notifications-editor>
+    <input type="hidden" name="authenticity_token" value="{{ context.authenticity_token }}">
+    <input type="hidden" name="template[trigger_key]" value="{{ trigger.key }}">
+    <input type="hidden" name="template[channel]" value="{{ channel }}">
+    <input type="hidden" name="template[locale]" value="{{ locale }}">
+
+    {% unless channel == 'sms' %}
+      <div class="na-field">
+        <label for="template-title">
+          {% if channel == 'email' %}{{ 'modules/notifications/ui.admin.texts.subject' | t }}{% else %}{{ 'modules/notifications/ui.admin.texts.title_field' | t }}{% endif %}
+        </label>
+        <input type="text" id="template-title" name="template[title]" value="{{ text.title }}">
+        {% unless channel == 'in_app' %}<span class="na-hint">{{ 'modules/notifications/ui.admin.texts.falls_back' | t }}</span>{% endunless %}
+      </div>
+    {% endunless %}
+    {% if channel == 'email' %}
+      <div class="na-field">
+        <label for="template-heading">{{ 'modules/notifications/ui.admin.texts.heading' | t }}</label>
+        <input type="text" id="template-heading" name="template[heading]" value="{{ text.heading }}">
+        <span class="na-hint">{{ 'modules/notifications/ui.admin.texts.heading_hint' | t }}</span>
+      </div>
+    {% endif %}
+    <div class="na-field">
+      <label for="template-body">{{ 'modules/notifications/ui.admin.texts.body' | t }}</label>
+      {% if html %}
+        <input type="hidden" id="template-body" name="template[body]" value="{{ text.body }}" data-editor-input>
+        <div class="na-editor"><div data-editor></div></div>
+      {% else %}
+        <textarea id="template-body" name="template[body]" rows="4">{{ text.body }}</textarea>
+      {% endif %}
+      {% if channel == 'email' %}
+        <span class="na-hint">{{ 'modules/notifications/ui.admin.texts.notice_hint' | t }}</span>
+      {% elsif channel != 'in_app' %}
+        <span class="na-hint">{{ 'modules/notifications/ui.admin.texts.falls_back' | t }}</span>
+      {% endif %}
+    </div>
+    {% if channel == 'email' %}
+      <div class="na-field">
+        <label for="template-button">{{ 'modules/notifications/ui.admin.texts.button' | t }}</label>
+        <input type="text" id="template-button" name="template[button]" value="{{ text.button }}">
+        <span class="na-hint">{{ 'modules/notifications/ui.admin.texts.button_hint' | t }}</span>
+      </div>
+    {% endif %}
+
+    <fieldset class="na-placeholders">
+      <legend class="na-label">{{ 'modules/notifications/ui.admin.texts.placeholders' | t }}</legend>
+      <p class="na-hint">{{ 'modules/notifications/ui.admin.texts.placeholders_hint' | t }}</p>
+      <div class="na-chips">
+        {% for variable in trigger.variables %}
+          {% unless variable.html and html == false %}
+            {% liquid
+              assign optional = false
+              if variable.required == false and variable.builtin == false
+                assign optional = true
+              endif
+            %}
+            <button type="button" class="na-placeholder{% if optional %} na-placeholder-optional{% endif %}" data-placeholder="{{ variable.path }}">
+              {{ variable.path }}{% if optional %} <small>{{ 'modules/notifications/ui.admin.texts.optional' | t }}</small>{% endif %}{% if variable.html %} <small>HTML</small>{% endif %}
+            </button>
+          {% endunless %}
+        {% endfor %}
+      </div>
+    </fieldset>
+
+    <div class="na-actions">
+      <button type="submit" name="commit" value="save" class="na-btn na-btn-primary">{{ 'modules/notifications/ui.admin.texts.save' | t }}</button>
+      <button type="submit" name="commit" value="preview" class="na-btn">{{ 'modules/notifications/ui.admin.texts.preview' | t }}</button>
+      {% unless channel == 'sms' %}
+        <button type="submit" name="commit" value="test_send" class="na-btn">{{ 'modules/notifications/ui.admin.texts.test_send' | t }}</button>
+      {% endunless %}
+      <span class="na-spacer"></span>
+      {% if saved.customized %}
+        <button type="submit" name="commit" value="reset" class="na-btn na-btn-quiet">{{ 'modules/notifications/ui.admin.reset' | t }}</button>
+      {% endif %}
+    </div>
+  </form>
+</section>
+
+{% if preview != blank %}
+  <section class="na-panel" id="preview" aria-labelledby="preview-title">
+    <div class="na-panel-head">
+      <h2 id="preview-title">{{ 'modules/notifications/ui.admin.texts.preview' | t }}</h2>
+    </div>
+    {% if preview.unknown.size > 0 %}
+      {% assign unknown = preview.unknown | join: ', ' %}
+      <p class="na-alert na-alert-error" role="alert" style="margin-bottom: 1rem;">{{ 'modules/notifications/ui.admin.texts.unknown' | t: list: unknown }}</p>
+    {% endif %}
+    <div class="na-grid-2">
+      {% assign variants = 'filled,empty' | split: ',' %}
+      {% for variant in variants %}
+        {% liquid
+          assign shown = preview[variant]
+          assign variant_key = 'modules/notifications/ui.admin.texts.preview_' | append: variant
+        %}
+        <div class="na-preview">
+          <h3>{{ variant_key | t }}</h3>
+          {% if shown.title != blank %}<p class="na-preview-title">{{ shown.title }}</p>{% endif %}
+          {% if html %}
+            <iframe title="{{ variant_key | t }}" sandbox srcdoc="{{ shown.body }}"></iframe>
+          {% else %}
+            <p class="na-preview-text">{{ shown.text | default: shown.body }}</p>
+          {% endif %}
+        </div>
+      {% endfor %}
+    </div>
+  </section>
+{% endif %}
+{% raw %}
+<script>
+  window.addEventListener('DOMContentLoaded', function () {
+    var form = document.querySelector('[data-notifications-editor]');
+    if (!form) return;
+    var input = form.querySelector('[data-editor-input]');
+    var holder = form.querySelector('[data-editor]');
+    var quill = null;
+    var last = null;
+    var range = null;
+    if (holder && window.Quill) {
+      quill = new window.Quill(holder, {
+        theme: 'snow',
+        modules: { toolbar: [['bold', 'italic', 'underline'], ['link'], [{ list: 'ordered' }, { list: 'bullet' }], ['clean']] }
+      });
+      quill.clipboard.dangerouslyPasteHTML(input.value || '');
+      quill.on('editor-change', function () { var r = quill.getSelection(); if (r) { last = 'editor'; range = r; } });
+      form.addEventListener('submit', function () {
+        // getSemanticHTML writes spaces as &nbsp; and quotes as &quot; or &#39;, which would break
+        // {{ placeholders }} and the arguments of their filters
+        var html = quill.getLength() > 1 ? quill.getSemanticHTML().replace(/&nbsp;/g, ' ') : '';
+        input.value = html.replace(/\{\{[\s\S]*?\}\}/g, function (tag) { return tag.replace(/&quot;/g, '"').replace(/&#39;/g, "'"); });
+      });
+    }
+    form.addEventListener('focusin', function (event) {
+      if (event.target.matches('input[type="text"], textarea')) last = event.target;
+    });
+    form.querySelectorAll('[data-placeholder]').forEach(function (button) {
+      button.addEventListener('click', function () {
+        var text = '{{ ' + button.getAttribute('data-placeholder') + ' }}';
+        if (quill && (last === 'editor' || last === null)) {
+          var at = range ? range.index : quill.getLength() - 1;
+          quill.insertText(at, text, 'user');
+          quill.setSelection(at + text.length, 0, 'user');
+        } else if (last) {
+          last.setRangeText(text, last.selectionStart, last.selectionEnd, 'end');
+          last.focus();
+        }
+      });
+    });
+  });
+</script>
+{% endraw %}

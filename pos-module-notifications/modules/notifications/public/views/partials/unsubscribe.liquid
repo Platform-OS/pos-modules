@@ -1,0 +1,30 @@
+{% doc %}
+  The unsubscribe page's body (pages notifications/unsubscribe and
+  unsubscribe_confirm): the confirmation form, that it is done, or that the
+  link is not valid. Texts from modules/notifications/ui.unsubscribe.
+
+  @param {string} [user_id] - The link's user (u)
+  @param {string} [email] - The link's address (e)
+  @param {string} [signature] - The link's signature (s)
+  @param {boolean} valid - Whether the link is valid
+  @param {boolean} done - Whether the address is unsubscribed
+{% enddoc %}
+<section class="pos-card">
+  <h1 class="pos-heading-2">{{ 'modules/notifications/ui.unsubscribe.title' | t }}</h1>
+  {% if valid != true %}
+    <p role="alert">{{ 'modules/notifications/ui.unsubscribe.invalid' | t }}</p>
+  {% elsif done %}
+    <p role="status">{{ 'modules/notifications/ui.unsubscribe.done' | t: email: email }}</p>
+    <p><a href="/notifications/preferences">{{ 'modules/notifications/ui.unsubscribe.manage' | t }}</a></p>
+  {% else %}
+    <p>{{ 'modules/notifications/ui.unsubscribe.intro' | t: email: email }}</p>
+    <form method="post" action="/notifications/unsubscribe" class="pos-form">
+      <input type="hidden" name="u" value="{{ user_id }}">
+      <input type="hidden" name="e" value="{{ email }}">
+      <input type="hidden" name="s" value="{{ signature }}">
+      <div class="pos-form-actions">
+        <button type="submit" class="pos-button">{{ 'modules/notifications/ui.unsubscribe.confirm' | t }}</button>
+      </div>
+    </form>
+  {% endif %}
+</section>

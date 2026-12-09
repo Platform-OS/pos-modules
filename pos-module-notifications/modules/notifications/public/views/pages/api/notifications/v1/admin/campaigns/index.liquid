@@ -1,0 +1,28 @@
+---
+slug: api/notifications/v1/admin/campaigns
+format: json
+layout: ''
+---
+{% doc %}
+  Campaigns, newest first (modules/notifications/queries/campaigns/search):
+  campaign_state filters them (optional); page and limit (default 20, at
+  most 100). Responds with `{ results, total_entries, total_pages,
+  has_next_page, has_previous_page }`. Superadmins only
+  (notifications.campaigns); a guest gets 401, anybody else 403.
+{% enddoc %}
+{% liquid
+  function current_profile = 'modules/user/helpers/current_profile'
+  # platformos-check-disable DeprecatedTag
+  include 'modules/user/helpers/can_do_or_unauthorized', requester: current_profile, do: 'notifications.campaigns', entity: null, access_callback: null, forbidden_partial: 'modules/notifications/api/forbidden', anonymous_return_to: null, redirect_anonymous_to_login: null
+  # platformos-check-enable DeprecatedTag
+
+  function campaigns = 'modules/notifications/queries/campaigns/search', campaign_state: context.params.campaign_state, page: context.params.page, limit: context.params.limit
+
+  assign shown = []
+  for campaign in campaigns.results
+    function campaign = 'modules/notifications/helpers/campaigns/without_rows', campaign: campaign
+    assign shown << campaign
+  endfor
+  assign campaigns = campaigns | hash_merge: results: shown
+  echo campaigns | json
+%}

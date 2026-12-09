@@ -1,0 +1,24 @@
+{% doc %}
+  Every notification definition file, by kind and key (see
+  modules/notifications/queries/definitions/search):
+  `{ triggers, recipients, groups, templates, audience }`, each `{ "<key>": { key,
+  path, metadata } }`; template keys are `<trigger>/<locale>`; audience
+  holds the fields a campaign audience can be filtered by.
+
+  @example
+  {% function definitions = 'modules/notifications/helpers/definitions' %}
+{% enddoc %}
+{% liquid
+  assign definitions = {}
+  assign kinds = 'triggers,recipients,groups,templates,audience' | split: ','
+  for kind in kinds
+    function files = 'modules/notifications/queries/definitions/search', kind: kind
+    assign by_key = {}
+    for file in files
+      assign by_key[file.key] = file
+    endfor
+    assign definitions[kind] = by_key
+  endfor
+
+  return definitions
+%}

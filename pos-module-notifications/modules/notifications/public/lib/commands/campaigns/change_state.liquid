@@ -1,0 +1,48 @@
+{% doc %}
+  Pauses, resumes or cancels a campaign. pause: a sending campaign stops;
+  the batches not sent yet stay pending. resume: a paused campaign sends
+  again, one job per pending batch. cancel: a scheduled, sending or paused
+  campaign stops for good; its scheduled start and pending batches do
+  nothing. Returns the campaign with valid, or `{ valid: false, errors }`.
+
+  @param {object} campaign - From modules/notifications/queries/campaigns/find
+  @param {string} action - pause, resume or cancel
+  @param {string} [user_id] - Who does it
+  @param {boolean} [inline] - Send resumed batches here instead of in background jobs (tests)
+
+  @example
+  {% function object = 'modules/notifications/commands/campaigns/change_state', campaign: campaign, action: 'pause', user_id: current_profile.user.id, inline: false %}
+{% enddoc %}
+{% liquid
+  assign allowed = { "pause": ["sending"], "resume": ["paused"], "cancel": ["scheduled", "sending", "paused"] }
+  assign targets = { "pause": "paused", "resume": "sending", "cancel": "cancelled" }
+  assign from_states = allowed[action] | default: []
+  assign can = false
+  if from_states contains campaign.campaign_state
+    assign can = true
+  endif
+  unless can
+    assign message = 'A ' | append: campaign.campaign_state | append: ' campaign cannot be changed this way: ' | append: action
+    assign errors = { "base": [message] }
+    assign result = { "valid": false, "errors": errors }
+    return result
+  endunless
+
+  assign changes = { "id": campaign.id, "campaign_state": targets[action], "send_at": campaign.send_at, "time_zone": campaign.time_zone, "schedule_token": campaign.schedule_token, "sent_at": campaign.sent_at, "updated_by": user_id }
+  function _ = 'modules/core/commands/execute', mutation_name: 'modules/notifications/campaigns/update_state', object: changes, selection: 'record'
+
+  if action == 'resume'
+    function pending = 'modules/notifications/queries/campaign_batches/search', id: null, campaign_id: campaign.id, batch_state: 'pending'
+    for batch in pending.results
+      if inline
+        function _ = 'modules/notifications/commands/campaigns/send_batch', batch_id: batch.id, settings: null
+      else
+        background _job_id = 'modules/notifications/commands/campaigns/send_batch', max_attempts: 3, source_name: 'modules/notifications/campaign_batch', batch_id: batch.id
+      endif
+    endfor
+  endif
+
+  function changed = 'modules/notifications/queries/campaigns/find', id: campaign.id
+  assign changed.valid = true
+  return changed
+%}

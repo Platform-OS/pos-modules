@@ -1,0 +1,71 @@
+{% doc %}
+  Browser push (rolled back): push is available to a user once they have an
+  active subscription (helpers/available); commands/push_subscriptions/create
+  refuses an endpoint that is not a push service and returns the existing
+  record for the same user and endpoint; a fired notification whose rule
+  names push queues one push per subscribed device; only the owner may
+  remove a subscription (helpers/push_subscriptions/can_manage), and after
+  removing it push is not available.
+
+  @param {object} contract - test contract passed in by the modules/tests runner
+{% enddoc %}
+{% liquid
+  echo '=== notifications push ==='
+
+  assign s = 8 | random_string | downcase
+  assign user_id = 'push-user-' | append: s
+  assign other_id = 'push-other-' | append: s
+
+  transaction
+    function available = 'modules/notifications/helpers/available', user_id: user_id, email: null
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'unavailable_without_device', given: available.push, expected: false
+
+    assign endpoint = 'https://fcm.googleapis.com/fcm/send/' | append: s
+    assign subscription = { "endpoint": endpoint, "keys": { "p256dh": "BPushTestKey", "auth": "pushTestAuth" } }
+    function created = 'modules/notifications/commands/push_subscriptions/create', object: subscription, user_id: user_id
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'subscribed', given: created.valid, expected: true
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'subscribed_browser', given: created.browser, expected: 'Chrome'
+    function again = 'modules/notifications/commands/push_subscriptions/create', object: subscription, user_id: user_id
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'subscribed_once', given: again.id, expected: created.id
+    assign bad = { "endpoint": "https://example.com/push", "keys": { "p256dh": "x", "auth": "y" } }
+    function refused = 'modules/notifications/commands/push_subscriptions/create', object: bad, user_id: user_id
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'not_a_push_service', given: refused.valid, expected: false
+
+    function available = 'modules/notifications/helpers/available', user_id: user_id, email: null
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'available_with_device', given: available.push, expected: true
+
+    assign trigger_metadata = { "label": "Test", "group": "test_group", "variables": { "item.id": "required", "url": "required" }, "recipients": ["people"], "default_rules": { "in_app": ["people"], "push": ["people"] } }
+    assign in_app_title = 'Item #{{ item.id }}'
+    assign templates = { "test_trigger/en": { "key": "test_trigger/en", "metadata": { "in_app": { "title": in_app_title, "body": "Body" } } } }
+    assign definitions = {
+      "triggers": { "test_trigger": { "key": "test_trigger", "path": "modules/notifications/tests/fixtures/trigger", "metadata": trigger_metadata } },
+      "recipients": { "people": { "key": "people", "path": "modules/notifications/tests/fixtures/people", "metadata": {} } },
+      "groups": {},
+      "templates": templates
+    }
+    assign person = { "user_id": user_id, "email": null, "name": "Pat" }
+    assign people = [person]
+    function test_settings = 'modules/notifications/helpers/settings'
+    # pushed at once whatever the time: quiet hours are tested in deliveries_test
+    assign test_settings.quiet_hours = null
+    function fired = 'modules/notifications/tests/fixtures/trigger', key: 'test_trigger', item_id: '7', item_name: null, item_date: null, url: '/items/7', people: people, admins: null, skip: false, drop_date: false, actor_user_id: null, definitions: definitions, settings: test_settings
+    assign channels = fired.results.first.channels | join: ','
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'push_by_rule', given: channels, expected: 'in_app,push'
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'push_queued', given: fired.results.first.push.queued, expected: 1
+
+    function stored = 'modules/push_notifications/queries/subscriptions/find', id: created.id, endpoint: null, user_id: null
+    assign owner = { "user": { "id": user_id } }
+    assign stranger = { "user": { "id": other_id } }
+    function can = 'modules/notifications/helpers/push_subscriptions/can_manage', requester: owner, entity: stored
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'owner_can_remove', given: can, expected: true
+    function can = 'modules/notifications/helpers/push_subscriptions/can_manage', requester: stranger, entity: stored
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'stranger_cannot_remove', given: can, expected: false
+
+    function _ = 'modules/notifications/commands/push_subscriptions/delete', subscription: stored
+    function available = 'modules/notifications/helpers/available', user_id: user_id, email: null
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'gone_after_remove', given: available.push, expected: false
+    rollback
+  endtransaction
+
+  echo '=== done ==='
+%}

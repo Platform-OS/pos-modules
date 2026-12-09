@@ -1,0 +1,62 @@
+{% doc %}
+  The notification settings page's body (pages notifications/preferences):
+  per group a checkbox per configurable channel; a locked channel is shown
+  on and cannot be changed, one the user cannot get is shown disabled. A
+  group's email can be sent once a day in a daily summary (digest).
+  Unchecked boxes send false through a hidden field before them. Texts from
+  modules/notifications/ui.preferences and ui.channels.
+
+  @param {object[]} groups - From modules/notifications/helpers/preferences/settings
+  @param {string} [message] - A message to show above the form
+{% enddoc %}
+<section class="pos-card">
+  <h1 class="pos-heading-2">{{ 'modules/notifications/ui.preferences.title' | t }}</h1>
+  <p>{{ 'modules/notifications/ui.preferences.intro' | t }}</p>
+  {% if message != blank %}
+    <p role="status"><strong>{{ message }}</strong></p>
+  {% endif %}
+
+  <form method="post" action="/notifications/preferences" class="pos-form">
+    <input type="hidden" name="authenticity_token" value="{{ context.authenticity_token }}">
+    {% for group in groups %}
+      <fieldset class="pos-form-fieldset">
+        <legend>{{ group.label | default: group.group }}</legend>
+        {% for item in group.channels %}
+          {% liquid
+            assign name = 'notification_preference[channels][' | append: group.group | append: '][' | append: item.channel | append: ']'
+            assign label_key = 'modules/notifications/ui.channels.' | append: item.channel
+            assign labels = item.always_for_labels | join: ', '
+          %}
+          <p>
+            <label>
+              {% if item.locked %}
+                <input type="checkbox" checked disabled>
+                {{ label_key | t }} ({{ 'modules/notifications/ui.preferences.always' | t }})
+              {% elsif item.available == false %}
+                <input type="checkbox" disabled {% if item.enabled %}checked{% endif %}>
+                {{ label_key | t }} ({{ 'modules/notifications/ui.preferences.unavailable' | t }})
+              {% else %}
+                <input type="hidden" name="{{ name }}" value="false">
+                <input type="checkbox" name="{{ name }}" value="true" {% if item.enabled %}checked{% endif %}>
+                {{ label_key | t }}
+                {% if labels != blank %}({{ 'modules/notifications/ui.preferences.always_for' | t: labels: labels }}){% endif %}
+              {% endif %}
+            </label>
+          </p>
+        {% endfor %}
+        {% assign digest_name = 'notification_preference[digest][' | append: group.group | append: ']' %}
+        <p>
+          <label>
+            <input type="hidden" name="{{ digest_name }}" value="false">
+            <input type="checkbox" name="{{ digest_name }}" value="true" {% if group.digest %}checked{% endif %}>
+            {{ 'modules/notifications/ui.preferences.digest' | t }}
+          </label>
+        </p>
+      </fieldset>
+    {% endfor %}
+    <div class="pos-form-actions">
+      <button type="submit" class="pos-button">{{ 'modules/notifications/ui.preferences.save' | t }}</button>
+      <a href="/notifications">{{ 'modules/notifications/ui.preferences.inbox' | t }}</a>
+    </div>
+  </form>
+</section>

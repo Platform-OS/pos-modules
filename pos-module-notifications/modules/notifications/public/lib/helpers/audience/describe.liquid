@@ -1,0 +1,54 @@
+{% doc %}
+  A campaign audience filter as readable sentences for the admin pages, one
+  per condition (modules/notifications/helpers/audience/describe_conditions);
+  for `{ any: [...] }` with more than one condition the first sentence says
+  that a user needs to match only one of them. An imported list is one
+  sentence with its size, file and how it is used, and one with the rows
+  of the file that were skipped, if any.
+
+  @param {object} filter - A checked filter `{ all: [...] }`, `{ any: [...] }` or `{ list: {...} }`
+  @param {object} definitions - modules/notifications/helpers/definitions
+
+  @example
+  {% function sentences = 'modules/notifications/helpers/audience/describe', filter: campaign.audience, definitions: definitions %}
+{% enddoc %}
+{% liquid
+  assign none = []
+  if filter.list != blank
+    assign sentences = []
+    assign file = ''
+    if filter.list.file_name != blank
+      assign file = 'modules/notifications/ui.admin.campaigns.audience_text.list_file' | t: name: filter.list.file_name
+    endif
+    assign rows = filter.list.rows | default: none
+    assign row_count = rows.size
+    if filter.list.mode == 'emails'
+      assign line = 'modules/notifications/ui.admin.campaigns.audience_text.list_emails' | t: rows: row_count, file: file
+    else
+      assign line = 'modules/notifications/ui.admin.campaigns.audience_text.list_users' | t: rows: row_count, file: file
+    endif
+    assign sentences << line
+    assign skipped_count = filter.list.skipped_count | plus: 0
+    if skipped_count > 0
+      assign line = 'modules/notifications/ui.admin.campaigns.audience_text.list_skipped' | t: skipped: skipped_count
+      assign sentences << line
+    endif
+    return sentences
+  endif
+
+  assign match = 'all'
+  assign conditions = filter.all
+  if filter.all == blank and filter.any != blank
+    assign match = 'any'
+    assign conditions = filter.any
+  endif
+  assign conditions = conditions | default: none
+  function sentences = 'modules/notifications/helpers/audience/describe_conditions', conditions: conditions, definitions: definitions
+  if match == 'any' and sentences.size > 1
+    assign intro = 'modules/notifications/ui.admin.campaigns.audience_text.any_of' | t
+    assign lines = []
+    assign lines << intro
+    assign sentences = lines | concat: sentences
+  endif
+  return sentences
+%}

@@ -1,0 +1,20 @@
+{% doc %}
+  Suppressed addresses (modules/notifications/notification_suppression),
+  newest first, optionally only among the given ones (lowercase): `{
+  results, total_entries }`, at most 500.
+
+  @param {string[]} [emails] - Only these addresses
+  @param {number} [page] - Default 1
+
+  @example
+  {% function suppressed = 'modules/notifications/queries/suppressions/search', emails: emails, page: 1 %}
+{% enddoc %}
+{% liquid
+  assign page = page | to_positive_integer: 1
+  if emails != null and emails.size == 0
+    assign none_found = { "results": [], "total_entries": 0 }
+    return none_found
+  endif
+  graphql r = 'modules/notifications/suppressions/search', emails: emails, page: page, limit: 500
+  return r.records
+%}

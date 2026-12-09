@@ -1,0 +1,35 @@
+---
+slug: api/notifications/v1/admin/audience_schema
+format: json
+layout: ''
+---
+{% doc %}
+  What a campaign audience condition can use, for the editor, under
+  `model`: `tables` (every table of the instance: `{ name, properties: [{
+  name, type, refers_to }] }`, the schema only, no data) and `operators`
+  (by property type, modules/notifications/helpers/audience/operators).
+  Superadmins only (notifications.campaigns); a guest gets 401, anybody
+  else 403.
+{% enddoc %}
+{% liquid
+  function current_profile = 'modules/user/helpers/current_profile'
+  # platformos-check-disable DeprecatedTag
+  include 'modules/user/helpers/can_do_or_unauthorized', requester: current_profile, do: 'notifications.campaigns', entity: null, access_callback: null, forbidden_partial: 'modules/notifications/api/forbidden', anonymous_return_to: null, redirect_anonymous_to_login: null
+  # platformos-check-enable DeprecatedTag
+
+  function list = 'modules/notifications/queries/tables/search'
+  assign tables = []
+  for table in list
+    assign properties = []
+    for property in table.properties
+      assign entry = { "name": property.name, "type": property.attribute_type, "refers_to": property.belongs_to }
+      assign properties << entry
+    endfor
+    assign item = { "name": table.parameterized_name, "properties": properties }
+    assign tables << item
+  endfor
+  function operators = 'modules/notifications/helpers/audience/operators'
+  assign object = { "tables": tables, "operators": operators }
+
+  render 'modules/notifications/api/response', object: object, key: null
+%}

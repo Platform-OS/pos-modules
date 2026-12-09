@@ -1,0 +1,41 @@
+{% doc %}
+  The channels one notification goes out on to one recipient, in the order
+  of `all`: only channels the recipient can get (available) and a rule names
+  them for (candidate or forced); in_app and forced channels always, the
+  others when the user turned them on, else by the group's default.
+
+  @param {string[]} all - settings.channels
+  @param {string[]} candidate - Channels a rule names this recipient for
+  @param {string[]} forced - Channels a required rule names this recipient for; preferences do not apply
+  @param {object} available - From modules/notifications/helpers/available
+  @param {object} defaults - The group's defaults per channel
+  @param {object} choices - The user's choices for the group, `{ "<channel>": true | false }`; null for none
+
+  @example
+  {% function channels = 'modules/notifications/helpers/channels', all: settings.channels, candidate: entry.candidate, forced: entry.forced, available: available, defaults: defaults, choices: choices %}
+{% enddoc %}
+{% liquid
+  assign channels = []
+  for channel in all
+    unless available[channel]
+      continue
+    endunless
+    unless candidate contains channel or forced contains channel
+      continue
+    endunless
+    if channel == 'in_app' or forced contains channel
+      assign channels << channel
+      continue
+    endif
+
+    assign enabled = defaults[channel]
+    if choices[channel] == true or choices[channel] == false
+      assign enabled = choices[channel]
+    endif
+    if enabled
+      assign channels << channel
+    endif
+  endfor
+
+  return channels
+%}

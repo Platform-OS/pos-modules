@@ -1,0 +1,16 @@
+{% doc %}
+  JSON body for modules/user/helpers/can_do_or_unauthorized (forbidden_partial)
+  on the module's API pages, which sets 403 and stops the page. A guest gets
+  401 instead, so a client drops its cached session and signs in.
+
+  @param {object} requester - The current profile, from modules/user/helpers/current_profile
+{% enddoc %}
+{%- liquid
+  if requester.roles contains 'anonymous'
+    response_status 401
+    assign response = { "errors": { "base": ["You must be signed in."] } }
+  else
+    assign response = { "errors": { "base": ["You are not allowed to do this."] } }
+  endif
+  echo response | json
+-%}

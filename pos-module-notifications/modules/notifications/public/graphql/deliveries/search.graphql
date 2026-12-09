@@ -1,0 +1,61 @@
+# The delivery log, newest first; see modules/notifications/queries/deliveries/search
+query (
+  $ids: [ID!]
+  $recipient_id: String
+  $recipient_ids: [String!]
+  $emails: [String!]
+  $email: String
+  $trigger_key: String
+  $campaign_id: String
+  $delivery_status: String
+  $opened: Boolean
+  $clicked: Boolean
+  $sort_order: SortOrderEnum = DESC
+  $page: Int = 1
+  $limit: Int = 20
+) {
+  records(
+    page: $page
+    per_page: $limit
+    filter: {
+      table: { value: "modules/notifications/notification_delivery" }
+      id: { value_in: $ids }
+      properties: [
+        { name: "recipient_id", value: $recipient_id }
+        { name: "recipient_id", value_in: $recipient_ids }
+        { name: "email", value_in: $emails }
+        { name: "email", contains: $email }
+        { name: "trigger_key", value: $trigger_key }
+        { name: "campaign_id", value: $campaign_id }
+        { name: "delivery_status", value: $delivery_status }
+        { name: "opened_at", exists: $opened }
+        { name: "clicked_at", exists: $clicked }
+      ]
+    }
+    sort: [{ id: { order: $sort_order } }]
+  ) {
+    total_entries
+    total_pages
+    has_next_page
+    has_previous_page
+    results {
+      id
+      created_at
+      trigger_key: property(name: "trigger_key")
+      campaign_id: property(name: "campaign_id")
+      notification_group: property(name: "notification_group")
+      channel: property(name: "channel")
+      recipient_id: property(name: "recipient_id")
+      email: property(name: "email")
+      delivery_status: property(name: "delivery_status")
+      error: property(name: "error")
+      provider_id: property(name: "provider_id")
+      notification_id: property(name: "notification_id")
+      digest_item: property_json(name: "digest_item")
+      held_until: property(name: "held_until")
+      sent_at: property(name: "sent_at")
+      opened_at: property(name: "opened_at")
+      clicked_at: property(name: "clicked_at")
+    }
+  }
+}

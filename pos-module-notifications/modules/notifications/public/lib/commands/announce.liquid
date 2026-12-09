@@ -1,0 +1,39 @@
+{% doc %}
+  Tells a user's open app about their notifications over a websocket (room =
+  user id): a new one as `notification` with `{ notification, unread_count
+  }`, otherwise `notifications_unread_count` with `{ unread_count }`. The
+  payload is `{ uuid, type, model }`; uuid is new for every message.
+
+  @param {string} user_id - The recipient
+  @param {object} [notification] - The new notification; null when only the count changed
+  @param {string} [channel_name] - settings.websocket_channel, defaults to updates
+
+  @example
+  {% function _ = 'modules/notifications/commands/announce', user_id: user_id, notification: notification, channel_name: settings.websocket_channel %}
+{% enddoc %}
+{% liquid
+  assign room_id = user_id | append: '' | strip
+  if room_id == blank
+    return null
+  endif
+  assign channel_name = channel_name | default: 'updates'
+
+  function unread = 'modules/notifications/queries/notifications/search', recipient_id: room_id, unread: true, page: 1, limit: 1
+  assign unread_count = unread.total_entries | default: 0
+  assign uuid = '' | uuid
+
+  if notification != blank
+    assign model = { "notification": notification, "unread_count": unread_count }
+    assign payload = { "uuid": uuid, "type": "notification", "model": model }
+  else
+    assign model = { "unread_count": unread_count }
+    assign payload = { "uuid": uuid, "type": "notifications_unread_count", "model": model }
+  endif
+
+  graphql r = 'modules/notifications/websockets/send_message', channel_name: channel_name, room_id: room_id, payload: payload
+  if r.errors
+    log r.errors, type: 'ERROR: modules/notifications/commands/announce'
+  endif
+
+  return r
+%}

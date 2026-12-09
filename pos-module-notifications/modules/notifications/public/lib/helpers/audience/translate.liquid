@@ -1,0 +1,179 @@
+{% doc %}
+  Turns an admin's sentence about who should get a campaign into an
+  audience filter, with the LLM settings.audience_llm names (anthropic or
+  openai; modules/notifications/commands/llm/*). The model gets the
+  sentence, the registered audience fields, and every table of the
+  instance with its properties and types (modules/notifications/queries/tables/search),
+  never record data. It answers with field conditions and record conditions
+  (a table, the property linking it to the user, any / none / at least N
+  matching records, filters), which are checked
+  (modules/notifications/helpers/audience/check) before anything runs.
+  Returns `{ valid, filter, assumptions, provider, errors }`; the filter is
+  only a proposal for the admin to change and confirm.
+
+  @param {string} sentence - The admin's sentence
+  @param {object} definitions - modules/notifications/helpers/definitions
+  @param {object} settings - modules/notifications/helpers/settings
+
+  @example
+  {% function proposal = 'modules/notifications/helpers/audience/translate', sentence: sentence, definitions: definitions, settings: settings %}
+{% enddoc %}
+{%- capture newline %}
+{% endcapture -%}
+{% liquid
+  assign none = []
+  assign sentence = sentence | append: '' | strip
+  assign provider = settings.audience_llm
+  if provider == blank
+    assign result = { "valid": false, "errors": ["No language model is set up (an Anthropic or OpenAI key)."] }
+    return result
+  endif
+  if sentence == blank
+    assign result = { "valid": false, "errors": ["Describe who should get the campaign."] }
+    return result
+  endif
+  if sentence.size > 500
+    assign result = { "valid": false, "errors": ["Keep the description under 500 characters."] }
+    return result
+  endif
+
+  assign keys = []
+  assign operators = []
+  assign values = []
+  assign field_reference = ''
+  for pair in definitions.audience
+    assign metadata = pair[1].metadata
+    assign keys << pair[0]
+    assign field_operators = metadata.operators | default: none
+    assign field_values = metadata.values | map: 'value'
+    assign operators = operators | concat: field_operators
+    assign values = values | concat: field_values
+    assign value_list = ''
+    for option in metadata.values
+      assign value_list = value_list | append: newline | append: '    - ' | append: option.value | append: ': ' | append: option.label
+    endfor
+    assign operator_list = field_operators | join: ', '
+    assign field_reference = field_reference | append: newline | append: '- ' | append: pair[0] | append: ' (' | append: metadata.label | append: '): ' | append: metadata.description | append: ' Operators: ' | append: operator_list | append: '. Values:' | append: value_list
+  endfor
+  assign operators = operators | uniq
+  assign values = values | uniq
+
+  function tables = 'modules/notifications/queries/tables/search'
+  assign table_names = tables | map: 'parameterized_name'
+  assign table_reference = ''
+  for table in tables
+    assign property_list = ''
+    for property in table.properties
+      assign described = property.name | append: ' (' | append: property.attribute_type
+      if property.belongs_to != blank
+        assign described = described | append: ', refers to ' | append: property.belongs_to
+      endif
+      assign described = described | append: ')'
+      if forloop.first
+        assign property_list = described
+      else
+        assign property_list = property_list | append: ', ' | append: described
+      endif
+    endfor
+    assign table_reference = table_reference | append: newline | append: '- ' | append: table.parameterized_name | append: ': ' | append: property_list
+  endfor
+
+  assign string_schema = { "type": "string" }
+  assign field_schema = string_schema
+  assign operator_schema = string_schema
+  assign value_schema = string_schema
+  if keys.size > 0
+    assign field_schema = { "type": "string", "enum": keys }
+    assign operator_schema = { "type": "string", "enum": operators }
+    assign value_schema = { "type": "string", "enum": values }
+  endif
+  assign condition_properties = { "field": field_schema, "operator": operator_schema, "value": { "type": "array", "items": value_schema } }
+  assign condition_schema = { "type": "object", "additionalProperties": false, "required": ["field", "operator", "value"], "properties": condition_properties }
+
+  assign filter_operators = ["eq", "not_eq", "in", "not_in", "gt", "gte", "lt", "lte", "contains", "exists", "not_exists", "includes_any", "includes_all"]
+  assign filter_properties = { "property": string_schema, "operator": { "type": "string", "enum": filter_operators }, "value": string_schema, "values": { "type": "array", "items": string_schema }, "value_kind": { "type": "string", "enum": ["literal", "days_ago"] } }
+  assign filter_schema = { "type": "object", "additionalProperties": false, "required": ["property", "operator", "value", "values", "value_kind"], "properties": filter_properties }
+  assign record_properties = { "table": { "type": "string", "enum": table_names }, "user_property": string_schema, "match": { "type": "string", "enum": ["any", "none", "at_least"] }, "min_count": { "type": "integer" }, "filters": { "type": "array", "items": filter_schema } }
+  assign record_schema = { "type": "object", "additionalProperties": false, "required": ["table", "user_property", "match", "min_count", "filters"], "properties": record_properties }
+  assign match_schema = { "type": "string", "enum": ["all", "any"] }
+  assign group_properties = { "match": match_schema, "conditions": { "type": "array", "items": condition_schema }, "record_conditions": { "type": "array", "items": record_schema } }
+  assign group_schema = { "type": "object", "additionalProperties": false, "required": ["match", "conditions", "record_conditions"], "properties": group_properties }
+  assign properties = { "understood": { "type": "boolean" }, "match": match_schema, "conditions": { "type": "array", "items": condition_schema }, "record_conditions": { "type": "array", "items": record_schema }, "groups": { "type": "array", "items": group_schema }, "assumptions": { "type": "array", "items": string_schema } }
+  assign schema = { "type": "object", "additionalProperties": false, "required": ["understood", "match", "conditions", "record_conditions", "groups", "assumptions"], "properties": properties }
+
+  assign today = 'now' | strftime: '%Y-%m-%d', 'UTC'
+  capture system
+    echo "You turn an administrator's description of who should receive an announcement into an audience filter for a web application. match says how the top-level conditions, record_conditions and groups combine: all (a user must match every one, AND) or any (at least one, OR). A group combines its own conditions and record_conditions with its own match; use groups to mix AND and OR, for example (has a project or has a review) and role is client: match all, the role condition, and one group with match any holding the two record conditions."
+    echo newline
+    echo newline
+    echo 'conditions use fields the application defines. Within one, the values are alternatives (the user matches any of them):'
+    echo field_reference
+    echo newline
+    echo newline
+    echo "record_conditions use the application's data. Each names a table, user_property (the property of that table that holds the id of the user the condition is about, for example client_id for the client of an inspection or inspector_id for its inspector), match and filters on the table's properties. match any: the user has at least one matching record; none: the user has no matching record; at_least: the user has at least min_count matching records (give min_count 1 for any and none). A filter has an operator (eq, not_eq, in, not_in, gt, gte, lt, lte, contains, exists, not_exists, includes_any, includes_all for arrays); value is a string (numbers as digits, booleans true or false, dates YYYY-MM-DD), empty when the operator takes none; values is the list for in, not_in, includes_any and includes_all, otherwise empty; value_kind is days_ago when value is a number of days before today (date or datetime properties with gt, gte, lt or lte), otherwise literal. The table modules/user/profile has one record per user, linked by user_id (roles is an array of role names). Today is "
+    echo today
+    echo '.'
+    echo newline
+    echo newline
+    echo 'You never see any data, only the tables. Guess stored values of properties such as states as lower-case words (for example failed, completed) and say each guess in assumptions; when two properties could fit (for example state and payment_state), choose one and say so. When the description asks for something you cannot express, leave that part out and say so in assumptions. Set understood to false and give no conditions when nothing in the description can be expressed. Tables (property and type):'
+    echo table_reference
+  endcapture
+  assign request = { "system": system, "user": sentence, "schema": schema }
+
+  if provider == 'openai'
+    function answer = 'modules/notifications/commands/llm/openai', object: request
+  else
+    function answer = 'modules/notifications/commands/llm/anthropic', object: request
+  endif
+  unless answer.valid
+    assign result = { "valid": false, "provider": provider, "errors": answer.errors }
+    return result
+  endunless
+
+  assign assumptions = answer.data.assumptions | default: none
+  assign conditions = answer.data.conditions | default: none
+  assign record_conditions = answer.data.record_conditions | default: none
+  assign groups = answer.data.groups | default: none
+  assign all = []
+  for condition in conditions
+    assign all << condition
+  endfor
+  for condition in record_conditions
+    assign record = { "type": "records", "table": condition.table, "user_property": condition.user_property, "match": condition.match, "min_count": condition.min_count, "filters": condition.filters }
+    assign all << record
+  endfor
+  for group in groups
+    assign members = []
+    for condition in group.conditions
+      assign members << condition
+    endfor
+    for condition in group.record_conditions
+      assign record = { "type": "records", "table": condition.table, "user_property": condition.user_property, "match": condition.match, "min_count": condition.min_count, "filters": condition.filters }
+      assign members << record
+    endfor
+    assign grouped = { "type": "group", "match": group.match, "conditions": members }
+    assign all << grouped
+  endfor
+  if answer.data.understood == false or all.size == 0
+    assign errors = ["The description could not be turned into an audience."]
+    assign errors = errors | concat: assumptions
+    assign result = { "valid": false, "provider": provider, "assumptions": assumptions, "errors": errors }
+    return result
+  endif
+
+  assign top_match = 'all'
+  if answer.data.match == 'any'
+    assign top_match = 'any'
+  endif
+  assign proposed = {}
+  assign proposed[top_match] = all
+  function checked = 'modules/notifications/helpers/audience/check', filter: proposed, definitions: definitions
+  unless checked.valid
+    assign result = { "valid": false, "provider": provider, "assumptions": assumptions, "errors": checked.errors }
+    log result, type: 'ERROR: modules/notifications/helpers/audience/translate filter refused'
+    return result
+  endunless
+
+  assign result = { "valid": true, "filter": checked.filter, "assumptions": assumptions, "provider": provider, "errors": [] }
+  return result
+%}

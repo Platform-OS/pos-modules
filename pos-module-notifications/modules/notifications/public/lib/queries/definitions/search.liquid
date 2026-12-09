@@ -1,0 +1,42 @@
+{% doc %}
+  The notification definition files of one kind, found by path like core
+  finds event consumers: partials at notifications/<kind>/<key> in the app
+  (app/lib/notifications/<kind>/<key>.liquid) or in a module's public lib.
+  Returns `[{ key, path, metadata }]` sorted by path; the key is the path
+  below notifications/<kind>/ (templates: `<trigger>/<locale>`).
+
+  @param {string} kind - triggers, recipients, groups, templates or audience
+
+  @example
+  {% function triggers = 'modules/notifications/queries/definitions/search', kind: 'triggers' %}
+{% enddoc %}
+{% liquid
+  assign definitions = []
+  assign kinds = 'triggers,recipients,groups,templates,audience' | split: ','
+  unless kinds contains kind
+    log kind, type: 'ERROR: modules/notifications/queries/definitions/search unknown kind'
+    return definitions
+  endunless
+
+  assign marker = 'notifications/' | append: kind | append: '/'
+  assign pattern = '^(modules/[^/]+/)?' | append: marker
+  assign page = 1
+  for _ in (1..20)
+    graphql result = 'modules/notifications/definitions/search', path: marker, page: page
+    for partial in result.admin_liquid_partials.results
+      assign is_definition = partial.path | matches: pattern
+      unless is_definition
+        continue
+      endunless
+      assign key = partial.path | split: marker | last
+      assign definition = { "key": key, "path": partial.path, "metadata": partial.metadata }
+      assign definitions << definition
+    endfor
+    unless result.admin_liquid_partials.has_next_page
+      break
+    endunless
+    assign page = page | plus: 1
+  endfor
+
+  return definitions
+%}

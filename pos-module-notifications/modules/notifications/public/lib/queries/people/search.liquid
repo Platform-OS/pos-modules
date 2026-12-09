@@ -1,0 +1,33 @@
+{% doc %}
+  The people a campaign goes to: the user module's profiles of the given
+  users or addresses, `[{ user_id, email, name, full_name }]` (name: the
+  first name, else the full name; full_name: the full name, else the first
+  name), at most 500 a call. Addresses are matched lowercase.
+
+  @param {string[]} [user_ids] - The users
+  @param {string[]} [emails] - Or their addresses
+
+  @example
+  {% function people = 'modules/notifications/queries/people/search', user_ids: batch.user_ids, emails: null %}
+{% enddoc %}
+{% liquid
+  assign people = []
+  if user_ids == blank and emails == blank
+    return people
+  endif
+  if user_ids == blank
+    assign user_ids = null
+  endif
+  if emails == blank
+    assign emails = null
+  endif
+  graphql r = 'modules/notifications/people/search', user_ids: user_ids, emails: emails, limit: 500
+  for profile in r.records.results
+    assign name = profile.first_name | default: profile.name
+    assign full_name = profile.name | default: profile.first_name
+    assign email = profile.email | downcase | default: null
+    assign person = { "user_id": profile.user_id, "email": email, "name": name, "full_name": full_name }
+    assign people << person
+  endfor
+  return people
+%}

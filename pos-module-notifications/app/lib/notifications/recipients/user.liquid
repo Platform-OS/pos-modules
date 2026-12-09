@@ -1,0 +1,25 @@
+---
+metadata:
+  label: "The user"
+  description: "The user the notification is about."
+  needs: [user.id]
+---
+{% doc %}
+  Example recipient resolver: the payload's user, with the names from their
+  profile. Returns `[{ user_id, email, first_name, full_name }]`.
+
+  @param {object} payload - The trigger payload
+{% enddoc %}
+{% liquid
+  assign recipients = []
+  if payload.user.id == blank
+    return recipients
+  endif
+  function profile = 'modules/user/queries/profiles/find', user_id: payload.user.id, id: null, uuid: null, first_name: null, last_name: null
+  if profile != blank
+    assign full_name = profile.name | default: profile.first_name
+    assign recipient = { "user_id": payload.user.id, "email": profile.email, "first_name": profile.first_name, "full_name": full_name }
+    assign recipients << recipient
+  endif
+  return recipients
+%}

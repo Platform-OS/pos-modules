@@ -1,0 +1,70 @@
+{% doc %}
+  The inbox page's body (pages notifications): the user's notifications,
+  newest first, with All / Unread only, mark one or all read, and opening
+  one (marks it read and goes to its link). Texts from
+  modules/notifications/ui.inbox.
+
+  @param {object} notifications - From modules/notifications/queries/notifications/search
+  @param {boolean} unread - Whether only unread ones are listed
+  @param {number} page - The page shown
+{% enddoc %}
+{% liquid
+  assign filter = ''
+  if unread
+    assign filter = '&unread=true'
+  endif
+  assign newer = page | minus: 1
+  assign older = page | plus: 1
+%}
+<section class="pos-card">
+  <h1 class="pos-heading-2">{{ 'modules/notifications/ui.inbox.title' | t }}</h1>
+  <p>
+    <a href="/notifications">{{ 'modules/notifications/ui.inbox.all' | t }}</a>
+    &middot;
+    <a href="/notifications?unread=true">{{ 'modules/notifications/ui.inbox.unread_only' | t }}</a>
+    &middot;
+    <a href="/notifications/preferences">{{ 'modules/notifications/ui.inbox.settings' | t }}</a>
+  </p>
+  <form method="post" action="/notifications/read_all">
+    <input type="hidden" name="authenticity_token" value="{{ context.authenticity_token }}">
+    <button type="submit" class="pos-button">{{ 'modules/notifications/ui.inbox.mark_all_read' | t }}</button>
+  </form>
+
+  {% if notifications.results.size == 0 %}
+    <p>{{ 'modules/notifications/ui.inbox.empty' | t }}</p>
+  {% else %}
+    <ul>
+      {% for notification in notifications.results %}
+        <li>
+          <h2 class="pos-heading-5">
+            {{ notification.title }}
+            {% if notification.read_at == blank %}<span class="pos-tag">{{ 'modules/notifications/ui.inbox.new' | t }}</span>{% endif %}
+          </h2>
+          {% if notification.body_html != blank %}
+            {{ notification.body_html | html_safe }}
+          {% else %}
+            <p>{{ notification.body }}</p>
+          {% endif %}
+          <p><small>{{ notification.created_at | to_time | date: '%b %-d, %Y %-I:%M %p' }}</small></p>
+          <form method="post" action="/notifications/{{ notification.id }}/read">
+            <input type="hidden" name="authenticity_token" value="{{ context.authenticity_token }}">
+            {% if notification.url != blank %}
+              <input type="hidden" name="open" value="true">
+              <button type="submit" class="pos-button">{{ 'modules/notifications/ui.inbox.open' | t }}</button>
+            {% elsif notification.read_at == blank %}
+              <button type="submit" class="pos-button">{{ 'modules/notifications/ui.inbox.mark_read' | t }}</button>
+            {% endif %}
+          </form>
+        </li>
+      {% endfor %}
+    </ul>
+    <p>
+      {% if notifications.has_previous_page %}
+        <a href="/notifications?page={{ newer }}{{ filter }}">{{ 'modules/notifications/ui.inbox.newer' | t }}</a>
+      {% endif %}
+      {% if notifications.has_next_page %}
+        <a href="/notifications?page={{ older }}{{ filter }}">{{ 'modules/notifications/ui.inbox.older' | t }}</a>
+      {% endif %}
+    </p>
+  {% endif %}
+</section>

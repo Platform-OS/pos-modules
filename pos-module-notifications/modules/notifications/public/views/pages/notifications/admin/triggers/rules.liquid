@@ -1,0 +1,55 @@
+---
+slug: notifications/admin/triggers/:key/rules
+method: post
+layout: modules/notifications/admin
+---
+{% doc %}
+  A rule form of the admin's trigger page: rule[trigger_key, channel,
+  enabled, resolvers] with commit save (default) or reset
+  (modules/notifications/commands/rules/save, commands/rules/reset).
+  Renders the trigger page again with the outcome, and a warning when the
+  trigger now reaches nobody. An invalid CSRF token is refused; superadmins
+  only (notifications.manage), a guest is sent to sign in.
+{% enddoc %}
+{% liquid
+  unless context.csrf_request_valid
+    response_status 403
+    echo 'modules/notifications/ui.errors.session' | t
+    break
+  endunless
+
+  function current_profile = 'modules/user/helpers/current_profile'
+  # platformos-check-disable DeprecatedTag
+  include 'modules/user/helpers/can_do_or_unauthorized', requester: current_profile, do: 'notifications.manage', entity: null, access_callback: null, forbidden_partial: null, anonymous_return_to: '/notifications/admin', redirect_anonymous_to_login: true
+  # platformos-check-enable DeprecatedTag
+
+  function definitions = 'modules/notifications/helpers/definitions'
+  function settings = 'modules/notifications/helpers/settings'
+  assign rule = context.params.rule
+  assign message = null
+  assign errors = null
+
+  if context.params.commit == 'reset'
+    function reset = 'modules/notifications/commands/rules/reset', trigger_key: rule.trigger_key, channel: rule.channel, user_id: current_profile.user.id
+    if reset.valid
+      assign message = 'modules/notifications/ui.admin.rules.reset_done' | t
+    else
+      assign errors = reset.errors
+    endif
+  else
+    function saved = 'modules/notifications/commands/rules/save', object: rule, user_id: current_profile.user.id, definitions: definitions, action: null
+    if saved.valid
+      assign message = 'modules/notifications/ui.admin.rules.saved' | t
+    else
+      assign errors = saved.errors
+    endif
+  endif
+
+  function trigger = 'modules/notifications/helpers/admin/trigger', key: rule.trigger_key, definitions: definitions, settings: settings
+  if trigger == blank
+    response_status 404
+    echo 'modules/notifications/ui.admin.not_found' | t
+    break
+  endif
+%}
+{% render 'modules/notifications/admin/trigger', trigger: trigger, locale: trigger.default_locale, channel: 'in_app', draft: null, preview: null, message: message, notes: null, errors: errors %}

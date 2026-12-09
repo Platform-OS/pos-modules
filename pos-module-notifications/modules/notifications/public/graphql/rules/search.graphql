@@ -1,0 +1,24 @@
+# Admin rules, optionally of one trigger and channel; see modules/notifications/queries/rules/search
+query ($trigger_key: String, $channel: String, $page: Int = 1, $limit: Int = 500) {
+  records(
+    page: $page
+    per_page: $limit
+    filter: {
+      table: { value: "modules/notifications/notification_rule" }
+      properties: [{ name: "trigger_key", value: $trigger_key }, { name: "channel", value: $channel }]
+    }
+    sort: [{ id: { order: ASC } }]
+  ) {
+    total_entries
+    has_next_page
+    results {
+      id
+      updated_at
+      trigger_key: property(name: "trigger_key")
+      channel: property(name: "channel")
+      enabled: property_boolean(name: "enabled")
+      resolvers: property_array(name: "resolvers")
+      updated_by: property(name: "updated_by")
+    }
+  }
+}

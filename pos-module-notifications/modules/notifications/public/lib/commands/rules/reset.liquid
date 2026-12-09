@@ -1,0 +1,32 @@
+{% doc %}
+  Resets a trigger's rule for one channel to its default_rules: deletes the
+  admin's rule (modules/notifications/notification_rule) and logs the
+  change. Returns `{ valid, id }`, or `{ valid: false, errors }` when there
+  is no admin rule to reset.
+
+  @param {string} trigger_key - The trigger key
+  @param {string} channel - in_app, email, push or sms
+  @param {string} [user_id] - Who resets it
+
+  @example
+  {% function object = 'modules/notifications/commands/rules/reset', trigger_key: key, channel: 'email', user_id: current_profile.user.id %}
+{% enddoc %}
+{% liquid
+  assign trigger_key = trigger_key | append: '' | strip
+  assign channel = channel | append: '' | strip
+  assign user_id = user_id | append: '' | strip | default: null
+
+  function rows = 'modules/notifications/queries/rules/search', trigger_key: trigger_key, channel: channel
+  assign row = rows.first
+  if row == blank
+    assign object = { "valid": false, "errors": { "base": ["There is no admin rule to reset."] } }
+    return object
+  endif
+
+  function _ = 'modules/core/commands/execute', mutation_name: 'modules/notifications/rules/delete', object: row, selection: 'record'
+  assign before = { "enabled": row.enabled, "resolvers": row.resolvers }
+  function _ = 'modules/notifications/commands/changes/log', kind: 'rule', trigger_key: trigger_key, channel: channel, locale: null, action: 'reset', before: before, after: null, user_id: user_id
+
+  assign object = { "valid": true, "id": row.id }
+  return object
+%}

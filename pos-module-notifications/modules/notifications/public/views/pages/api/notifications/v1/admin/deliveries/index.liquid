@@ -1,0 +1,23 @@
+---
+slug: api/notifications/v1/admin/deliveries
+format: json
+layout: ''
+---
+{% doc %}
+  The delivery log, newest first (modules/notifications/queries/deliveries/search):
+  recipient_id, email (part of it), trigger_key, campaign_id and
+  delivery_status filter it (all optional); page and limit (default 20, at
+  most 500). Responds with `{ results, total_entries, total_pages,
+  has_next_page, has_previous_page }`. Superadmins only
+  (notifications.manage); a guest gets 401, anybody else 403.
+{% enddoc %}
+{% liquid
+  function current_profile = 'modules/user/helpers/current_profile'
+  # platformos-check-disable DeprecatedTag
+  include 'modules/user/helpers/can_do_or_unauthorized', requester: current_profile, do: 'notifications.manage', entity: null, access_callback: null, forbidden_partial: 'modules/notifications/api/forbidden', anonymous_return_to: null, redirect_anonymous_to_login: null
+  # platformos-check-enable DeprecatedTag
+
+  function deliveries = 'modules/notifications/queries/deliveries/search', recipient_id: context.params.recipient_id, email: context.params.email, trigger_key: context.params.trigger_key, campaign_id: context.params.campaign_id, delivery_status: context.params.delivery_status, sort_order: null, page: context.params.page, limit: context.params.limit
+
+  echo deliveries | json
+%}

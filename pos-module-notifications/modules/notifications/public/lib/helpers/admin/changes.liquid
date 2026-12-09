@@ -1,0 +1,25 @@
+{% doc %}
+  The change log as the admin's change log shows it: the changes from
+  modules/notifications/queries/changes/search, each with trigger_label
+  (the trigger's label, else its key) and user_name (the full name of who
+  made the change; null when nobody did or their profile is gone).
+
+  @param {object} changes - From modules/notifications/queries/changes/search
+  @param {object} definitions - modules/notifications/helpers/definitions
+
+  @example
+  {% function changes = 'modules/notifications/helpers/admin/changes', changes: changes, definitions: definitions %}
+{% enddoc %}
+{% liquid
+  assign user_ids = changes.results | map: 'user_id' | array_compact | uniq
+  function people = 'modules/notifications/queries/people/search', user_ids: user_ids
+
+  for change in changes.results
+    assign label = definitions.triggers[change.trigger_key].metadata.label | default: change.trigger_key
+    assign person = people | where: 'user_id', change.user_id | first
+    assign change['trigger_label'] = label
+    assign change['user_name'] = person.full_name | default: null
+  endfor
+
+  return changes
+%}

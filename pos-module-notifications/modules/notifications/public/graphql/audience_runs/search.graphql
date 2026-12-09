@@ -1,0 +1,31 @@
+# Audience runs, newest first, one by id or a campaign's; see modules/notifications/queries/audience_runs/{find,search}
+query ($id: ID, $campaign_id: String, $limit: Int = 1) {
+  records(
+    per_page: $limit
+    filter: {
+      id: { value: $id }
+      table: { value: "modules/notifications/notification_audience_run" }
+      properties: [{ name: "campaign_id", value: $campaign_id }]
+    }
+    sort: [{ id: { order: DESC } }]
+  ) {
+    results {
+      id
+      created_at
+      campaign_id: property(name: "campaign_id")
+      audience: property_json(name: "audience")
+      run_channels: property_array(name: "run_channels")
+      run_state: property(name: "run_state")
+      error: property(name: "error")
+      run_total: property(name: "run_total")
+      user_ids: property_array(name: "user_ids")
+      channel_counts: property_json(name: "channel_counts")
+      run_nobody: property(name: "run_nobody")
+      run_suppressed: property(name: "run_suppressed")
+      run_unmatched: property(name: "run_unmatched")
+      unmatched_rows: property_json(name: "unmatched_rows")
+      created_by: property(name: "created_by")
+      finished_at: property(name: "finished_at")
+    }
+  }
+}

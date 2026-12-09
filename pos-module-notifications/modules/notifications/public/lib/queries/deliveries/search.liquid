@@ -1,0 +1,53 @@
+{% doc %}
+  The delivery log (modules/notifications/notification_delivery), newest
+  first unless sort_order is ASC, optionally only some deliveries, of one
+  recipient (user id or part of the email), some recipients, a trigger,
+  campaign or status: `{ results, total_entries, total_pages,
+  has_next_page, has_previous_page }`.
+
+  @param {string[]} [ids] - Only these deliveries
+  @param {string} [recipient_id] - The recipient's user id
+  @param {string[]} [recipient_ids] - Only these recipients' user ids
+  @param {string[]} [emails] - Only these recipients' addresses (whole, lowercase)
+  @param {string} [email] - Part of the recipient's email
+  @param {string} [trigger_key] - The trigger key
+  @param {string} [campaign_id] - The campaign
+  @param {string} [delivery_status] - stored, queued, sent, failed, held, digest, delivered, opened, clicked, bounced, complained or unsubscribed
+  @param {boolean} [opened] - true: only emails opened at least once (opened_at set)
+  @param {boolean} [clicked] - true: only emails with a link clicked at least once (clicked_at set)
+  @param {string} [sort_order] - DESC (default) or ASC
+  @param {number} [page] - Default 1
+  @param {number} [limit] - Default 20, at most 500
+
+  @example
+  {% function deliveries = 'modules/notifications/queries/deliveries/search', ids: null, recipient_id: null, recipient_ids: null, email: null, trigger_key: key, campaign_id: null, delivery_status: null, sort_order: null, page: 1, limit: 20 %}
+{% enddoc %}
+{% liquid
+  assign recipient_id = recipient_id | append: '' | strip | default: null
+  assign email = email | append: '' | strip | downcase | default: null
+  assign trigger_key = trigger_key | append: '' | strip | default: null
+  assign campaign_id = campaign_id | append: '' | strip | default: null
+  assign delivery_status = delivery_status | append: '' | strip | default: null
+  assign order = 'DESC'
+  if sort_order == 'ASC'
+    assign order = 'ASC'
+  endif
+  if emails == blank
+    assign emails = null
+  endif
+  if opened != true
+    assign opened = null
+  endif
+  if clicked != true
+    assign clicked = null
+  endif
+  assign page = page | to_positive_integer: 1
+  assign limit = limit | to_positive_integer: 20
+  if limit > 500
+    assign limit = 500
+  endif
+
+  graphql r = 'modules/notifications/deliveries/search', ids: ids, recipient_id: recipient_id, recipient_ids: recipient_ids, emails: emails, email: email, trigger_key: trigger_key, campaign_id: campaign_id, delivery_status: delivery_status, opened: opened, clicked: clicked, sort_order: order, page: page, limit: limit
+
+  return r.records
+%}

@@ -1,0 +1,198 @@
+{% doc %}
+  Notifies one recipient of a fired trigger on the channels that apply to
+  them (modules/notifications/helpers/channels): stores the in-app
+  notification and announces it (commands/announce), pushes it to their
+  subscribed devices (pos-module-push-notifications broadcast, payload `{
+  title, body, url, tag, notification_id }`) and emails it. Texts come from
+  the trigger's template for the recipient's locale (helpers/texts),
+  rendered with the payload plus `recipient.first_name`,
+  `recipient.full_name`, `recipient.email` and `link` (the payload's url
+  made absolute) (helpers/render). Links are made
+  absolute with the payload's `host`, else settings.base_url. The actor gets
+  nothing. Push during quiet hours on the recipient's clock
+  (helpers/quiet_hours; recipient.time_zone, else settings.time_zone) is
+  held and sent by commands/push/release when they end. The email of a
+  group the recipient gets as a daily digest (their choice, else
+  helpers/preferences/digest_default) is held for commands/digest/send,
+  unless the trigger's priority is p1 or a required rule names the
+  recipient for email. Every attempt is logged (commands/deliveries/log).
+  Returns `{ key, recipient, channels, notification, push, email,
+  unknown }`; `unknown` lists placeholders outside the trigger's variables,
+  which render empty.
+
+  @param {object} trigger - The trigger definition `{ key, path, metadata }`
+  @param {object} payload - Its payload
+  @param {object} recipient - From modules/notifications/helpers/recipients
+  @param {string} [actor_id] - Who did what it is about
+  @param {object} definitions - modules/notifications/helpers/definitions
+  @param {object} settings - modules/notifications/helpers/settings
+  @param {object[]} [admin_templates] - The trigger's admin templates, from modules/notifications/queries/templates/search
+
+  @example
+  {% function sent = 'modules/notifications/commands/send', trigger: trigger, payload: payload, recipient: recipient, actor_id: actor_id, definitions: definitions, settings: settings, admin_templates: admin_templates %}
+{% enddoc %}
+{% liquid
+  assign recipient_summary = { "user_id": recipient.user_id, "email": recipient.email }
+  assign result = { "key": trigger.key, "recipient": recipient_summary, "channels": [], "notification": null, "push": null, "email": null, "unknown": [] }
+
+  if recipient.user_id != blank and recipient.user_id == actor_id
+    return result
+  endif
+
+  function available = 'modules/notifications/helpers/available', user_id: recipient.user_id, email: recipient.email
+  function preference = 'modules/notifications/queries/preferences/find', user_id: recipient.user_id
+  assign group_key = trigger.metadata.group
+  assign defaults = settings.group_defaults
+  assign group = definitions.groups[group_key]
+  if group.metadata.defaults != blank
+    assign defaults = defaults | hash_merge: group.metadata.defaults
+  endif
+  assign choices = preference.channels[group_key]
+  function channels = 'modules/notifications/helpers/channels', all: settings.channels, candidate: recipient.candidate, forced: recipient.forced, available: available, defaults: defaults, choices: choices
+  assign result.channels = channels
+  if channels.size == 0
+    return result
+  endif
+
+  assign priority = trigger.metadata.priority | default: 'p2'
+  assign recipient_email = recipient.email | append: '' | downcase | default: null
+
+  assign locale = recipient.locale | default: settings.default_locale
+  function texts = 'modules/notifications/helpers/texts', templates: definitions.templates, key: trigger.key, locale: locale, default_locale: settings.default_locale, admin_templates: admin_templates
+
+  assign base_url = settings.base_url
+  if payload.host != blank
+    assign base_url = 'https://' | append: payload.host
+  endif
+  assign url = payload.url | default: null
+  assign link = url
+  unless link == blank or link contains '://'
+    assign link = base_url | append: url
+  endunless
+
+  assign recipient_values = { "recipient": { "first_name": recipient.first_name, "full_name": recipient.full_name, "email": recipient.email }, "link": link }
+  assign payload = payload | hash_merge: recipient_values
+  assign recipient_variables = ["recipient.first_name", "recipient.full_name", "recipient.email", "link"]
+  assign variables = trigger.metadata.variables | hash_keys | concat: recipient_variables
+  assign html_variables = []
+  for pair in trigger.metadata.variables
+    assign declaration = pair[1] | split: ' '
+    if declaration contains 'html'
+      assign html_variables << pair[0]
+    endif
+  endfor
+  assign record_id = payload.record_id | default: null
+  assign unknown = []
+
+  if channels contains 'in_app'
+    function title = 'modules/notifications/helpers/render', text: texts.in_app.title, payload: payload, variables: variables, html_variables: html_variables, format: 'text', allowlist: null
+    function body = 'modules/notifications/helpers/render', text: texts.in_app.body, payload: payload, variables: variables, html_variables: html_variables, format: 'text', allowlist: null
+    function body_html = 'modules/notifications/helpers/render', text: texts.in_app.body, payload: payload, variables: variables, html_variables: html_variables, format: 'html', allowlist: settings.allowlists.in_app, base_url: base_url
+    assign unknown = unknown | concat: title.unknown | concat: body_html.unknown
+    if title.output == blank
+      log trigger.key, type: 'ERROR: modules/notifications/commands/send no in_app title'
+      assign entry = { "trigger_key": trigger.key, "notification_group": group_key, "channel": "in_app", "recipient_id": recipient.user_id, "email": recipient_email, "delivery_status": "failed", "error": "No in-app title" }
+      function _ = 'modules/notifications/commands/deliveries/log', object: entry
+    else
+      assign args = {
+        "recipient_id": recipient.user_id,
+        "notification_type": trigger.key,
+        "notification_group": group_key,
+        "title": title.output,
+        "body": body.output,
+        "body_html": body_html.output,
+        "url": url,
+        "record_type": trigger.metadata.record_type,
+        "record_id": record_id,
+        "actor_id": actor_id
+      }
+      function notification = 'modules/core/commands/execute', mutation_name: 'modules/notifications/notifications/create', object: args, selection: 'record'
+      assign result.notification = notification
+      function _ = 'modules/notifications/commands/announce', user_id: recipient.user_id, notification: notification, channel_name: settings.websocket_channel
+      assign entry = { "trigger_key": trigger.key, "notification_group": group_key, "channel": "in_app", "recipient_id": recipient.user_id, "email": recipient_email, "delivery_status": "stored", "provider_id": notification.id, "notification_id": notification.id }
+      function _ = 'modules/notifications/commands/deliveries/log', object: entry
+    endif
+  endif
+
+  if channels contains 'push' and result.notification != blank
+    function push_title = 'modules/notifications/helpers/render', text: texts.push.title, payload: payload, variables: variables, html_variables: html_variables, format: 'text', allowlist: null
+    function push_body = 'modules/notifications/helpers/render', text: texts.push.body, payload: payload, variables: variables, html_variables: html_variables, format: 'text', allowlist: null
+    assign unknown = unknown | concat: push_title.unknown | concat: push_body.unknown
+    assign tag = trigger.key | append: ':' | append: record_id
+    assign push_payload = { "title": push_title.output, "body": push_body.output, "url": url, "tag": tag, "notification_id": result.notification.id }
+
+    assign time_zone = recipient.time_zone | default: settings.time_zone
+    function wait = 'modules/notifications/helpers/quiet_hours', time_zone: time_zone, quiet_hours: settings.quiet_hours, now: null
+    if wait > 0
+      assign held_until = 'now' | add_to_time: wait, 'm' | strftime: '%Y-%m-%dT%H:%M:%SZ', 'UTC'
+      assign entry = { "trigger_key": trigger.key, "notification_group": group_key, "channel": "push", "recipient_id": recipient.user_id, "email": recipient_email, "delivery_status": "held", "notification_id": result.notification.id, "held_until": held_until }
+      function delivery = 'modules/notifications/commands/deliveries/log', object: entry
+      background _job_id = 'modules/notifications/commands/push/release', delay: wait, max_attempts: 3, source_name: 'modules/notifications/push_release', delivery_id: delivery.id, user_id: recipient.user_id, payload: push_payload
+      assign result.push = { "held_until": held_until, "delivery_id": delivery.id }
+    else
+      assign push_user_ids = []
+      assign push_user_ids << recipient.user_id
+      function pushed = 'modules/push_notifications/commands/notifications/broadcast', user_ids: push_user_ids, payload: push_payload, ttl: null, urgency: null
+      assign result.push = pushed
+      assign devices = pushed.queued | append: ''
+      if pushed.queued > 0
+        assign entry = { "trigger_key": trigger.key, "notification_group": group_key, "channel": "push", "recipient_id": recipient.user_id, "email": recipient_email, "delivery_status": "queued", "provider_id": devices, "notification_id": result.notification.id }
+      else
+        assign entry = { "trigger_key": trigger.key, "notification_group": group_key, "channel": "push", "recipient_id": recipient.user_id, "email": recipient_email, "delivery_status": "failed", "error": "No subscribed device", "provider_id": devices, "notification_id": result.notification.id }
+      endif
+      function _ = 'modules/notifications/commands/deliveries/log', object: entry
+    endif
+  endif
+
+  if channels contains 'email'
+    function subject = 'modules/notifications/helpers/render', text: texts.email.subject, payload: payload, variables: variables, html_variables: html_variables, format: 'text', allowlist: null
+    function heading = 'modules/notifications/helpers/render', text: texts.email.heading, payload: payload, variables: variables, html_variables: html_variables, format: 'text', allowlist: null
+    function button = 'modules/notifications/helpers/render', text: texts.email.button, payload: payload, variables: variables, html_variables: html_variables, format: 'text', allowlist: null
+    function html = 'modules/notifications/helpers/render', text: texts.email.body, payload: payload, variables: variables, html_variables: html_variables, format: 'html', allowlist: settings.allowlists.email, base_url: base_url
+    assign unknown = unknown | concat: subject.unknown | concat: heading.unknown | concat: button.unknown | concat: html.unknown
+
+    assign in_digest = false
+    unless recipient.forced contains 'email' or priority == 'p1'
+      assign digest_choice = preference.digest[group_key]
+      if digest_choice == true or digest_choice == false
+        assign in_digest = digest_choice
+      else
+        function in_digest = 'modules/notifications/helpers/preferences/digest_default', group: group_key, definitions: definitions
+      endif
+    endunless
+
+    if in_digest
+      assign digest_item = { "subject": subject.output, "heading": heading.output, "url": link, "button": button.output }
+      assign entry = { "trigger_key": trigger.key, "notification_group": group_key, "channel": "email", "recipient_id": recipient.user_id, "email": recipient_email, "delivery_status": "digest", "digest_item": digest_item, "notification_id": result.notification.id }
+      function delivery = 'modules/notifications/commands/deliveries/log', object: entry
+      assign result.email = { "digest": true, "delivery_id": delivery.id }
+    else
+      assign email_data = { "html": html.output, "notice": texts.email.notice, "title": subject.output, "heading": heading.output, "button": button.output, "name": recipient.first_name, "url": link }
+      assign email = {
+        "to": recipient.email,
+        "from": settings.from,
+        "subject": subject.output,
+        "partial": settings.email_partial,
+        "layout": settings.email_layout,
+        "data": email_data
+      }
+      function sent = 'modules/core/commands/email/send', object: email
+      assign result.email = sent
+      if sent.valid
+        assign entry = { "trigger_key": trigger.key, "notification_group": group_key, "channel": "email", "recipient_id": recipient.user_id, "email": recipient_email, "delivery_status": "sent", "notification_id": result.notification.id }
+      else
+        assign error = sent.errors | json
+        assign entry = { "trigger_key": trigger.key, "notification_group": group_key, "channel": "email", "recipient_id": recipient.user_id, "email": recipient_email, "delivery_status": "failed", "error": error, "notification_id": result.notification.id }
+      endif
+      function _ = 'modules/notifications/commands/deliveries/log', object: entry
+    endif
+  endif
+
+  assign unknown = unknown | uniq
+  if unknown.size > 0
+    log unknown, type: 'ERROR: modules/notifications/commands/send unknown placeholders'
+  endif
+  assign result.unknown = unknown
+
+  return result
+%}

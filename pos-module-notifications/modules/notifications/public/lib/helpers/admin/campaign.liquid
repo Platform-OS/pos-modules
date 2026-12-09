@@ -1,0 +1,77 @@
+{% doc %}
+  A campaign as the admin's campaign page shows it (pages
+  notifications/admin/campaigns/:id): `{ campaign, form, channels, fields,
+  sentences, run_id, postal_address_missing, unsubscribe_missing, totals,
+  email_funnel, time_zones, time_zone, audience_llm }`. unsubscribe_missing: the form's
+  email is the admin's own HTML without the unsubscribe_url placeholder. form is what the editor shows, `{ title, channels,
+  texts, match, values, records_json, sentence, source, list_mode, list }`
+  (source: groups or list, an imported list's mode and the saved list; match: all or any;
+  values: the chosen field values per field; records_json: the conditions
+  on the data and groups as JSON, modules/notifications/helpers/admin/audience_form; sentence:
+  the audience described in words): the admin's submitted values when
+  given, else the campaign's. sentences describe the saved audience
+  (modules/notifications/helpers/audience/describe). run_id is the audience
+  run the page shows, worked out in the background. A sent or scheduled
+  campaign gets its delivery totals (helpers/campaigns/totals) and its
+  email funnel (helpers/campaigns/email_funnel).
+
+  @param {object} [campaign] - From modules/notifications/queries/campaigns/find; null for a new campaign
+  @param {object} [form] - The submitted editor values
+  @param {string} [run_id] - The audience run to show
+  @param {object} settings - modules/notifications/helpers/settings
+  @param {object} definitions - modules/notifications/helpers/definitions
+
+  @example
+  {% function view = 'modules/notifications/helpers/admin/campaign', campaign: campaign, form: null, run_id: run.id, settings: settings, definitions: definitions %}
+{% enddoc %}
+{% liquid
+  if form == blank
+    function shown = 'modules/notifications/helpers/admin/audience_form', filter: campaign.audience
+    assign channels = campaign.campaign_channels | default: settings.campaign_channels
+    assign source = 'groups'
+    if campaign.audience.list != blank
+      assign source = 'list'
+    endif
+    assign form = { "title": campaign.title, "channels": channels, "texts": campaign.campaign_texts, "match": shown.match, "values": shown.values, "records_json": shown.records_json, "sentence": campaign.audience_sentence, "source": source, "list_mode": campaign.audience.list.mode, "list": campaign.audience.list }
+  endif
+
+  assign fields = []
+  for pair in definitions.audience
+    assign metadata = pair[1].metadata
+    assign field = { "key": pair[0], "label": metadata.label, "description": metadata.description, "values": metadata.values }
+    assign fields << field
+  endfor
+
+  assign sentences = []
+  if campaign.audience != blank
+    function sentences = 'modules/notifications/helpers/audience/describe', filter: campaign.audience, definitions: definitions
+  endif
+
+  assign totals = null
+  assign email_funnel = null
+  if campaign != blank and campaign.campaign_state != 'draft'
+    function totals = 'modules/notifications/helpers/campaigns/totals', campaign_id: campaign.id
+    function email_funnel = 'modules/notifications/helpers/campaigns/email_funnel', campaign_id: campaign.id, totals: totals
+  endif
+
+  assign postal_address_missing = false
+  if form.channels contains 'email' and settings.postal_address == blank and settings.sendgrid_sandbox != true
+    assign postal_address_missing = true
+  endif
+
+  assign unsubscribe_missing = false
+  if form.channels contains 'email' and form.texts.email.format == 'html'
+    assign has_unsubscribe = form.texts.email.html | matches: '\{\{\s*unsubscribe_url\s*\}\}'
+    unless has_unsubscribe
+      assign unsubscribe_missing = true
+    endunless
+  endif
+
+  assign time_zones = ["UTC", "America/New_York", "America/Chicago", "America/Denver", "America/Phoenix", "America/Los_Angeles", "America/Anchorage", "Pacific/Honolulu", "Europe/London", "Europe/Warsaw"]
+  unless time_zones contains settings.time_zone
+    assign time_zones = time_zones | array_add: settings.time_zone
+  endunless
+
+  assign view = { "campaign": campaign, "form": form, "channels": settings.campaign_channels, "fields": fields, "sentences": sentences, "run_id": run_id, "postal_address_missing": postal_address_missing, "unsubscribe_missing": unsubscribe_missing, "totals": totals, "email_funnel": email_funnel, "time_zones": time_zones, "time_zone": settings.time_zone, "audience_llm": settings.audience_llm }
+  return view
+%}

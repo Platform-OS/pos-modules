@@ -1,0 +1,136 @@
+{% doc %}
+  Campaign audiences imported from CSV (rolled back; email in SendGrid
+  sandbox mode): a list is parsed with or without a header, addresses
+  lowercased, bad and repeated rows skipped, malformed CSV and more than
+  10,000 rows refused; matched to users it finds users by address and id
+  and counts the rows that match nobody; used as it is it goes by email
+  only, skips suppressed addresses, is sent to the addresses without
+  users and never twice when a batch is retried; a saved list is kept when
+  no new file comes, with its mode changeable.
+
+  @param {object} contract - test contract passed in by the modules/tests runner
+{% enddoc %}
+{% capture nl %}
+{% endcapture %}
+{% liquid
+  echo '=== campaign lists ==='
+
+  function settings = 'modules/notifications/helpers/settings'
+  assign settings.sendgrid_sandbox = true
+  function definitions = 'modules/notifications/helpers/definitions'
+
+  transaction
+    assign s = 8 | random_string | downcase
+    assign alice_email = 'e2e-list-a-' | append: s | append: '@example.com'
+    assign bob_email = 'e2e-list-b-' | append: s | append: '@example.com'
+    function alice = 'modules/user/commands/user/create', first_name: 'Alice', last_name: 'Test', email: alice_email, password: 'Secret123', hook_params: null, roles: ["client"]
+    function bob = 'modules/user/commands/user/create', first_name: 'Bob', last_name: 'Test', email: bob_email, password: 'Secret123', hook_params: null, roles: ["client"]
+    assign alice_id = alice.id | append: ''
+    assign bob_id = bob.id | append: ''
+    assign ghost_email = 'e2e-list-ghost-' | append: s | append: '@example.com'
+    assign ext_one = 'e2e-list-ext1-' | append: s | append: '@example.com'
+    assign ext_two = 'e2e-list-ext2-' | append: s | append: '@example.com'
+
+    # parsing: a header, any case, a bad address, a repeat and a blank row
+    assign alice_upper = alice_email | upcase
+    assign csv_users = 'Email,User_ID,Name' | append: nl | append: alice_upper | append: ',,Alice' | append: nl | append: ',' | append: bob_id | append: ',Bob' | append: nl | append: ghost_email | append: ',,Ghost' | append: nl | append: 'not-an-email,,X' | append: nl | append: alice_email | append: ',,Again' | append: nl | append: ',,'
+    function parsed = 'modules/notifications/helpers/audience/parse_list', csv: csv_users, mode: 'users', file_name: 'people.csv'
+    function contract = 'modules/tests/assertions/valid_object', contract: contract, field_name: 'users_parsed', object: parsed
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'users_rows', given: parsed.list.rows.size, expected: 3
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'users_lowercased', given: parsed.list.rows.first.email, expected: alice_email
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'name_column_first_name', given: parsed.list.rows.first.first_name, expected: 'Alice'
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'name_column_full_name', given: parsed.list.rows.first.full_name, expected: 'Alice'
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'users_total_rows', given: parsed.list.total_rows, expected: 5
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'users_skipped', given: parsed.list.skipped_count, expected: 2
+    assign reasons = parsed.list.skipped | map: 'reason' | join: '|'
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'users_skip_reasons', given: reasons, expected: 'Not an email address|Repeated'
+
+    # no header: the first column is the address, the second the first name, the third the last name
+    assign csv_emails = ext_one | append: ',Ext,One' | append: nl | append: ext_two | append: ',Ext,Two' | append: nl | append: 'nobody,No,One'
+    function parsed_emails = 'modules/notifications/helpers/audience/parse_list', csv: csv_emails, mode: 'emails', file_name: null
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'emails_rows', given: parsed_emails.list.rows.size, expected: 2
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'emails_first_name', given: parsed_emails.list.rows.first.first_name, expected: 'Ext'
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'emails_full_name', given: parsed_emails.list.rows.first.full_name, expected: 'Ext One'
+
+    # first_name and last_name columns: the full name is both joined
+    assign csv_named = 'E-mail,Last Name,First_Name' | append: nl | append: ext_one | append: ',One,Ext'
+    function parsed_named = 'modules/notifications/helpers/audience/parse_list', csv: csv_named, mode: 'emails', file_name: null
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'named_first_name', given: parsed_named.list.rows.first.first_name, expected: 'Ext'
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'named_full_name', given: parsed_named.list.rows.first.full_name, expected: 'Ext One'
+
+    assign malformed = '"a@example.com,b'
+    function broken = 'modules/notifications/helpers/audience/parse_list', csv: malformed, mode: 'emails', file_name: null
+    assign broken_message = broken.errors.first | slice: 0, 26
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'malformed_refused', given: broken_message, expected: 'The file is not valid CSV:'
+    assign many = 'email'
+    for i in (1..10001)
+      assign many = many | append: nl | append: 'a' | append: i | append: '@example.com'
+    endfor
+    function too_many = 'modules/notifications/helpers/audience/parse_list', csv: many, mode: 'emails', file_name: null
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'too_many_refused', given: too_many.errors.first, expected: 'A list can have at most 10,000 rows.'
+
+    # matched to users: found by address and id, the ghost matches nobody
+    assign texts = { "email": { "subject": "Hello", "heading": "News", "body": "<p>Hi</p>", "button": "Open", "url": "/notifications" }, "in_app": { "title": "Hello", "body": "News" } }
+    assign both = ["in_app", "email"]
+    assign draft = { "title": "List campaign", "channels": both, "texts": texts, "audience_csv": csv_users, "audience_list_mode": "users", "audience_file_name": "people.csv" }
+    function by_users = 'modules/notifications/commands/campaigns/save', object: draft, campaign: null, user_id: alice_id, definitions: definitions, settings: settings
+    function contract = 'modules/tests/assertions/valid_object', contract: contract, field_name: 'users_list_saved', object: by_users
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'users_list_stored', given: by_users.audience.list.rows.size, expected: 3
+    function summary = 'modules/notifications/helpers/campaigns/summary', campaign: by_users, settings: settings, definitions: definitions
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'users_list_total', given: summary.total, expected: 2
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'users_list_unmatched', given: summary.unmatched, expected: 1
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'users_list_unmatched_row', given: summary.unmatched_rows.first.email, expected: ghost_email
+    function sentences = 'modules/notifications/helpers/audience/describe', filter: by_users.audience, definitions: definitions
+    assign described = sentences | join: '|'
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'users_list_described', given: described, expected: 'Imported list (people.csv): 3 rows, matched to users when sent|2 rows of the file were skipped.'
+
+    # kept without a new file, used as it is: rows with only a user id drop out; email only
+    assign keep = { "list": { "keep": true, "mode": "emails" } }
+    assign kept_draft = { "title": "List campaign", "channels": both, "texts": texts, "audience": keep }
+    function refused = 'modules/notifications/commands/campaigns/save', object: kept_draft, campaign: by_users, user_id: alice_id, definitions: definitions, settings: settings
+    function contract = 'modules/tests/assertions/not_valid_object', contract: contract, field_name: 'as_is_needs_email_only', object: refused
+    assign email_only = ["email"]
+    assign kept_draft = { "title": "List campaign", "channels": email_only, "texts": texts, "audience": keep }
+    function kept = 'modules/notifications/commands/campaigns/save', object: kept_draft, campaign: by_users, user_id: alice_id, definitions: definitions, settings: settings
+    function contract = 'modules/tests/assertions/valid_object', contract: contract, field_name: 'kept_saved', object: kept
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'kept_mode', given: kept.audience.list.mode, expected: 'emails'
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'kept_rows', given: kept.audience.list.rows.size, expected: 2
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'kept_file', given: kept.audience.list.file_name, expected: 'people.csv'
+
+    # used as it is: a suppressed address is skipped, the others are sent to without users, once
+    assign as_is_draft = { "title": "External list", "channels": email_only, "texts": texts, "audience_csv": csv_emails, "audience_list_mode": "emails", "audience_file_name": null }
+    function as_is = 'modules/notifications/commands/campaigns/save', object: as_is_draft, campaign: null, user_id: alice_id, definitions: definitions, settings: settings
+    function contract = 'modules/tests/assertions/valid_object', contract: contract, field_name: 'as_is_saved', object: as_is
+    assign suppression = { "email": ext_one, "reason": "unsubscribe", "source": "link", "campaign_id": null }
+    function _ = 'modules/notifications/commands/suppressions/add', object: suppression
+    function summary = 'modules/notifications/helpers/campaigns/summary', campaign: as_is, settings: settings, definitions: definitions
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'as_is_total', given: summary.total, expected: 2
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'as_is_suppressed', given: summary.suppressed, expected: 1
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'as_is_email', given: summary.channels.email, expected: 1
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'as_is_no_in_app', given: summary.channels.in_app, expected: 0
+
+    assign now = { "when": "now" }
+    function scheduled = 'modules/notifications/commands/campaigns/schedule', campaign: as_is, object: now, user_id: alice_id, settings: settings
+    function started = 'modules/notifications/commands/campaigns/start', campaign_id: as_is.id, token: scheduled.schedule_token, settings: settings, definitions: definitions, inline: true
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'as_is_started', given: started.users, expected: 2
+    function rows = 'modules/notifications/queries/deliveries/search', ids: null, recipient_id: null, recipient_ids: null, email: null, trigger_key: null, campaign_id: as_is.id, delivery_status: null, sort_order: null, page: 1, limit: 50
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'as_is_deliveries', given: rows.total_entries, expected: 1
+    assign row = rows.results.first
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'as_is_address', given: row.email, expected: ext_two
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'as_is_no_user', given: row.recipient_id, expected: null
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'as_is_sent', given: row.delivery_status, expected: 'sent'
+
+    function batches = 'modules/notifications/queries/campaign_batches/search', id: null, campaign_id: as_is.id, batch_state: null
+    assign batch = batches.results.first
+    assign reopened = { "id": batch.id, "batch_state": "pending" }
+    function _ = 'modules/core/commands/execute', mutation_name: 'modules/notifications/campaign_batches/update', object: reopened, selection: 'record'
+    function as_is = 'modules/notifications/queries/campaigns/find', id: as_is.id
+    assign sending = { "id": as_is.id, "campaign_state": "sending", "send_at": as_is.send_at, "time_zone": as_is.time_zone, "schedule_token": as_is.schedule_token, "sent_at": null, "updated_by": alice_id }
+    function _ = 'modules/core/commands/execute', mutation_name: 'modules/notifications/campaigns/update_state', object: sending, selection: 'record'
+    function _ = 'modules/notifications/commands/campaigns/send_batch', batch_id: batch.id, settings: settings
+    function rows = 'modules/notifications/queries/deliveries/search', ids: null, recipient_id: null, recipient_ids: null, email: null, trigger_key: null, campaign_id: as_is.id, delivery_status: null, sort_order: null, page: 1, limit: 50
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'as_is_not_twice', given: rows.total_entries, expected: 1
+  endtransaction
+
+  return contract
+%}

@@ -1,0 +1,364 @@
+{% doc %}
+  Campaigns with a test audience field (rolled back; email in SendGrid
+  sandbox mode, which checks the request and delivers nothing): a draft is
+  saved and an unknown audience field refused; the review summary counts
+  recipients per channel; a signed link unsubscribes and a wrong one does
+  not; a campaign scheduled now starts only with its token and is sent to
+  every user once, also when a batch is retried after a pause; SendGrid
+  events move a delivery forward, never back, and suppress a bounced
+  address; a scheduled campaign can be cancelled, not paused; a test send
+  goes to the admin; the admin's own full HTML (also 100 KB) is stored and
+  sent unchanged apart from its placeholders, never run as Liquid, with a
+  plain text made from it unless one is given.
+
+  @param {object} contract - test contract passed in by the modules/tests runner
+{% enddoc %}
+{% liquid
+  echo '=== notification campaigns ==='
+
+  function settings = 'modules/notifications/helpers/settings'
+  assign settings.sendgrid_sandbox = true
+  function definitions = 'modules/notifications/helpers/definitions'
+  assign operators = ["in"]
+  assign field_metadata = { "label": "Test users", "operators": operators }
+  assign field = { "key": "test_users", "path": "modules/notifications/tests/fixtures/audience", "metadata": field_metadata }
+  assign audience_fields = definitions.audience | default: {}
+  assign audience_fields["test_users"] = field
+  assign definitions.audience = audience_fields
+
+  transaction
+    assign s = 8 | random_string | downcase
+    assign alice_email = 'e2e-campaign-a-' | append: s | append: '@example.com'
+    assign bob_email = 'e2e-campaign-b-' | append: s | append: '@example.com'
+    function alice = 'modules/user/commands/user/create', first_name: 'Alice', last_name: 'Test', email: alice_email, password: 'Secret123', hook_params: null, roles: ["client"]
+    function bob = 'modules/user/commands/user/create', first_name: 'Bob', last_name: 'Test', email: bob_email, password: 'Secret123', hook_params: null, roles: ["client"]
+    assign alice_id = alice.id | append: ''
+    assign bob_id = bob.id | append: ''
+
+    # a draft is saved; an unknown audience field is refused
+    assign condition = { "field": "test_users", "operator": "in", "value": [alice_id, bob_id] }
+    assign audience = { "all": [condition] }
+    assign hello = 'Hello {{ recipient.first_name }}'
+    assign hi = '<p>Hi {{ recipient.first_name }}</p>'
+    assign texts = { "url": "/notifications", "in_app": { "title": hello, "body": "News" }, "email": { "subject": hello, "heading": "News", "body": hi, "button": "Open" } }
+    assign channels = ["in_app", "email"]
+    assign draft = { "title": "Test campaign", "channels": channels, "texts": texts, "audience": audience, "audience_sentence": "Alice and Bob" }
+    function campaign = 'modules/notifications/commands/campaigns/save', object: draft, campaign: null, user_id: alice_id, definitions: definitions, settings: settings
+    function contract = 'modules/tests/assertions/valid_object', contract: contract, field_name: 'draft_saved', object: campaign
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'draft_state', given: campaign.campaign_state, expected: 'draft'
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'sentence_stored', given: campaign.audience_sentence, expected: 'Alice and Bob'
+
+    # without a language model a sentence is not translated (campaigns still work); a filter outside the schema is refused
+    assign no_llm = settings | hash_merge: audience_llm: null
+    function untranslated = 'modules/notifications/helpers/audience/translate', sentence: 'all clients', definitions: definitions, settings: no_llm
+    function contract = 'modules/tests/assertions/not_valid_object', contract: contract, field_name: 'translate_without_llm_refused', object: untranslated
+    assign bad_operator = { "field": "test_users", "operator": "not_in", "value": [alice_id] }
+    assign outside = { "all": [bad_operator] }
+    function checked = 'modules/notifications/helpers/audience/check', filter: outside, definitions: definitions
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'operator_outside_schema_refused', given: checked.valid, expected: false
+    assign bad_value = { "field": "role", "operator": "in", "value": ["pilot"] }
+    assign outside = { "all": [bad_value] }
+    function checked = 'modules/notifications/helpers/audience/check', filter: outside, definitions: definitions
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'value_outside_schema_refused', given: checked.valid, expected: false
+    assign wrong_condition = { "field": "no_such_field", "operator": "in", "value": [alice_id] }
+    assign wrong_audience = { "all": [wrong_condition] }
+    assign wrong_draft = { "title": "Wrong", "channels": channels, "texts": texts, "audience": wrong_audience, "audience_sentence": null }
+    function refused = 'modules/notifications/commands/campaigns/save', object: wrong_draft, campaign: null, user_id: alice_id, definitions: definitions, settings: settings
+    function contract = 'modules/tests/assertions/not_valid_object', contract: contract, field_name: 'unknown_field_refused', object: refused
+
+    # the review summary
+    function summary = 'modules/notifications/helpers/campaigns/summary', campaign: campaign, settings: settings, definitions: definitions
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'summary_total', given: summary.total, expected: 2
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'summary_in_app', given: summary.channels.in_app, expected: 2
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'summary_email', given: summary.channels.email, expected: 2
+
+    # Bob unsubscribes with his signed link; a wrong signature changes nothing
+    function link = 'modules/notifications/helpers/campaigns/unsubscribe_url', user_id: bob_id, email: bob_email, settings: settings, signature: null, verify: false
+    assign signature = link | split: '&s=' | last
+    function wrong = 'modules/notifications/commands/campaigns/unsubscribe', user_id: bob_id, email: bob_email, signature: 'wrong'
+    function contract = 'modules/tests/assertions/not_valid_object', contract: contract, field_name: 'wrong_signature_refused', object: wrong
+    function forged = 'modules/notifications/commands/campaigns/unsubscribe', user_id: alice_id, email: bob_email, signature: signature
+    function contract = 'modules/tests/assertions/not_valid_object', contract: contract, field_name: 'other_user_refused', object: forged
+    function unsubscribed = 'modules/notifications/commands/campaigns/unsubscribe', user_id: bob_id, email: bob_email, signature: signature
+    function contract = 'modules/tests/assertions/valid_object', contract: contract, field_name: 'unsubscribed', object: unsubscribed
+    function summary = 'modules/notifications/helpers/campaigns/summary', campaign: campaign, settings: settings, definitions: definitions
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'unsubscribed_no_email', given: summary.channels.email, expected: 1
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'unsubscribed_still_in_app', given: summary.channels.in_app, expected: 2
+
+    # scheduled now, started only with its token, sent once to each user
+    assign now = { "when": "now" }
+    function scheduled = 'modules/notifications/commands/campaigns/schedule', campaign: campaign, object: now, user_id: alice_id, settings: settings
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'scheduled', given: scheduled.campaign_state, expected: 'scheduled'
+    function skipped = 'modules/notifications/commands/campaigns/start', campaign_id: campaign.id, token: 'wrong', settings: settings, definitions: definitions, inline: true
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'wrong_token_skipped', given: skipped.skipped, expected: true
+    function started = 'modules/notifications/commands/campaigns/start', campaign_id: campaign.id, token: scheduled.schedule_token, settings: settings, definitions: definitions, inline: true
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'started_users', given: started.users, expected: 2
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'started_batches', given: started.batches, expected: 1
+    function campaign = 'modules/notifications/queries/campaigns/find', id: campaign.id
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'sent_state', given: campaign.campaign_state, expected: 'sent'
+    function totals = 'modules/notifications/helpers/campaigns/totals', campaign_id: campaign.id
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'in_app_stored', given: totals.stored, expected: 2
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'email_sent', given: totals.sent, expected: 1
+
+    # a batch retried after a pause sends nothing twice
+    function batches = 'modules/notifications/queries/campaign_batches/search', id: null, campaign_id: campaign.id, batch_state: null
+    assign batch = batches.results.first
+    assign reopened = { "id": batch.id, "batch_state": "pending" }
+    function _ = 'modules/core/commands/execute', mutation_name: 'modules/notifications/campaign_batches/update', object: reopened, selection: 'record'
+    assign sending = { "id": campaign.id, "campaign_state": "sending", "send_at": campaign.send_at, "time_zone": campaign.time_zone, "schedule_token": campaign.schedule_token, "sent_at": null, "updated_by": alice_id }
+    function _ = 'modules/core/commands/execute', mutation_name: 'modules/notifications/campaigns/update_state', object: sending, selection: 'record'
+    function campaign = 'modules/notifications/queries/campaigns/find', id: campaign.id
+    function paused = 'modules/notifications/commands/campaigns/change_state', campaign: campaign, action: 'pause', user_id: alice_id, inline: true
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'paused', given: paused.campaign_state, expected: 'paused'
+    function while_paused = 'modules/notifications/commands/campaigns/send_batch', batch_id: batch.id, settings: settings
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'paused_batch_skipped', given: while_paused.skipped, expected: true
+    function resumed = 'modules/notifications/commands/campaigns/change_state', campaign: paused, action: 'resume', user_id: alice_id, inline: true
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'resumed_and_sent', given: resumed.campaign_state, expected: 'sent'
+    function all_rows = 'modules/notifications/queries/deliveries/search', ids: null, recipient_id: null, recipient_ids: null, email: null, trigger_key: null, campaign_id: campaign.id, delivery_status: null, sort_order: null, page: 1, limit: 50
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'nothing_sent_twice', given: all_rows.total_entries, expected: 3
+
+    # SendGrid events: forward only; a bounce suppresses the address (the email row is set to sent here, so this part does not depend on the SendGrid account)
+    function email_rows = 'modules/notifications/queries/deliveries/search', ids: null, recipient_id: null, recipient_ids: null, email: null, trigger_key: null, campaign_id: campaign.id, delivery_status: null, sort_order: null, page: 1, limit: 50
+    assign email_row = email_rows.results | where: 'channel', 'email' | first
+    assign marked_sent = { "id": email_row.id, "delivery_status": "sent", "error": null }
+    function _ = 'modules/core/commands/execute', mutation_name: 'modules/notifications/deliveries/update_status', object: marked_sent, selection: 'record'
+    assign bounced_email = 'e2e-campaign-bounce-' | append: s | append: '@example.com'
+    assign opened = { "event": "open", "email": alice_email, "delivery_id": email_row.id, "campaign_id": campaign.id }
+    assign late = { "event": "delivered", "email": alice_email, "delivery_id": email_row.id, "campaign_id": campaign.id }
+    assign bounce = { "event": "bounce", "email": bounced_email, "reason": "550 No such user" }
+    assign events = [opened, late, bounce]
+    function applied = 'modules/notifications/commands/sendgrid/events', events: events
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'events_received', given: applied.received, expected: 3
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'events_updated', given: applied.updated, expected: 1
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'events_suppressed', given: applied.suppressed, expected: 1
+    function rows = 'modules/notifications/queries/deliveries/search', ids: [email_row.id], recipient_id: null, recipient_ids: null, email: null, trigger_key: null, campaign_id: null, delivery_status: null, sort_order: null, page: 1, limit: 1
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'opened_not_moved_back', given: rows.results.first.delivery_status, expected: 'opened'
+    function suppressed = 'modules/notifications/queries/suppressions/search', emails: [bounced_email], page: 1
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'bounce_suppressed', given: suppressed.total_entries, expected: 1
+    function again = 'modules/notifications/commands/sendgrid/events', events: [bounce]
+    function suppressed = 'modules/notifications/queries/suppressions/search', emails: [bounced_email], page: 1
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'suppressed_once', given: suppressed.total_entries, expected: 1
+    function not_list = 'modules/notifications/commands/sendgrid/events', events: opened
+    function contract = 'modules/tests/assertions/not_valid_object', contract: contract, field_name: 'events_not_list_refused', object: not_list
+
+    # a later schedule can be cancelled, not paused; its start then does nothing
+    assign tomorrow = 'now' | date: '%s' | plus: 86400 | date: '%Y-%m-%d'
+    function second = 'modules/notifications/commands/campaigns/save', object: draft, campaign: null, user_id: alice_id, definitions: definitions, settings: settings
+    assign later = { "when": "later", "date": tomorrow, "time": "10:00", "time_zone": "UTC" }
+    function second = 'modules/notifications/commands/campaigns/schedule', campaign: second, object: later, user_id: alice_id, settings: settings
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'scheduled_later', given: second.campaign_state, expected: 'scheduled'
+    function contract = 'modules/tests/assertions/presence', contract: contract, field_name: 'send_at', object: second
+    function not_paused = 'modules/notifications/commands/campaigns/change_state', campaign: second, action: 'pause', user_id: alice_id, inline: true
+    function contract = 'modules/tests/assertions/not_valid_object', contract: contract, field_name: 'scheduled_not_paused', object: not_paused
+    function cancelled = 'modules/notifications/commands/campaigns/change_state', campaign: second, action: 'cancel', user_id: alice_id, inline: true
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'cancelled', given: cancelled.campaign_state, expected: 'cancelled'
+    function late_start = 'modules/notifications/commands/campaigns/start', campaign_id: second.id, token: second.schedule_token, settings: settings, definitions: definitions, inline: true
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'cancelled_start_skipped', given: late_start.skipped, expected: true
+    function rescheduled = 'modules/notifications/commands/campaigns/schedule', campaign: cancelled, object: now, user_id: alice_id, settings: settings
+    function contract = 'modules/tests/assertions/not_valid_object', contract: contract, field_name: 'cancelled_not_rescheduled', object: rescheduled
+
+    # a test send goes to the admin on the campaign's channels
+    function tested = 'modules/notifications/commands/campaigns/test_send', campaign: campaign, user_id: alice_id, settings: settings
+    function contract = 'modules/tests/assertions/valid_object', contract: contract, field_name: 'test_sent', object: tested
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'test_email', given: tested.sent.email, expected: true
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'test_in_app', given: tested.sent.in_app, expected: true
+    function all_rows = 'modules/notifications/queries/deliveries/search', ids: null, recipient_id: null, recipient_ids: null, email: null, trigger_key: null, campaign_id: campaign.id, delivery_status: null, sort_order: null, page: 1, limit: 50
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'test_not_logged', given: all_rows.total_entries, expected: 3
+
+    # conditions on the data: deliveries of the test users (any, at least 2, none), checked and resolved
+    assign none = []
+    assign tag = 'records-test-' | append: alice_id
+    for recipient in (1..3)
+      assign recipient_id = alice_id
+      assign recipient_email = alice_email
+      if recipient == 3
+        assign recipient_id = bob_id
+        assign recipient_email = bob_email
+      endif
+      assign delivery = { "trigger_key": tag, "channel": "email", "recipient_id": recipient_id, "email": recipient_email, "delivery_status": "sent" }
+      function _ = 'modules/notifications/commands/deliveries/log', object: delivery
+    endfor
+    assign by_tag = { "property": "trigger_key", "operator": "eq", "value": tag, "values": none, "value_kind": "literal" }
+    assign any_delivery = { "type": "records", "table": "modules/notifications/notification_delivery", "user_property": "recipient_id", "match": "any", "min_count": 1, "filters": [by_tag] }
+    assign two_deliveries = { "type": "records", "table": "modules/notifications/notification_delivery", "user_property": "recipient_id", "match": "at_least", "min_count": 2, "filters": [by_tag] }
+    assign no_delivery = { "type": "records", "table": "modules/notifications/notification_delivery", "user_property": "recipient_id", "match": "none", "min_count": 1, "filters": [by_tag] }
+    assign test_users = { "field": "test_users", "operator": "in", "value": [alice_id, bob_id] }
+
+    assign filter = { "all": [test_users, any_delivery] }
+    function checked = 'modules/notifications/helpers/audience/check', filter: filter, definitions: definitions
+    function contract = 'modules/tests/assertions/valid_object', contract: contract, field_name: 'record_condition_valid', object: checked
+    function ids = 'modules/notifications/helpers/audience/resolve', filter: checked.filter, definitions: definitions
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'records_any', given: ids.size, expected: 2
+
+    assign filter = { "all": [test_users, two_deliveries] }
+    function checked = 'modules/notifications/helpers/audience/check', filter: filter, definitions: definitions
+    function ids = 'modules/notifications/helpers/audience/resolve', filter: checked.filter, definitions: definitions
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'records_at_least', given: ids, expected: [alice_id]
+
+    assign bob_only = { "field": "test_users", "operator": "in", "value": [bob_id] }
+    assign filter = { "all": [bob_only, no_delivery] }
+    function checked = 'modules/notifications/helpers/audience/check', filter: filter, definitions: definitions
+    function ids = 'modules/notifications/helpers/audience/resolve', filter: checked.filter, definitions: definitions
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'records_none_excludes', given: ids.size, expected: 0
+
+    # and / or: any of the conditions (union), a nested group, too deep refused
+    assign only_alice = { "field": "test_users", "operator": "in", "value": [alice_id] }
+    assign only_bob = { "field": "test_users", "operator": "in", "value": [bob_id] }
+    assign filter = { "any": [only_alice, only_bob] }
+    function checked = 'modules/notifications/helpers/audience/check', filter: filter, definitions: definitions
+    function ids = 'modules/notifications/helpers/audience/resolve', filter: checked.filter, definitions: definitions
+    assign sorted_ids = ids | sort | join: ','
+    assign expected_ids = [alice_id, bob_id] | sort | join: ','
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'any_is_union', given: sorted_ids, expected: expected_ids
+
+    assign bob_or_two = { "type": "group", "match": "any", "conditions": [only_bob, two_deliveries] }
+    assign filter = { "all": [any_delivery, bob_or_two] }
+    function checked = 'modules/notifications/helpers/audience/check', filter: filter, definitions: definitions
+    function contract = 'modules/tests/assertions/valid_object', contract: contract, field_name: 'group_valid', object: checked
+    function ids = 'modules/notifications/helpers/audience/resolve', filter: checked.filter, definitions: definitions
+    assign sorted_ids = ids | sort | join: ','
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'group_and_or', given: sorted_ids, expected: expected_ids
+
+    assign alice_and_bob = { "type": "group", "match": "all", "conditions": [only_alice, only_bob] }
+    assign filter = { "any": [alice_and_bob] }
+    function checked = 'modules/notifications/helpers/audience/check', filter: filter, definitions: definitions
+    function ids = 'modules/notifications/helpers/audience/resolve', filter: checked.filter, definitions: definitions
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'group_all_is_intersection', given: ids.size, expected: 0
+
+    assign inner = { "type": "group", "match": "any", "conditions": [bob_or_two] }
+    assign deep = { "type": "group", "match": "all", "conditions": [inner] }
+    assign filter = { "all": [deep] }
+    function checked = 'modules/notifications/helpers/audience/check', filter: filter, definitions: definitions
+    assign joined = checked.errors | join: '|'
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'too_deep_refused', given: joined, expected: 'Groups can be nested at most two levels deep.'
+    assign empty_group = { "type": "group", "match": "any", "conditions": [] }
+    assign filter = { "all": [only_alice, empty_group] }
+    function checked = 'modules/notifications/helpers/audience/check', filter: filter, definitions: definitions
+    function contract = 'modules/tests/assertions/not_valid_object', contract: contract, field_name: 'empty_group_refused', object: checked
+
+    # refused before anything runs
+    assign wrong_filter = { "property": "channel", "operator": "includes_any", "value": "", "values": ["email"], "value_kind": "literal" }
+    assign wrong = { "type": "records", "table": "modules/notifications/notification_delivery", "user_property": "no_such_property", "match": "any", "min_count": 1, "filters": [wrong_filter] }
+    assign filter = { "all": [wrong] }
+    function checked = 'modules/notifications/helpers/audience/check', filter: filter, definitions: definitions
+    assign joined = checked.errors | join: '|'
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'records_refused', given: joined, expected: 'The modules/notifications/notification_delivery table has no property no_such_property to link it to users|Operator includes_any does not apply to channel (string)'
+
+    # the admin's own full HTML: stored and sent unchanged apart from the placeholders, never run as Liquid
+    assign close = '%' | append: '}'
+    assign liquid_tag = '{% graphql x = "modules/notifications/campaigns/search" ' | append: close
+    assign own_html = '<!DOCTYPE html><html><head><title>Own</title><style>p { color: red; }</style></head><body><p>Hi {{ recipient.first_name }}</p><script>window.x = 1</script><p>' | append: liquid_tag | append: '</p><a href="{{ unsubscribe_url }}">Unsubscribe</a></body></html>'
+    assign own_email = { "format": "html", "subject": hello, "html": own_html, "text": "" }
+    assign own_texts = { "url": null, "email": own_email }
+    assign own_draft = { "title": "Own HTML", "channels": ["email"], "texts": own_texts, "audience": audience }
+    function own = 'modules/notifications/commands/campaigns/save', object: own_draft, campaign: null, user_id: alice_id, definitions: definitions, settings: settings
+    function contract = 'modules/tests/assertions/valid_object', contract: contract, field_name: 'own_html_saved', object: own
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'own_html_unchanged', given: own.campaign_texts.email.html, expected: own_html
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'own_html_format', given: own.campaign_texts.email.format, expected: 'html'
+
+    assign own_recipient = { "first_name": "Alice", "full_name": "Alice Test", "email": alice_email, "unsubscribe_url": "https://example.com/u?a=1&b=2" }
+    function rendered = 'modules/notifications/helpers/campaigns/render', campaign: own, recipient: own_recipient, settings: settings
+    assign sent_html = rendered.email.html
+    assign expected_html = own_html | replace: '{{ recipient.first_name }}', 'Alice' | replace: '{{ unsubscribe_url }}', 'https://example.com/u?a=1&amp;b=2'
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'own_html_sent_as_is', given: sent_html, expected: expected_html
+    assign sent_text = rendered.email.text
+    assign text_ok = false
+    if sent_text contains 'Hi Alice' and sent_text contains 'https://example.com/u?a=1&b=2'
+      assign text_ok = true
+    endif
+    if sent_text contains 'color: red' or sent_text contains 'window.x' or sent_text contains 'Own'
+      assign text_ok = false
+    endif
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'own_text_generated', given: text_ok, expected: true
+
+    assign own_plain = 'Plain {{ recipient.full_name }}'
+    assign own_email = { "format": "html", "subject": hello, "html": own_html, "text": own_plain }
+    assign own_texts = { "url": null, "email": own_email }
+    assign own_draft = { "title": "Own HTML", "channels": ["email"], "texts": own_texts, "audience": audience }
+    function own = 'modules/notifications/commands/campaigns/save', object: own_draft, campaign: own, user_id: alice_id, definitions: definitions, settings: settings
+    function rendered = 'modules/notifications/helpers/campaigns/render', campaign: own, recipient: own_recipient, settings: settings
+    assign own_text_start = rendered.email.text | slice: 0, 16
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'own_text_used', given: own_text_start, expected: 'Plain Alice Test'
+
+    assign bad_html = '<p>{{ recipient.name }}</p>'
+    assign bad_email = { "format": "html", "subject": hello, "html": bad_html, "text": "" }
+    assign bad_texts = { "url": null, "email": bad_email }
+    assign bad_draft = { "title": "Own HTML", "channels": ["email"], "texts": bad_texts, "audience": audience }
+    function bad = 'modules/notifications/commands/campaigns/save', object: bad_draft, campaign: null, user_id: alice_id, definitions: definitions, settings: settings
+    assign bad_message = bad.errors.texts | join: '|'
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'own_html_unknown_placeholder', given: bad_message, expected: 'Unknown placeholder recipient.name: only recipient.first_name, recipient.full_name, recipient.email and unsubscribe_url'
+
+    assign empty_email = { "format": "html", "subject": hello, "html": " ", "body": hi }
+    assign empty_texts = { "url": null, "email": empty_email }
+    assign empty_draft = { "title": "Own HTML", "channels": ["email"], "texts": empty_texts, "audience": audience }
+    function empty_html = 'modules/notifications/commands/campaigns/save', object: empty_draft, campaign: null, user_id: alice_id, definitions: definitions, settings: settings
+    assign empty_message = empty_html.errors.texts | join: '|'
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'own_html_required', given: empty_message, expected: 'Enter the email subject and HTML.'
+
+    assign big_html = own_html
+    for i in (1..650)
+      assign big_html = big_html | append: '<p style="margin: 0 0 12px; font-family: Arial, Helvetica, sans-serif; color: #1f2937;">Paragraph of a long designed email, number ' | append: i | append: ', with enough text to add up.</p>'
+    endfor
+    assign big_email = { "format": "html", "subject": hello, "html": big_html, "text": "" }
+    assign big_texts = { "url": null, "email": big_email }
+    assign big_draft = { "title": "Own HTML", "channels": ["email"], "texts": big_texts, "audience": audience }
+    function big = 'modules/notifications/commands/campaigns/save', object: big_draft, campaign: null, user_id: alice_id, definitions: definitions, settings: settings
+    function big = 'modules/notifications/queries/campaigns/find', id: big.id
+    assign big_kb = big_html.size | divided_by: 1024
+    assign big_over_100kb = false
+    if big_kb >= 100
+      assign big_over_100kb = true
+    endif
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'own_html_100kb', given: big_over_100kb, expected: true
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'own_html_100kb_round_trip', given: big.campaign_texts.email.html, expected: big_html
+
+    # each channel opens its own action url; a campaign with only the older texts.url still uses it
+    assign url_in_app = { "title": hello, "body": "News", "url": "/in-app-target" }
+    assign url_email = { "subject": hello, "body": hi, "button": "Open", "url": "https://example.com/email-target" }
+    assign url_texts = { "in_app": url_in_app, "email": url_email }
+    assign url_draft = { "title": "Action URLs", "channels": ["in_app", "email"], "texts": url_texts, "audience": audience }
+    function with_urls = 'modules/notifications/commands/campaigns/save', object: url_draft, campaign: null, user_id: alice_id, definitions: definitions, settings: settings
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'url_in_app_stored', given: with_urls.campaign_texts.in_app.url, expected: '/in-app-target'
+    function rendered = 'modules/notifications/helpers/campaigns/render', campaign: with_urls, recipient: own_recipient, settings: settings
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'url_in_app_sent', given: rendered.in_app.url, expected: '/in-app-target'
+    assign email_link_used = false
+    if rendered.email.html contains 'https://example.com/email-target' and rendered.email.text contains 'https://example.com/email-target'
+      assign email_link_used = true
+    endif
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'url_email_sent', given: email_link_used, expected: true
+    function rendered = 'modules/notifications/helpers/campaigns/render', campaign: campaign, recipient: own_recipient, settings: settings
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'url_fallback', given: rendered.in_app.url, expected: '/notifications'
+
+    assign bad_in_app = { "title": hello, "body": "News", "url": "ftp://example.com" }
+    assign bad_url_draft = { "title": "Action URLs", "channels": ["in_app"], "texts": { "in_app": bad_in_app }, "audience": audience }
+    function bad_url = 'modules/notifications/commands/campaigns/save', object: bad_url_draft, campaign: null, user_id: alice_id, definitions: definitions, settings: settings
+    assign bad_url_message = bad_url.errors.texts | join: '|'
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'url_refused', given: bad_url_message, expected: 'The action URL must start with / or https://'
+
+    # a run: done with the matched users, or failed with the database's error (a stored audience the check would refuse)
+    assign filter_ok = { "all": [test_users, any_delivery] }
+    assign run_object = { "audience": filter_ok, "channels": ["in_app"], "campaign_id": null }
+    function run = 'modules/notifications/commands/audience_runs/create', object: run_object, user_id: alice_id, definitions: definitions, settings: settings, inline: true
+    function run = 'modules/notifications/queries/audience_runs/find', id: run.id
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'run_done', given: run.run_state, expected: 'done'
+    assign run_total = run.run_total | plus: 0
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'run_total', given: run_total, expected: 2
+    function shown = 'modules/notifications/helpers/audience_runs/page', run: run, page: 1
+    assign shown_emails = shown.people | map: 'email' | sort | join: ','
+    assign expected_emails = [alice_email, bob_email] | sort | join: ','
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'run_people', given: shown_emails, expected: expected_emails
+
+    assign broken_filter = { "property": "channel", "operator": "includes_any", "value": "", "values": ["email"], "value_kind": "literal" }
+    assign broken = { "type": "records", "table": "modules/notifications/notification_delivery", "user_property": "recipient_id", "match": "any", "min_count": 1, "filters": [broken_filter] }
+    assign broken_audience = { "all": [broken] }
+    assign broken_run = { "campaign_id": null, "audience": broken_audience, "run_channels": ["in_app"], "created_by": alice_id }
+    function created = 'modules/core/commands/execute', mutation_name: 'modules/notifications/audience_runs/create', object: broken_run, selection: 'record'
+    function _ = 'modules/notifications/commands/audience_runs/evaluate', run_id: created.id, settings: settings, definitions: definitions
+    function failed = 'modules/notifications/queries/audience_runs/find', id: created.id
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'run_failed', given: failed.run_state, expected: 'failed'
+    function contract = 'modules/tests/assertions/presence', contract: contract, field_name: 'error', object: failed
+    rollback
+  endtransaction
+
+  echo '=== done ==='
+%}
