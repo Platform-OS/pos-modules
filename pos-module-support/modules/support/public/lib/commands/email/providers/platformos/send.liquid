@@ -1,0 +1,68 @@
+{% doc %}
+  platformOS email adapter (CX-46): sends the provider-neutral message with
+  the platformOS email_send mutation instead of a provider API. Email then
+  follows the instance's email settings, so on a staging instance it only
+  reaches the instance's test email group. Limits compared with SendGrid:
+  HTML only (no plain-text part), no custom headers (Message-ID,
+  Auto-Submitted), no attachments and no delivery events. Returns
+  { ok, status, provider_message_id, error }.
+  @param {object} message - Provider-neutral message from commands/email/send
+{% enddoc %}
+{% liquid
+  assign result = { "ok": false, "status": 0, "provider_message_id": null, "error": null }
+
+  assign from_email = message.from.email | default: '' | strip
+  assign from_ok = from_email | is_email_valid
+  unless from_ok
+    assign from_email = 'modules/user/emails.from_email' | t: default: 'noreply@platformos.com'
+  endunless
+  assign from = from_email
+  if message.from.name != blank
+    assign name = message.from.name | replace: '"', '' | replace: '<', '' | replace: '>', ''
+    assign from = '"' | append: name | append: '" <' | append: from_email | append: '>'
+  endif
+
+  assign to = []
+  for item in message.to
+    if item.email != blank
+      assign to << item.email
+    endif
+  endfor
+  assign cc = []
+  for item in message.cc
+    if item.email != blank
+      assign cc << item.email
+    endif
+  endfor
+
+  assign html = message.html
+  if html == blank
+    assign html = message.text | escape | newline_to_br
+  endif
+
+  assign email = { "content": null }
+  assign email.from = from
+  assign email.to = to
+  assign email.subject = message.subject
+  assign email.content = html
+  if cc.size > 0
+    assign email.cc = cc
+  endif
+  if message.reply_to != blank
+    assign email.reply_to = [message.reply_to]
+  endif
+  if message.attachments.size > 0
+    log message.attachments.size, type: 'support.email_platformos_attachments_dropped'
+  endif
+
+  graphql sent = 'modules/support/email/platformos_send', email: email
+  if sent.errors == blank and sent.email_send.is_scheduled_to_send
+    assign result.ok = true
+    assign result.status = 202
+    assign result.provider_message_id = message.headers['Message-ID'] | default: null
+  else
+    assign result.error = sent.errors.first.message | default: 'platformos_email_failed'
+    log result.error, type: 'support.email_platformos_failed'
+  endif
+  return result
+%}

@@ -12,7 +12,7 @@
   assign status = settings.email_status | default: {}
   assign result = { "ok": false, "notice": null, "error": null }
   assign provider = settings.email_provider
-  assign providers = ["sendgrid"]
+  assign providers = ["sendgrid", "platformos"]
   if step != 'key' and step != 'safety' and provider == blank
     assign result.error = 'modules/support/settings_email.errors.provider'
     return result
@@ -25,6 +25,19 @@
       assign result.error = 'modules/support/settings_email.errors.provider'
       return result
     endunless
+    # platformOS email (CX-46) has no key: choosing it is enough
+    if params.provider == 'platformos'
+      function _ = 'modules/support/commands/settings/set', key: 'email_provider', value: 'platformos'
+      assign status.key_ok = true
+      assign status.problems = []
+      function checked = 'modules/support/commands/email/providers/platformos/check'
+      assign status.domains = checked.domains
+      assign status.checked_at = 'now' | to_time
+      function _ = 'modules/support/commands/settings/set', key: 'email_status', value: status
+      assign result.ok = true
+      assign result.notice = 'modules/support/settings_email.notices.key_ok'
+      return result
+    endif
     assign key = params.api_key | strip
     if key.size < 20
       assign result.error = 'modules/support/settings_email.errors.key'

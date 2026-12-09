@@ -1,0 +1,58 @@
+{% doc %}
+  platformOS email provider (CX-46). With email_provider set to platformos,
+  commands/email/send hands the message to the platformOS adapter, the
+  non-production guard lets it through (the instance's own email settings
+  keep staging mail to the test group), and the setup step accepts the
+  provider without an API key.
+  @param {object} contract - The test contract object
+{% enddoc %}
+{% liquid
+  function before = 'modules/support/helpers/settings'
+  assign original_provider = before.email_provider | default: ''
+  assign original_redirect = before.email_redirect_to | default: ''
+  assign original_allow = before.email_allow_external
+  assign original_status = before.email_status | default: {}
+  function _ = 'modules/support/commands/settings/set', key: 'email_redirect_to', value: ''
+  function _ = 'modules/support/commands/settings/set', key: 'email_allow_external', value: false
+
+  assign message = { "subject": "CX-46 platformOS adapter", "html": "<p>Hello</p>", "text": "Hello", "reply_to": "reply@desk.test", "headers": { "Message-ID": "<cx46@desk.test>" } }
+  assign message.from = { "email": "support@desk.test", "name": "Desk \"Team\"" }
+  assign to_one = { "email": "customer@example.test", "name": "A Customer" }
+  assign message.to = []
+  assign message.to << to_one
+
+  # 1. with SendGrid on a staging instance and no redirect, the guard blocks
+  function _ = 'modules/support/commands/settings/set', key: 'email_provider', value: 'sendgrid'
+  function g = 'modules/support/helpers/email/recipient_guard', message: message
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: g.action, expected: 'block', field_name: 'sendgrid on staging is still blocked'
+
+  # 2. with platformOS email the guard sends: the instance redirects it itself
+  function _ = 'modules/support/commands/settings/set', key: 'email_provider', value: 'platformos'
+  function g = 'modules/support/helpers/email/recipient_guard', message: message
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: g.action, expected: 'send', field_name: 'platformos email passes the guard'
+
+  # 3. commands/email/send dispatches to the platformOS adapter and it schedules the email
+  function sent = 'modules/support/commands/email/send', message: message
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: sent.ok, expected: true, field_name: 'platformos email is scheduled'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: sent.status, expected: 202, field_name: 'the adapter reports accepted'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: sent.provider_message_id, expected: '<cx46@desk.test>', field_name: 'the stored Message-ID is the reference'
+
+  # 4. an invalid sender falls back to the instance sender instead of failing
+  assign bad_from = message
+  assign bad_from.from = { "email": "support@", "name": null }
+  function sent = 'modules/support/commands/email/send', message: bad_from
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: sent.ok, expected: true, field_name: 'a blank sending domain still sends'
+
+  # 5. the setup step accepts platformOS without an API key
+  assign step_params = { "provider": "platformos", "api_key": "" }
+  function step = 'modules/support/commands/email/setup/run_step', step: 'key', params: step_params, current_profile: null
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: step.ok, expected: true, field_name: 'choosing platformos needs no key'
+  function after = 'modules/support/helpers/settings'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: after.email_status.key_ok, expected: true, field_name: 'the provider counts as checked'
+
+  function _ = 'modules/support/commands/settings/set', key: 'email_provider', value: original_provider
+  function _ = 'modules/support/commands/settings/set', key: 'email_redirect_to', value: original_redirect
+  function _ = 'modules/support/commands/settings/set', key: 'email_allow_external', value: original_allow
+  function _ = 'modules/support/commands/settings/set', key: 'email_status', value: original_status
+  return contract
+%}
