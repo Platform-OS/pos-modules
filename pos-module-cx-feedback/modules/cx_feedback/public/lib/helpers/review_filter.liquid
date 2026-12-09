@@ -16,6 +16,17 @@
   assign f = { "table": { "value": null }, "properties": [] }
   assign f.table.value = table_name
 
+  if filters.review_id != blank
+    assign rid = filters.review_id | append: ''
+    if table == 'mention'
+      assign c = { "name": "review_id", "value": null }
+      assign c.value = rid
+      assign f.properties << c
+    else
+      assign f.id = { "value": null }
+      assign f.id.value = rid
+    endif
+  endif
   if filters.from != blank and filters.to != blank
     # a bare date given to to_time with a zone parses as noon: add the time
     assign start = filters.from | append: ' 00:00' | to_time: tz | to_time: 'UTC' | strftime: '%Y-%m-%dT%H:%M:%SZ'

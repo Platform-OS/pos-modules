@@ -1,0 +1,112 @@
+{% doc %}
+  Notifications side (CX-29): payload, mark_notified, analysis_failed event,
+  ?review= link filter, definition files present.
+  @param {object} contract - The test contract object
+{% enddoc %}
+{% liquid
+  function _ = 'cx_test/reset'
+  function topics = 'modules/cx_feedback/queries/topics/all_active'
+
+  assign ch = { "customer_id": "ut-n1", "customer_email": "n1@example.com", "properties": { "inspection_type": "Plumbing", "quadrant": "NW", "permit": "B26" } }
+  function o = 'cx_test/review', external_id: 'n1', overrides: ch
+  function r = 'modules/cx_feedback/commands/reviews/upsert', object: o
+  function rv = 'modules/cx_feedback/queries/reviews/find', id: r.review_id
+  assign ms = []
+  assign m = { "topic_id": null, "topic_name": null, "sentiment": "negative", "quote": "arrived late" }
+  assign m.topic_id = topics[0].id
+  assign m.topic_name = topics[0].name
+  assign ms << m
+  assign m = { "topic_id": null, "topic_name": null, "sentiment": "positive", "quote": "report was clear" }
+  assign m.topic_id = topics[1].id
+  assign m.topic_name = topics[1].name
+  assign ms << m
+  function _ = 'modules/cx_feedback/commands/analysis/store', review: rv, mentions: ms, model: 'stub', dictionary_version: 1
+
+  # payload
+  function p = 'modules/cx_feedback/queries/reviews/payload', review_id: r.review_id, host: 'cx.example.com'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: p.score, expected: 4, field_name: 'payload score'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: p.customer.email, expected: 'n1@example.com', field_name: 'payload customer email'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: p.customer.name, expected: 'Zoë Example', field_name: 'payload customer name'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: p.agency_id, expected: 'ut1', field_name: 'payload agency_id top level'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: p.agency.name, expected: 'UT Agency', field_name: 'payload agency name'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: p.inspector, expected: 'J. Carter', field_name: 'payload inspector'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: p.project, expected: '7391', field_name: 'payload project'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: p.properties.inspection_type, expected: 'Plumbing', field_name: 'payload properties'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: p.properties.permit, expected: 'B26', field_name: 'payload permit'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: p.topics.size, expected: 2, field_name: 'payload topics'
+  assign neg = p.negative_topics | join: ','
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: neg, expected: topics[0].name, field_name: 'payload negative topics'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: p.positive_topics_text, expected: topics[1].name, field_name: 'payload positive topics text'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: p.analysis_status, expected: 'analysed', field_name: 'payload status'
+  assign url = 'https://cx.example.com/cx-feedback/reviews?review=' | append: r.review_id
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: p.url, expected: url, field_name: 'payload url'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: p.day, expected: '2001-02-03', field_name: 'payload day'
+
+  # the payload matches filters (trigger + provider together)
+  assign f = '{"scores":[4],"inspection_types":["Plumbing"],"topics":{"rows":[{"topic_id":"' | append: topics[0].id | append: '","sentiment":"negative"}]}}'
+  function hit = 'modules/cx_feedback/helpers/filters/match', filter: f, payload: p
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: hit, expected: true, field_name: 'payload matches its filter'
+
+  # trigger body = payload
+  function tp = 'modules/cx_feedback/notifications/triggers/cx_review_analysed', params: p
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: tp.review_id, expected: p.review_id, field_name: 'trigger returns the payload'
+  assign none = { "review_id": "999999999999" }
+  function tp = 'modules/cx_feedback/notifications/triggers/cx_review_analysed', params: none
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: tp, expected: null, field_name: 'trigger skips a missing review'
+
+  # mark_notified: once
+  function n1 = 'modules/cx_feedback/commands/reviews/mark_notified', review_id: r.review_id
+  function contract = 'modules/tests/assertions/valid_object', contract: contract, object: n1, field_name: 'mark_notified valid'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: n1.first, expected: true, field_name: 'first mark is first'
+  function n2 = 'modules/cx_feedback/commands/reviews/mark_notified', review_id: r.review_id
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: n2.first, expected: false, field_name: 'second mark is not first'
+  function rv2 = 'modules/cx_feedback/queries/reviews/find', id: r.review_id
+  function contract = 'modules/tests/assertions/presence', contract: contract, object: rv2, field_name: 'notified_at'
+  function n3 = 'modules/cx_feedback/commands/reviews/mark_notified', review_id: ''
+  function contract = 'modules/tests/assertions/not_valid_object', contract: contract, object: n3, field_name: 'blank id invalid'
+  function n4 = 'modules/cx_feedback/commands/reviews/mark_notified', review_id: '999999999999'
+  function contract = 'modules/tests/assertions/not_valid_object', contract: contract, object: n4, field_name: 'missing review invalid'
+  # a re-analysis does not reset it
+  function rv3 = 'modules/cx_feedback/queries/reviews/find', id: r.review_id
+  function _ = 'modules/cx_feedback/commands/analysis/store', review: rv3, mentions: ms, model: 'stub', dictionary_version: 1
+  function n5 = 'modules/cx_feedback/commands/reviews/mark_notified', review_id: r.review_id
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: n5.first, expected: false, field_name: 'after re-analysis still not first'
+
+  # final failure publishes cx_feedback_review_analysis_failed, payload says failed, no topics
+  assign ov = { "comment": "Rude inspector." }
+  function o2 = 'cx_test/review', external_id: 'n2', overrides: ov
+  function up = 'modules/cx_feedback/commands/reviews/upsert', object: o2
+  assign response = { "status": 400, "body": "{}" }
+  export response, namespace: 'cx_feedback_anthropic_stub'
+  function outcome = 'modules/cx_feedback/commands/analysis/run', review_id: up.review_id
+  assign response = null
+  export response, namespace: 'cx_feedback_anthropic_stub'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: outcome, expected: 'failed', field_name: 'analysis failed'
+  function events = 'modules/core/queries/events/search', limit: 20, page: 1
+  assign found = false
+  assign want = up.review_id | append: ''
+  for a in events.results
+    assign ap = a.payload
+    assign kind = ap | type_of
+    if kind == 'String'
+      assign ap = ap | parse_json
+    endif
+    assign got = ap.object.review_id | default: ap.review_id | append: ''
+    if ap.type == 'cx_feedback_review_analysis_failed' and got == want
+      assign found = true
+    endif
+  endfor
+  function contract = 'modules/tests/assertions/true', contract: contract, value: found, object: null, field_name: 'analysis_failed event published'
+  function pf = 'modules/cx_feedback/queries/reviews/payload', review_id: up.review_id
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: pf.analysis_status, expected: 'failed', field_name: 'failed payload status'
+  function hit = 'modules/cx_feedback/helpers/filters/match', filter: f, payload: pf
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: hit, expected: false, field_name: 'failed review never matches topic rows'
+
+  # ?review=<id> on the Reviews page: one review, any date
+  assign params = { "review": null, "range": "7d" }
+  assign params.review = r.review_id
+  function filters = 'modules/cx_feedback/helpers/filters_from_params', params: params
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: filters.range, expected: 'all', field_name: 'review link ignores the date range'
+  function page = 'modules/cx_feedback/queries/reviews/search', filters: filters
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: page.total_entries, expected: 1, field_name: 'review link shows one review'
+%}

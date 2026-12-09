@@ -4,8 +4,8 @@
     range=7d|30d|90d|year|12m|all (default 30d; year = this calendar year) or from=YYYY-MM-DD&to=YYYY-MM-DD
     score[]=1..5   agency[]=<id>   topic[]=<topic id>
     sentiment[]=positive|neutral|negative   prop[<key>][]=<value>   q=<text>
-    cursor=<reviewed_at ISO>|<id>
-  Returns { range, from, to, scores, agencies, topics, sentiments, props, q, cursor }.
+    cursor=<reviewed_at ISO>|<id>   review=<cx_review id> (one review, any date: notification links)
+  Returns { range, from, to, scores, agencies, topics, sentiments, props, q, cursor, review_id }.
   from/to are days in the settings time zone; both null for range=all.
   @param {object} params - context.params
   @param {string} [default_range] - Default 30d
@@ -13,7 +13,13 @@
 {% liquid
   function settings = 'modules/cx_feedback/helpers/settings'
   assign tz = settings.timezone | default: 'UTC'
-  assign out = { "range": null, "from": null, "to": null, "scores": [], "agencies": [], "topics": [], "sentiments": [], "props": {}, "q": "", "cursor": null }
+  assign out = { "range": null, "from": null, "to": null, "scores": [], "agencies": [], "topics": [], "sentiments": [], "props": {}, "q": "", "cursor": null, "review_id": null }
+
+  function review_id = 'modules/cx_feedback/helpers/param_string', value: params.review
+  assign review_ok = review_id | matches: '^[0-9]{1,20}$'
+  if review_ok
+    assign out.review_id = review_id
+  endif
 
   function from = 'modules/cx_feedback/helpers/param_string', value: params.from
   function to = 'modules/cx_feedback/helpers/param_string', value: params.to
@@ -30,6 +36,9 @@
     assign out.to = to
   else
     function range = 'modules/cx_feedback/helpers/param_string', value: params.range
+    if review_ok
+      assign range = 'all'
+    endif
     assign ranges = '7d,30d,90d,year,12m,all' | split: ','
     unless ranges contains range
       assign range = default_range | default: '30d'

@@ -1,0 +1,57 @@
+---
+metadata:
+  group: cx_feedback
+  label: Review analysed
+  params:
+    review_id: required
+    host: optional
+  variables:
+    url: required
+    review_id: required
+    score: required
+    comment: optional
+    quote: optional
+    day: optional
+    customer.id: optional
+    customer.name: optional
+    customer.email: optional
+    agency.id: optional
+    agency.name: optional
+    inspector: optional
+    project: optional
+    properties.inspection_type: optional
+    properties.inspector: optional
+    properties.client_company: optional
+    properties.quadrant: optional
+    properties.permit: optional
+    negative_topics: optional
+    positive_topics: optional
+    negative_topics_text: optional
+    positive_topics_text: optional
+    analysis_status: required
+  filter_provider: cx_reviews
+  recipients:
+  - dob_admins
+  - cx_agency_managers
+  record_type: cx_review
+  default_rules:
+    in_app: []
+    email: []
+    push: []
+    sms: []
+---
+{% doc %}
+  Notification trigger `cx_review_analysed` (CX-29). The host fires it once
+  per review — from its consumers of cx_feedback_review_analysed and
+  cx_feedback_review_analysis_failed, after
+  modules/cx_feedback/commands/reviews/mark_notified returned first: true.
+  Nothing is sent until an admin adds a notification (empty default_rules).
+  The payload is modules/cx_feedback/queries/reviews/payload; null (skip)
+  when the review does not exist (removed).
+
+  @param {object} params - See metadata.params
+{% enddoc %}
+{% liquid
+  function payload = 'modules/cx_feedback/queries/reviews/payload', review_id: params.review_id, host: params.host
+  return payload
+%}

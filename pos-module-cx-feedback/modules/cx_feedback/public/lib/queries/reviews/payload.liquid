@@ -1,0 +1,84 @@
+{% doc %}
+  Notification payload of one review (CX-29, trigger cx_review_analysed;
+  also the payload helpers/filters/match reads). Null when the review does
+  not exist (removed reviews are deleted). Two queries.
+  Returns { review_id, score, comment, quote (comment cut at 200 chars), day,
+  customer { id, name, email }, agency { id, name }, agency_id, inspector,
+  project, properties { inspection_type, inspector, client_company, quadrant,
+  permit }, topics [{ id, name, sentiment }], negative_topics [names],
+  positive_topics [names], negative_topics_text / positive_topics_text (names
+  joined with ", " for texts: the notification texts only substitute paths),
+  analysis_status (analysed | failed | pending | no_text),
+  url (absolute when a host is known: /cx-feedback/reviews?review=<id>) }.
+  @param {string} review_id - cx_review id
+  @param {string} [host] - Host name for the link, e.g. app.example.com (default: the current request's)
+{% enddoc %}
+{% liquid
+  function review = 'modules/cx_feedback/queries/reviews/find', id: review_id
+  if review == null
+    return null
+  endif
+  assign rid = review.id | append: ''
+  assign ids = []
+  assign ids << rid
+  function by_review = 'modules/cx_feedback/queries/reviews/mentions', review_ids: ids
+  assign mentions = by_review[rid] | default: []
+
+  assign p = { "review_id": null, "score": null, "comment": null, "quote": null, "day": null, "customer": { "id": null, "name": null, "email": null }, "agency": { "id": null, "name": null }, "agency_id": null, "inspector": null, "project": null, "properties": { "inspection_type": null, "inspector": null, "client_company": null, "quadrant": null, "permit": null }, "topics": [], "negative_topics": [], "positive_topics": [], "negative_topics_text": "", "positive_topics_text": "", "analysis_status": null, "url": null }
+  assign p.review_id = rid
+  assign p.score = review.score
+  assign p.comment = review.comment
+  assign p.quote = review.comment | append: '' | truncate: 200, '…'
+  assign p.day = review.review_day
+  assign p.customer.id = review.customer_id
+  assign p.customer.name = review.customer_name
+  assign p.customer.email = review.customer_email
+  assign p.agency.id = review.agency_id
+  assign p.agency.name = review.agency_name
+  assign p.agency_id = review.agency_id
+  assign p.inspector = review.inspector_name
+  assign p.project = review.project_number
+  for kv in review.property_pairs
+    assign parts = kv | split: '='
+    assign k = parts | first
+    if p.properties[k] != nil or k == 'inspection_type' or k == 'inspector' or k == 'client_company' or k == 'quadrant' or k == 'permit'
+      assign v = kv | remove_first: k | remove_first: '='
+      assign p.properties[k] = v
+    endif
+  endfor
+  assign p.analysis_status = review.analysis_status
+  if review.analysis_status == 'analysed'
+    for m in mentions
+      assign t = { "id": null, "name": null, "sentiment": null }
+      assign t.id = m.topic_id
+      assign t.name = m.topic_name
+      assign t.sentiment = m.sentiment
+      assign p.topics << t
+      if m.sentiment == 'negative'
+        unless p.negative_topics contains m.topic_name
+          assign p.negative_topics << m.topic_name
+        endunless
+      elsif m.sentiment == 'positive'
+        unless p.positive_topics contains m.topic_name
+          assign p.positive_topics << m.topic_name
+        endunless
+      endif
+    endfor
+  endif
+
+  assign p.negative_topics_text = p.negative_topics | join: ', '
+  assign p.positive_topics_text = p.positive_topics | join: ', '
+
+  assign path = '/cx-feedback/reviews?review=' | append: rid
+  assign h = host | default: context.location.host | append: ''
+  if h != blank
+    if h contains '://'
+      assign p.url = h | append: path
+    else
+      assign p.url = 'https://' | append: h | append: path
+    endif
+  else
+    assign p.url = path
+  endif
+  return p
+%}

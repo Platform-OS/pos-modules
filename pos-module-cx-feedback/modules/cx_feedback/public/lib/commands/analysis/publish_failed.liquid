@@ -1,0 +1,13 @@
+{% doc %}
+  Publishes cx_feedback_review_analysis_failed { review_id, day, agency_id }
+  for a review that was just marked failed (CX-29).
+  @param {object} review - The review (queries/reviews/find)
+{% enddoc %}
+{% liquid
+  assign ev = { "review_id": null, "day": null, "agency_id": null }
+  assign ev.review_id = review.id | append: ''
+  assign ev.day = review.review_day
+  assign ev.agency_id = review.agency_id
+  function _ = 'modules/core/commands/events/publish', type: 'cx_feedback_review_analysis_failed', object: ev
+  return true
+%}

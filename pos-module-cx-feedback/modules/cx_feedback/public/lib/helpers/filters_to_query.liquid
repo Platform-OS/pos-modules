@@ -3,7 +3,7 @@
   helpers/filters_from_params. Used for "Clear" links, the next-page URL
   and shareable links (REV-13). Values are URL-encoded.
   @param {object} filters - Output of helpers/filters_from_params
-  @param {string} [except] - Comma-separated parts to leave out: date, score, agency, topic, sentiment, prop, prop:<key>, q
+  @param {string} [except] - Comma-separated parts to leave out: date, score, agency, topic, sentiment, prop, prop:<key>, q, review
   @param {boolean} [embed] - Adds embed=1
   @param {string} [cursor] - Adds cursor=<value>
   @param {object} [extra] - More name → value pairs (strings)
@@ -65,6 +65,12 @@
     if filters.q != blank
       assign enc = filters.q | url_encode
       assign p = 'q=' | append: enc
+      assign parts << p
+    endif
+  endunless
+  unless skip contains 'review'
+    if filters.review_id != blank
+      assign p = 'review=' | append: filters.review_id
       assign parts << p
     endif
   endunless
