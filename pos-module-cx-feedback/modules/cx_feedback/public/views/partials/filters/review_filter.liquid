@@ -1,0 +1,182 @@
+{% doc %}
+  Shared review filter form block (CX-27, iteration 2 contract §2): Score,
+  Topics and sentiment rows (Match all/any), Agency and Inspection type,
+  More filters (Inspector, Client company, Quadrant, Permit) and the live
+  "Reads as" line. Renders only inputs (no <form>): the host's form posts
+  `<prefix>[scores][]`, `<prefix>[topics][match]`,
+  `<prefix>[topics][rows][N][topic_id|sentiment]`, `<prefix>[agency_ids][]`,
+  `<prefix>[inspection_types][]`, `<prefix>[inspector_ids][]`,
+  `<prefix>[client_companies][]`, `<prefix>[quadrants][]`, `<prefix>[permits][]`;
+  pass params[<prefix>] to modules/cx_feedback/commands/filters/check.
+  Loads its own CSS and vanilla JS (assets pos-cx-filter.css / .js, no build);
+  without JS it is a plain list of checkboxes and selects. The browser
+  "Reads as" text mirrors helpers/filters/sentence (the server text is the
+  one to store). Fires `cx:filter-change` (detail { sentence }) on change.
+  @param {string} prefix - Field name prefix, e.g. filter or notification[filter]
+  @param filter - Current filter: JSON string, hash or null
+  @param {object} options - modules/cx_feedback/queries/filters/options (null: only the selected values are listed)
+  @param {string} [id] - Element id prefix (default from prefix)
+  @param {boolean} [no_topics] - Hide the topic rows
+  @param {string} [no_topics_text] - Text shown instead of the topic rows
+  @param {boolean} [reads_as] - Show the Reads as line (default true)
+  @param {string} [reads_as_lead] - Text before the sentence, e.g. "A review is analysed where"
+  @param {string} [reads_as_empty] - Text for an empty filter (default "Any review.")
+  @param {object} [errors] - errors of commands/filters/check, shown above the block
+{% enddoc %}
+{% liquid
+  function n = 'modules/cx_feedback/helpers/filters/normalise', filter: filter
+  assign f = n.filter
+  assign base = id | default: prefix | replace: '][', '-' | replace: '[', '-' | replace: ']', '' | prepend: 'cxf-'
+  if id != blank
+    assign base = id
+  endif
+  assign show_reads = true
+  if reads_as == false
+    assign show_reads = false
+  endif
+  assign empty_text = reads_as_empty | default: 'Any review.'
+
+  assign topic_opts = options.topics | default: []
+  assign topic_ids = []
+  for t in topic_opts
+    assign tid = t.id | append: ''
+    assign topic_ids << tid
+  endfor
+
+  assign sentence = ''
+  if options != blank
+    function sentence = 'modules/cx_feedback/helpers/filters/sentence', filter: f, options: options
+  endif
+  assign reads = empty_text
+  if sentence != blank
+    assign reads = sentence
+    if reads_as_lead != blank
+      assign reads = reads_as_lead | append: ' ' | append: sentence
+    endif
+  endif
+
+  function keys = 'modules/cx_feedback/helpers/filters/keys'
+  assign blocks = []
+  for k in keys
+    assign opts = []
+    if k.prop == null
+      for a in options.agencies
+        assign o = { "value": null, "label": null }
+        assign o.value = a.id | append: ''
+        assign o.label = a.name | default: a.id
+        assign opts << o
+      endfor
+    else
+      for v in options[k.option]
+        assign o = { "value": null, "label": null }
+        assign o.value = v | append: ''
+        assign o.label = v | append: ''
+        assign opts << o
+      endfor
+    endif
+    assign b = { "key": null, "label": null, "options": null, "selected": null, "more": false }
+    assign b.key = k.list
+    assign b.label = k.label
+    assign b.options = opts
+    assign b.selected = f[k.list]
+    if options.more[k.option]
+      assign b.more = true
+    endif
+    assign blocks << b
+  endfor
+  assign more_set = 0
+  for b in blocks offset: 2
+    if b.selected.size > 0
+      assign more_set = more_set | plus: 1
+    endif
+  endfor
+  assign rows = f.topics.rows
+  assign sentiments = 'negative,neutral,positive' | split: ','
+%}
+<link rel="stylesheet" href="{{ 'modules/cx_feedback/pos-cx-filter.css' | asset_url }}">
+<div class="pos-cxf" id="{{ base | raw_escape_string }}" data-cxf data-cxf-prefix="{{ prefix | raw_escape_string }}">
+  {%- if errors != blank and errors.size > 0 -%}
+    <div class="pos-cxf-errors" role="alert">
+      <p>Please fix the filters:</p>
+      <ul>{% for e in errors %}<li>{{ e[0] | replace: '_', ' ' | raw_escape_string }} {{ e[1] | join: ', ' | raw_escape_string }}</li>{% endfor %}</ul>
+    </div>
+  {%- endif -%}
+
+  <fieldset class="pos-cxf-group pos-cxf-group--plain">
+    <legend class="pos-cxf-legend">Score</legend>
+    <div class="pos-cxf-scores">
+      {%- for s in (1..5) -%}
+        <label class="pos-cxf-score"><input type="checkbox" name="{{ prefix | raw_escape_string }}[scores][]" value="{{ s }}"{% if f.scores contains s %} checked{% endif %} data-cxf-score> {{ s }}<span aria-hidden="true"> ★</span><span class="pos-cxf-sr"> {% if s == 1 %}star{% else %}stars{% endif %}</span></label>
+      {%- endfor -%}
+    </div>
+  </fieldset>
+
+  <fieldset class="pos-cxf-group">
+    <legend class="pos-cxf-legend">Topics and sentiment</legend>
+    {%- if no_topics -%}
+      <p class="pos-cxf-hint">{{ no_topics_text | raw_escape_string }}</p>
+    {%- else -%}
+      <div class="pos-cxf-match" role="radiogroup" aria-labelledby="{{ base | raw_escape_string }}-match">
+        <span id="{{ base | raw_escape_string }}-match">Match</span>
+        <label class="pos-cxf-seg"><input type="radio" name="{{ prefix | raw_escape_string }}[topics][match]" value="all"{% if f.topics.match == 'all' %} checked{% endif %} data-cxf-match> <span>All topics (AND)</span></label>
+        <label class="pos-cxf-seg"><input type="radio" name="{{ prefix | raw_escape_string }}[topics][match]" value="any"{% if f.topics.match != 'all' %} checked{% endif %} data-cxf-match> <span>Any topic (OR)</span></label>
+      </div>
+      <div class="pos-cxf-rows" data-cxf-rows>
+        {%- for row in rows -%}
+          {%- assign i = forloop.index0 -%}
+          {%- assign num = forloop.index -%}
+          <div class="pos-cxf-row" data-cxf-row>
+            <select class="pos-cxf-select pos-cxf-select--topic" name="{{ prefix | raw_escape_string }}[topics][rows][{{ i }}][topic_id]" aria-label="Topic {{ num }}" data-cxf-topic>
+              {%- unless topic_ids contains row.topic_id -%}<option value="{{ row.topic_id | raw_escape_string }}" selected>Unknown topic</option>{%- endunless -%}
+              {%- for t in topic_opts -%}
+                {%- assign tid = t.id | append: '' -%}
+                <option value="{{ tid | raw_escape_string }}"{% if tid == row.topic_id %} selected{% endif %}>{{ t.name | raw_escape_string }}</option>
+              {%- endfor -%}
+            </select>
+            <select class="pos-cxf-select pos-cxf-select--sent" name="{{ prefix | raw_escape_string }}[topics][rows][{{ i }}][sentiment]" aria-label="Sentiment for topic {{ num }}" data-cxf-sent>
+              <option value=""{% if row.sentiment == blank %} selected{% endif %}>Any sentiment</option>
+              {%- for s in sentiments -%}<option value="{{ s }}"{% if row.sentiment == s %} selected{% endif %}>{{ s | capitalize }}</option>{%- endfor -%}
+            </select>
+            <button type="button" class="pos-cxf-remove" aria-label="Remove topic {{ num }}" data-cxf-remove>×</button>
+          </div>
+        {%- endfor -%}
+      </div>
+      <template data-cxf-row-template>
+        <div class="pos-cxf-row" data-cxf-row>
+          <select class="pos-cxf-select pos-cxf-select--topic" name="{{ prefix | raw_escape_string }}[topics][rows][__I__][topic_id]" aria-label="Topic __N__" data-cxf-topic>
+            {%- for t in topic_opts -%}<option value="{{ t.id | append: '' | raw_escape_string }}">{{ t.name | raw_escape_string }}</option>{%- endfor -%}
+          </select>
+          <select class="pos-cxf-select pos-cxf-select--sent" name="{{ prefix | raw_escape_string }}[topics][rows][__I__][sentiment]" aria-label="Sentiment for topic __N__" data-cxf-sent>
+            <option value="">Any sentiment</option>
+            {%- for s in sentiments -%}<option value="{{ s }}"{% if s == 'negative' %} selected{% endif %}>{{ s | capitalize }}</option>{%- endfor -%}
+          </select>
+          <button type="button" class="pos-cxf-remove" aria-label="Remove topic __N__" data-cxf-remove>×</button>
+        </div>
+      </template>
+      <button type="button" class="pos-cxf-btn pos-cxf-btn--small" data-cxf-add{% if topic_opts.size == 0 or rows.size >= 10 %} disabled{% endif %}>+ Add topic</button>
+      <p class="pos-cxf-hint">One mention per topic is enough. No topics = any review.{% if topic_opts.size == 0 %} There are no active topics yet.{% endif %}</p>
+    {%- endif -%}
+  </fieldset>
+
+  {%- for b in blocks limit: 2 -%}
+    {%- assign name = prefix | append: '[' | append: b.key | append: '][]' -%}
+    {%- assign ms_id = base | append: '-' | append: b.key -%}
+    {% render 'modules/cx_feedback/filters/multi', id: ms_id, name: name, label: b.label, options: b.options, selected: b.selected, more: b.more %}
+  {%- endfor -%}
+
+  <details class="pos-cxf-more" data-cxf-more{% if more_set > 0 %} open{% endif %}>
+    <summary class="pos-cxf-more-summary"><span>More filters (<span data-cxf-more-count>{{ more_set }}</span> set)</span></summary>
+    <div class="pos-cxf-more-body">
+      {%- for b in blocks offset: 2 -%}
+        {%- assign name = prefix | append: '[' | append: b.key | append: '][]' -%}
+        {%- assign ms_id = base | append: '-' | append: b.key -%}
+        {% render 'modules/cx_feedback/filters/multi', id: ms_id, name: name, label: b.label, options: b.options, selected: b.selected, more: b.more %}
+      {%- endfor -%}
+    </div>
+  </details>
+
+  {%- if show_reads -%}
+    <p class="pos-cxf-reads"><strong>Reads as:</strong> <span aria-live="polite" data-cxf-sentence data-cxf-lead="{{ reads_as_lead | raw_escape_string }}" data-cxf-empty="{{ empty_text | raw_escape_string }}">{{ reads | raw_escape_string }}</span></p>
+  {%- endif -%}
+</div>
+<script src="{{ 'modules/cx_feedback/pos-cx-filter.js' | asset_url }}" defer></script>

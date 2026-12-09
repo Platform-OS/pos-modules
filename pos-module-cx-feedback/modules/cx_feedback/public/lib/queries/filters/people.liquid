@@ -11,7 +11,7 @@
   Returns { results: [{ user_id, email, name, meta: { agency, reviews, last } }],
   total_people, total_reviews, page, total_pages, per_page, complete }.
   `last` is the newest matching review time (ISO 8601, UTC).
-  @param {object} filter - JSON string or hash (helpers/filters/normalise)
+  @param filter - JSON string or hash (helpers/filters/normalise)
   @param {number} [days] - Reviewed in the last N days; null = no date limit
   @param {number} [page] - 1-based page (default 1)
   @param {number} [per_page] - Default 50, max 500
@@ -35,7 +35,10 @@
       assign pf.id = { "range": { "gt": null } }
       assign pf.id.range.gt = last_id
     endif
+    # keyset paging, one query per 5,000 reviews
+    # platformos-check-disable NestedGraphQLQuery
     graphql r = 'modules/cx_feedback/filters/people_rows', filter: pf, per_page: 5000
+    # platformos-check-enable NestedGraphQLQuery
     if i == 1
       assign total_reviews = r.records.total_entries
     endif

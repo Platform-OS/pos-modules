@@ -1,0 +1,29 @@
+{% doc %}
+  Example app only: page around the shared filter form.
+  @param {object} options - queries/filters/options
+  @param {object} filter - Current filter
+  @param {object} result - commands/filters/check result (after POST)
+  @param {string} sentence - Server sentence (after POST)
+  @param {string} token - CSRF token
+{% enddoc %}
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Filter form example</title>
+<style>body{font-family:Arial,sans-serif;max-width:720px;margin:24px auto;padding:0 16px;color:#1f2937}</style></head>
+<body>
+<main>
+  <h1>Review filter</h1>
+  <form method="post" action="/cx-example/filter" id="filter-form">
+    <input type="hidden" name="authenticity_token" value="{{ token | raw_escape_string }}">
+    {% render 'modules/cx_feedback/filters/review_filter', prefix: 'filter', filter: filter, options: options, reads_as_lead: 'A review is analysed where', errors: result.errors %}
+    <p><button type="submit">Save</button></p>
+  </form>
+  {% if result %}
+    <h2>Saved</h2>
+    <p data-test="valid">{{ result.valid | raw_escape_string }}</p>
+    <p data-test="sentence">{{ sentence | raw_escape_string }}</p>
+    <pre data-test="json">{{ result.object | json | raw_escape_string }}</pre>
+  {% endif %}
+</main>
+</body>
+</html>

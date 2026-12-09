@@ -1,0 +1,51 @@
+{% doc %}
+  One multi-select of the shared review filter form (CX-27): a disclosure
+  (details/summary) showing "Label: All | names | N selected", with a search
+  box, a checkbox per value and Clear. Selected values missing from
+  `options` are listed first so they are never lost. Used by
+  filters/review_filter only.
+  @param {string} id - Element id (unique on the page)
+  @param {string} name - Input name, e.g. filter[agency_ids][]
+  @param {string} label - Visible label, e.g. Agency
+  @param {object} options - [{ value, label }]
+  @param {object} [selected] - Selected values (strings)
+  @param {boolean} [more] - The option list was cut (type-ahead note)
+{% enddoc %}
+{% liquid
+  assign selected = selected | default: []
+  assign label_of = {}
+  for o in options
+    assign label_of[o.value] = o.label
+  endfor
+  assign names = []
+  for v in selected
+    assign l = label_of[v] | default: v
+    assign names << l
+  endfor
+  assign summary = 'All'
+  if selected.size > 2
+    assign summary = selected.size | append: ' selected'
+  elsif selected.size > 0
+    assign summary = names | join: ', '
+  endif
+%}
+<details class="pos-cxf-ms" id="{{ id | raw_escape_string }}" data-cxf-ms data-cxf-label="{{ label | raw_escape_string }}">
+  <summary class="pos-cxf-ms-summary"><span><span class="pos-cxf-ms-label" id="{{ id | raw_escape_string }}-label">{{ label | raw_escape_string }}:</span> <span data-cxf-ms-summary>{{ summary | raw_escape_string }}</span></span><span class="pos-cxf-caret" aria-hidden="true"></span></summary>
+  <div class="pos-cxf-ms-panel">
+    <input class="pos-cxf-input" type="search" id="{{ id | raw_escape_string }}-q" placeholder="Search…" aria-label="Search {{ label | raw_escape_string }}" autocomplete="off" data-cxf-ms-search aria-controls="{{ id | raw_escape_string }}-list">
+    <div class="pos-cxf-ms-list" id="{{ id | raw_escape_string }}-list" role="group" aria-labelledby="{{ id | raw_escape_string }}-label">
+      {%- for v in selected -%}
+        {%- assign l = label_of[v] | default: v -%}
+        <label class="pos-cxf-check" data-cxf-text="{{ l | downcase | raw_escape_string }}"><input type="checkbox" name="{{ name | raw_escape_string }}" value="{{ v | raw_escape_string }}" checked> <span>{{ l | raw_escape_string }}</span></label>
+      {%- endfor -%}
+      {%- for o in options -%}
+        {%- if selected contains o.value -%}{%- continue -%}{%- endif -%}
+        <label class="pos-cxf-check" data-cxf-text="{{ o.label | downcase | raw_escape_string }}"><input type="checkbox" name="{{ name | raw_escape_string }}" value="{{ o.value | raw_escape_string }}"> <span>{{ o.label | raw_escape_string }}</span></label>
+      {%- endfor -%}
+      <p class="pos-cxf-note" data-cxf-ms-empty{% if options.size > 0 or selected.size > 0 %} hidden{% endif %}>No values yet</p>
+      <p class="pos-cxf-note" data-cxf-ms-nomatch hidden>No matches</p>
+    </div>
+    {% if more %}<p class="pos-cxf-note">Only the first {{ options.size | raw_escape_string }} values (A–Z) are listed.</p>{% endif %}
+    <button type="button" class="pos-cxf-btn pos-cxf-btn--small" data-cxf-ms-clear>Clear<span class="pos-cxf-sr"> {{ label | raw_escape_string }}</span></button>
+  </div>
+</details>
