@@ -25,7 +25,7 @@
   function by_review = 'modules/cx_feedback/queries/reviews/mentions', review_ids: ids
   assign mentions = by_review[rid] | default: []
 
-  assign p = { "review_id": null, "score": null, "comment": null, "quote": null, "day": null, "customer": { "id": null, "name": null, "email": null }, "agency": { "id": null, "name": null }, "agency_id": null, "inspector": null, "project": null, "properties": { "inspection_type": null, "inspector": null, "client_company": null, "quadrant": null, "permit": null }, "topics": [], "negative_topics": [], "positive_topics": [], "negative_topics_text": "", "positive_topics_text": "", "analysis_status": null, "url": null }
+  assign p = { "review_id": null, "score": null, "comment": null, "quote": null, "day": null, "customer": { "id": null, "name": null, "email": null }, "agency": { "id": null, "name": null }, "agency_id": null, "inspector": null, "project": null, "properties": { "inspection_type": null, "inspector": null, "client_company": null, "quadrant": null, "permit": null }, "topics": [], "negative_topics": [], "positive_topics": [], "negative_topics_text": "", "positive_topics_text": "", "analysis_status": null, "url": null, "stars_html": "", "topics_html": "" }
   assign p.review_id = rid
   assign p.score = review.score
   assign p.comment = review.comment
@@ -66,6 +66,46 @@
       endif
     endfor
   endif
+
+  # email pieces (html variables): stars and sentiment chips, styled by class
+  # (na-stars, na-chip--negative|positive|neutral) in the notification email layout
+  assign score_int = p.score | plus: 0
+  assign stars_on = ''
+  assign stars_off = ''
+  for i in (1..5)
+    if i <= score_int
+      assign stars_on = stars_on | append: '★'
+    else
+      assign stars_off = stars_off | append: '☆'
+    endif
+  endfor
+  assign p.stars_html = '<span class="na-stars">' | append: stars_on | append: '</span><span class="na-stars-off">' | append: stars_off | append: '</span>'
+  if review.analysis_status == 'analysed'
+    assign groups = 'negative,positive,neutral' | split: ','
+    assign topics_html = ''
+    for g in groups
+      assign chips = ''
+      assign seen = []
+      for t in p.topics
+        if t.sentiment != g or seen contains t.name
+          continue
+        endif
+        assign seen << t.name
+        assign label = t.name | escape
+        assign chips = chips | append: '<span class="na-chip na-chip--' | append: g | append: '">' | append: label | append: '</span> '
+      endfor
+      if chips != ''
+        assign g_label = g | capitalize
+        assign topics_html = topics_html | append: '<p class="na-topics"><span class="na-topics-label">' | append: g_label | append: ':</span> ' | append: chips | append: '</p>'
+      endif
+    endfor
+    if topics_html == ''
+      assign topics_html = '<p class="na-topics na-muted">No topics found in this review.</p>'
+    endif
+  else
+    assign topics_html = '<p class="na-topics"><span class="na-chip na-chip--neutral">Topics not analysed</span></p>'
+  endif
+  assign p.topics_html = topics_html
 
   assign p.negative_topics_text = p.negative_topics | join: ', '
   assign p.positive_topics_text = p.positive_topics | join: ', '
