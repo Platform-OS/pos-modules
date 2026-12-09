@@ -12,6 +12,7 @@
   url (absolute when a host is known: /cx-feedback/reviews?review=<id>) }.
   @param {string} review_id - cx_review id
   @param {string} [host] - Host name for the link, e.g. app.example.com (default: the current request's)
+  @param {string} [link] - Path the review id is appended to, when the host shows reviews elsewhere (default: /cx-feedback/reviews?review=)
 {% enddoc %}
 {% liquid
   function review = 'modules/cx_feedback/queries/reviews/find', id: review_id
@@ -69,7 +70,8 @@
   assign p.negative_topics_text = p.negative_topics | join: ', '
   assign p.positive_topics_text = p.positive_topics | join: ', '
 
-  assign path = '/cx-feedback/reviews?review=' | append: rid
+  assign prefix = link | default: '/cx-feedback/reviews?review=' | append: ''
+  assign path = prefix | append: rid
   assign h = host | default: context.location.host | append: ''
   if h != blank
     if h contains '://'
