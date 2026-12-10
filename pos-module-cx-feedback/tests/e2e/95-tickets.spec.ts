@@ -85,7 +85,7 @@ test.describe('tickets', () => {
     await fakeSupport(context, baseURL);
     await page.goto(`${S}/settings`);
     const section = page.locator('[data-cx-ticket-rules]');
-    await expect(section.getByRole('heading', { name: 'Ticket rules' })).toBeVisible();
+    await expect(section.getByRole('heading', { name: 'Support ticket rules' })).toBeVisible();
     await section.getByRole('link', { name: '+ New ticket rule' }).click();
     await expect(page).toHaveURL(`${S}/rules/new`);
     await expect(page.getByRole('heading', { level: 1, name: 'New ticket rule' })).toBeVisible();

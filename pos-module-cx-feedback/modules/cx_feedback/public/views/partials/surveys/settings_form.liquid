@@ -32,12 +32,23 @@
 <form class="pos-cx-settings" method="post" action="{{ action | raw_escape_string }}" novalidate>
   <input type="hidden" name="authenticity_token" value="{{ csrf | raw_escape_string }}">
   {% if embed %}<input type="hidden" name="embed" value="1">{% endif %}
-  <div class="pos-cx-side2">
+  <div class="pos-cx-side2 pos-cx-settings-layout{% unless support %} pos-cx-settings-layout--single{% endunless %}">
     <div class="pos-cx-col">
-      {% if support %}
-        {% assign rules_base = '/cx-feedback/surveys/' | append: survey.key | append: '/rules' %}
-        {% render 'modules/cx_feedback/tickets/rules_list', rules: rules, base: rules_base, embed: embed %}
-      {% endif %}
+      <section class="pos-cx-card pos-cx-sec pos-cx-form" aria-labelledby="cx-details-h">
+        <h2 id="cx-details-h">Details</h2>
+        {% render 'modules/cx_feedback/ui/text_field', id: 'cx-s-name', name: 'survey[name]', label: 'Name', value: survey.name, errors: errors.name, required: true, maxlength: 120 %}
+        {% render 'modules/cx_feedback/ui/text_field', id: 'cx-s-description', name: 'survey[description]', label: 'Description', value: survey.description, errors: errors.description, maxlength: 500 %}
+        <div class="pos-cx-field"><label for="cx-s-origin">Origin</label><input class="pos-cx-input" type="text" id="cx-s-origin" value="{% if survey.origin == 'imported' %}Imported from {{ src | raw_escape_string }} (API){% else %}Native (created in CX){% endif %}" readonly aria-readonly="true"></div>
+        <div class="pos-cx-field"><label for="cx-s-scale">Scale</label><input class="pos-cx-input" type="text" id="cx-s-scale" value="1–5" readonly aria-readonly="true" aria-describedby="cx-s-scale-help"><span class="pos-cx-fhelp" id="cx-s-scale-help">{{ scale_help | raw_escape_string }}</span></div>
+        {% if survey.origin == 'native' %}
+          {% for tx in texts %}
+            {% assign tp = tx | split: '|' %}
+            {% assign fid = 'cx-s-' | append: tp[0] %}
+            {% assign fname = 'survey[' | append: tp[0] | append: ']' %}
+            {% render 'modules/cx_feedback/ui/text_field', id: fid, name: fname, label: tp[1], value: survey[tp[0]], errors: errors[tp[0]], maxlength: 300 %}
+          {% endfor %}
+        {% endif %}
+      </section>
       <section class="pos-cx-card pos-cx-sec" aria-labelledby="cx-fields-h">
         <h2 id="cx-fields-h">Fields</h2>
         <p class="pos-cx-sub">{{ 'modules/cx_feedback/survey_settings.fields_help' | t | raw_escape_string }}</p>
@@ -73,22 +84,13 @@
         <p class="pos-cx-warn" id="cx-close-warning" data-cx-close-warning{% unless survey.status == 'closed' %} hidden{% endunless %}>{{ 'modules/cx_feedback/survey_settings.close_warning' | t | raw_escape_string }}</p>
         {% if errors.status %}<p class="pos-cx-error">Status {{ errors.status | join: '; ' | raw_escape_string }}</p>{% endif %}
       </section>
+      <div class="pos-cx-savebar"><button class="pos-cx-btn pos-cx-btn--primary" type="submit">Save</button></div>
     </div>
-    <section class="pos-cx-card pos-cx-sec pos-cx-form" aria-labelledby="cx-details-h">
-      <h2 id="cx-details-h">Details</h2>
-      {% render 'modules/cx_feedback/ui/text_field', id: 'cx-s-name', name: 'survey[name]', label: 'Name', value: survey.name, errors: errors.name, required: true, maxlength: 120 %}
-      {% render 'modules/cx_feedback/ui/text_field', id: 'cx-s-description', name: 'survey[description]', label: 'Description', value: survey.description, errors: errors.description, maxlength: 500 %}
-      <div class="pos-cx-field"><label for="cx-s-origin">Origin</label><input class="pos-cx-input" type="text" id="cx-s-origin" value="{% if survey.origin == 'imported' %}Imported from {{ src | raw_escape_string }} (API){% else %}Native (created in CX){% endif %}" readonly aria-readonly="true"></div>
-      <div class="pos-cx-field"><label for="cx-s-scale">Scale</label><input class="pos-cx-input" type="text" id="cx-s-scale" value="1–5" readonly aria-readonly="true" aria-describedby="cx-s-scale-help"><span class="pos-cx-fhelp" id="cx-s-scale-help">{{ scale_help | raw_escape_string }}</span></div>
-      {% if survey.origin == 'native' %}
-        {% for tx in texts %}
-          {% assign tp = tx | split: '|' %}
-          {% assign fid = 'cx-s-' | append: tp[0] %}
-          {% assign fname = 'survey[' | append: tp[0] | append: ']' %}
-          {% render 'modules/cx_feedback/ui/text_field', id: fid, name: fname, label: tp[1], value: survey[tp[0]], errors: errors[tp[0]], maxlength: 300 %}
-        {% endfor %}
-      {% endif %}
-      <p><button class="pos-cx-btn pos-cx-btn--primary" type="submit">Save</button></p>
-    </section>
+    {% if support %}
+    <aside class="pos-cx-col pos-cx-settings-side" aria-label="{{ 'modules/cx_feedback/tickets.rules_title' | t | raw_escape_string }}">
+        {% assign rules_base = '/cx-feedback/surveys/' | append: survey.key | append: '/rules' %}
+        {% render 'modules/cx_feedback/tickets/rules_list', rules: rules, base: rules_base, embed: embed %}
+    </aside>
+    {% endif %}
   </div>
 </form>
