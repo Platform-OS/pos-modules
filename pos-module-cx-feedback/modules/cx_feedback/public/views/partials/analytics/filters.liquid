@@ -7,11 +7,16 @@
   @param {object} [topic_options] - [{ value, label }] (Trends)
   @param {string} [group] - day | week | month (Trends)
   @param {boolean} embed - Embedded mode
+  @param {string} [values_url] - values.json base for remote agency search (with survey=<key>)
 {% enddoc %}
+{% liquid
+  assign v_base = values_url | default: '/cx-feedback/reviews/values.json?survey='
+  assign ag_remote = v_base | append: '&kind=agency'
+%}
 <form class="pos-cx-card pos-cx-fbar" id="pos-cx-afilters" action="{{ action | raw_escape_string }}" method="get" data-cx-filters data-cx-swap aria-label="Filters">
   {% if embed %}<input type="hidden" name="embed" value="1">{% endif %}
   <div>{% render 'modules/cx_feedback/ui/date_filter', filters: filters, id: 'cx-a' %}</div>
-  <div>{% render 'modules/cx_feedback/ui/multiselect', id: 'cx-a-agency', name: 'agency[]', label: 'Agency', options: agency.options, selected: filters.agencies, labels: agency.labels, more: agency.more, remote: '/cx-feedback/reviews/values.json?kind=agency', placeholder: 'Search agencies…', all_label: 'All agencies' %}</div>
+  <div>{% render 'modules/cx_feedback/ui/multiselect', id: 'cx-a-agency', name: 'agency[]', label: 'Agency', options: agency.options, selected: filters.agencies, labels: agency.labels, more: agency.more, remote: ag_remote, placeholder: 'Search agencies…', all_label: 'All agencies' %}</div>
   {% if topic_options %}
     <div>{% render 'modules/cx_feedback/ui/multiselect', id: 'cx-a-topic', name: 'topic[]', label: 'Topics', options: topic_options, selected: filters.topics, placeholder: 'Search topics…', all_label: 'All topics' %}</div>
     <div>

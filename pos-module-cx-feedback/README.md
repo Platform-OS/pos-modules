@@ -307,17 +307,27 @@ OR within a filter, AND between filters; topic + sentiment together match the pa
 | `commands/topics/create` (object: { name, description, examples }) | `{ valid, errors, id }` (Build/Check/Execute; unique name, ≤ 80 chars) |
 
 Endpoints shipped: `POST /cx-feedback/analysis/retry` (CSRF; `respond=json` → `{"ok":true}`,
-otherwise redirect to `/cx-feedback/dictionary?retry=queued`).
+otherwise redirect to `/cx-feedback/dictionaries?retry=queued`).
 
-## UI pages (CX-11 – CX-16)
+## UI pages (CX-11 – CX-16, survey URLs since CX-49)
 
 | Path | Permission | |
 |---|---|---|
-| `/cx-feedback` → `/cx-feedback/reviews` | `cx_feedback.reviews.view` | filters, search, cards, infinite scroll (`/cx-feedback/reviews/items`) |
-| `/cx-feedback/reviews/values.json` | `cx_feedback.reviews.view` | type-ahead for agency / property options |
-| `/cx-feedback/analytics/drivers`, `/trends` | `cx_feedback.analytics.view` | from `cx_stat_day` rows |
-| `/cx-feedback/dictionary` (+ POST `/dictionary/topics`, CSRF) | `cx_feedback.dictionary.manage` | topics, status strip |
+| `/cx-feedback/surveys/:survey_key/reviews` | `cx_feedback.reviews.view` | filters, search, cards, infinite scroll (`/cx-feedback/reviews/items?survey=<key>`) |
+| `/cx-feedback/surveys/:survey_key/analytics` | `cx_feedback.analytics.view` | average score, review count and topic sentiment over time (the former Trends tab) |
+| `/cx-feedback/surveys/:survey_key/drivers` | `cx_feedback.analytics.view` | top topics, problematic / praised areas, from `cx_stat_day` rows |
+| `/cx-feedback/reviews/values.json?survey=<key>` | `cx_feedback.reviews.view` | type-ahead for agency / property options |
+| `/cx-feedback/dictionaries` (+ POST `/dictionary/topics`, CSRF) | `cx_feedback.dictionary.manage` | topics, status strip |
 | POST `/cx-feedback/analysis/retry` (CSRF) | `cx_feedback.analysis.retry` | Retry failed |
+
+Survey pages show a breadcrumb (Surveys › name) and the tabs Reviews / Analytics / Drivers; the
+tabs keep the date and agency filters. An unknown survey key is a 404. The module bar (full
+mode) has Surveys and Dictionaries.
+
+**Redirects (301, query string kept, including `review=` and `embed=1`)** to the default survey
+(`settings.default_survey_id`): `/cx-feedback` and `/cx-feedback/reviews` → `…/surveys/<key>/reviews`;
+`/cx-feedback/analytics` and `/analytics/drivers` → `…/drivers`; `/analytics/trends` → `…/analytics`;
+`/cx-feedback/dictionary` → `/cx-feedback/dictionaries`. Old notification links keep working.
 
 Every page works without JavaScript (GET forms, `<details>`, `<dialog>`); `pos-cx.js` swaps the
 `[data-cx-swap]` regions and keeps the URL in step, so every view can be bookmarked.

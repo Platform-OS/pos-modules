@@ -13,6 +13,11 @@
   - idempotent migration `commands/migrations/surveys_v1` (module migration
     `20261209120000_surveys_v1` and `install/apply`): default survey `inspection_reviews`, reviews
     assigned in batches of 500, stats recounted per batch of days.
+- Navigation (CX-49, module part): survey pages `/cx-feedback/surveys/:survey_key/reviews|analytics|drivers`
+  (breadcrumb, survey tabs; unknown key = 404) and `/cx-feedback/dictionaries`; 301s from
+  `/cx-feedback`, `/reviews`, `/analytics/*` and `/dictionary`, keeping the query string
+  (`helpers/request_query`, `helpers/survey_redirect`); module bar Surveys / Dictionaries
+  (none in embed mode); items and values.json take `survey=<key>`.
 - Survey fields and survey-scoped shared filter (CX-48):
   - `cx_survey.fields` replaces `settings.property_keys` (fallback kept, `helpers/survey_fields`);
     upsert keeps only the survey's field keys; `queries/surveys/current` (memoised);

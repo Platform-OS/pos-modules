@@ -1,0 +1,36 @@
+---
+slug: cx-feedback/surveys/:survey_key/drivers
+layout: modules/cx_feedback/cx
+metadata:
+  permission: cx_feedback.analytics.view
+---
+{% doc %}
+  Survey · Drivers (CX-49): today's Drivers tab (CX-14, DRV-01..06) scoped to
+  the survey in the URL. Unknown survey key = 404.
+{% enddoc %}
+{% liquid
+  # platformos-check-disable ConvertIncludeToRender, UnreachableCode
+  include 'modules/cx_feedback/helpers/require_access', permission: 'cx_feedback.analytics.view'
+  # platformos-check-enable ConvertIncludeToRender, UnreachableCode
+
+  function survey = 'modules/cx_feedback/queries/surveys/from_params', params: context.params
+  unless survey
+    response_status 404
+    render 'modules/cx_feedback/not_found'
+    break
+  endunless
+  function filters = 'modules/cx_feedback/helpers/filters_from_params', params: context.params, survey_id: survey.id
+  function view = 'modules/cx_feedback/queries/analytics/view', filters: filters, params: context.params
+  function drivers = 'modules/cx_feedback/queries/analytics/drivers', from: view.from, to: view.to, agencies: filters.agencies, survey_id: filters.survey_id, min_mentions: 3
+  assign action = view.base | append: '/drivers'
+%}
+{% content_for 'cx_title' %}{{ survey.name | raw_escape_string }} · Drivers{% endcontent_for %}
+{% render 'modules/cx_feedback/surveys/head', survey: survey, tab: 'drivers', query: view.tab_query, embed: view.embed, banner: view.banner %}
+{% render 'modules/cx_feedback/analytics/filters', action: action, filters: filters, agency: view.agency, embed: view.embed, values_url: view.values_url %}
+<div id="pos-cx-analytics" data-cx-swap aria-live="polite">
+  {% render 'modules/cx_feedback/analytics/top_topics', drivers: drivers %}
+  <div class="pos-cx-two">
+    {% render 'modules/cx_feedback/analytics/share_bars', items: drivers.problematic, kind: 'negative', min: 3 %}
+    {% render 'modules/cx_feedback/analytics/share_bars', items: drivers.praised, kind: 'positive', min: 3 %}
+  </div>
+</div>

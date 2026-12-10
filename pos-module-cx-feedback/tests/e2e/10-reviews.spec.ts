@@ -53,7 +53,7 @@ test.describe('reviews page', () => {
     await page.goto(`${E2E}&q=zzzz-no-match`);
     await expect(page.getByText('No reviews match these filters')).toBeVisible();
     await page.getByRole('link', { name: 'Clear all' }).last().click();
-    await expect(page).toHaveURL(/\/cx-feedback\/reviews$/);
+    await expect(page).toHaveURL(/\/cx-feedback\/surveys\/inspection_reviews\/reviews$/);
   });
 
   test('card: properties toggle, chip tooltip, states, XSS as text', async ({ page }) => {
@@ -101,7 +101,7 @@ test.describe('reviews access', () => {
     expect(res?.status()).toBe(404);
   });
   test('anonymous gets 404 on every page', async ({ request }) => {
-    for (const p of ['/cx-feedback/reviews', '/cx-feedback/reviews/items', '/cx-feedback/analytics/drivers', '/cx-feedback/analytics/trends', '/cx-feedback/dictionary', '/cx-feedback/reviews/values.json?kind=agency']) {
+    for (const p of ['/cx-feedback/reviews', '/cx-feedback/reviews/items', '/cx-feedback/analytics/drivers', '/cx-feedback/analytics/trends', '/cx-feedback/dictionary', '/cx-feedback/reviews/values.json?kind=agency', '/cx-feedback', '/cx-feedback/dictionaries', '/cx-feedback/surveys/inspection_reviews/reviews', '/cx-feedback/surveys/inspection_reviews/analytics', '/cx-feedback/surveys/inspection_reviews/drivers']) {
       expect((await request.get(p)).status(), p).toBe(404);
     }
   });

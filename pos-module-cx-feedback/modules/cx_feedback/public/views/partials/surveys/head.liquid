@@ -1,0 +1,38 @@
+{% doc %}
+  Survey page header (CX-49, prototype S2): breadcrumb Surveys › name, the
+  survey name as the page heading, the configuration banner and the survey
+  tabs Reviews / Analytics / Drivers. The tab links keep the shared filters
+  (date, agency) and embed=1.
+  @param {object} survey - { id, key, name, origin, source, status }
+  @param {string} tab - reviews | analytics | drivers
+  @param {string} [query] - Shared filter query string (no "?")
+  @param {boolean} [embed] - Embedded in the host shell
+  @param {string} [banner] - helpers/config_status
+{% enddoc %}
+{% liquid
+  assign base = '/cx-feedback/surveys/' | append: survey.key
+  assign suffix = ''
+  if query != blank
+    assign suffix = '?' | append: query
+  endif
+  assign list_url = '/cx-feedback/' | append: 'surveys'
+  if embed
+    assign list_url = list_url | append: '?embed=1'
+  endif
+  assign tabs = 'reviews|Reviews,analytics|Analytics,drivers|Drivers' | split: ','
+%}
+<nav class="pos-cx-crumb" aria-label="Breadcrumb"><a href="{{ list_url | raw_escape_string }}">Surveys</a> <span aria-hidden="true">›</span> <span aria-current="page">{{ survey.name | raw_escape_string }}</span></nav>
+<h1 class="pos-cx-title pos-cx-title--survey">{{ survey.name | raw_escape_string }}</h1>
+{% if banner == 'not_configured' %}
+  <p class="pos-cx-banner" role="status">Topic analysis is not configured. Reviews are stored and will be analysed once an Anthropic API key is set.</p>
+{% elsif banner == 'disabled' %}
+  <p class="pos-cx-banner" role="status">Topic analysis is turned off. New reviews are stored but not analysed.</p>
+{% endif %}
+<div id="pos-cx-tabs" data-cx-swap>
+  <nav class="pos-cx-tabs" aria-label="Survey views">
+    {% for t in tabs %}
+      {% assign tp = t | split: '|' %}
+      <a href="{{ base | append: '/' | append: tp[0] | append: suffix | raw_escape_string }}"{% if tab == tp[0] %} aria-current="page"{% endif %}>{{ tp[1] | raw_escape_string }}</a>
+    {% endfor %}
+  </nav>
+</div>

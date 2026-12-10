@@ -1,0 +1,16 @@
+{% doc %}
+  The survey a survey page shows, from the route param `survey_key`
+  (CX-49). Null when the key is blank, malformed or unknown (the page then
+  renders 404).
+  @param {object} params - context.params
+{% enddoc %}
+{% liquid
+  function key = 'modules/cx_feedback/helpers/param_string', value: params.survey_key
+  assign key = key | downcase
+  assign ok = key | matches: '^[a-z0-9][a-z0-9_-]{0,79}$'
+  unless ok
+    return null
+  endunless
+  function survey = 'modules/cx_feedback/queries/surveys/find', key: key
+  return survey
+%}

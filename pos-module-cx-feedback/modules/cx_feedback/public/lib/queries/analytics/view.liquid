@@ -2,7 +2,8 @@
   Shared data of the Analytics tabs (CX-14, CX-15): the date range to read
   (range "all" reads from 2000-01-01), agency filter options, topics, the
   filter query kept by the tab links, banner and titles.
-  Returns { from, to, embed, app_title, banner, agency, topics, topic_options, tab_query }.
+  Returns { from, to, embed, app_title, banner, agency, topics, topic_options, tab_query,
+  survey, base (/cx-feedback/surveys/<key>), values_url }.
   @param {object} filters - helpers/filters_from_params
   @param {object} params - context.params
 {% enddoc %}
@@ -16,6 +17,12 @@
   endif
   assign out.app_title = settings.app_title | default: 'CX Feedback'
   assign out.banner = banner
+  function survey = 'modules/cx_feedback/queries/surveys/current', survey_id: filters.survey_id
+  assign out.survey = survey
+  assign skey = survey.key | default: 'inspection_reviews'
+  assign out.base = '/cx-feedback/surveys/' | append: skey
+  assign skey_enc = skey | url_encode
+  assign out.values_url = '/cx-feedback/reviews/values.json?survey=' | append: skey_enc
   assign out.from = filters.from
   assign out.to = filters.to
   if out.from == blank

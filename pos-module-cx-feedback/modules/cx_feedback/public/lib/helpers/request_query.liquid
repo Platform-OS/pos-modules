@@ -1,0 +1,49 @@
+{% doc %}
+  The request's query parameters as a URL query string (no leading "?"), so
+  redirects keep every filter, `review=` and `embed=1` (CX-49). Arrays become
+  `k[]=v`, one level of hashes `k[sub][]=v` / `k[sub]=v`. Router keys (slug,
+  format, survey_key, …) are left out. Values are URL-encoded; at most 200 pairs.
+  @param {object} params - context.params
+{% enddoc %}
+{% liquid
+  assign skip_keys = 'slug,slug2,slug3,format,survey_key,controller,action,page,handler' | split: ','
+  assign parts = []
+  for pair in params
+    assign k = pair[0] | append: ''
+    if skip_keys contains k
+      continue
+    endif
+    assign ek = k | url_encode
+    assign v = pair[1]
+    assign t = v | type_of
+    if t == 'Array'
+      for x in v
+        assign ex = x | append: '' | url_encode
+        assign p = ek | append: '%5B%5D=' | append: ex
+        assign parts << p
+      endfor
+    elsif t == 'Hash'
+      for sub in v
+        assign esk = sub[0] | append: '' | url_encode
+        assign st = sub[1] | type_of
+        if st == 'Array'
+          for x in sub[1]
+            assign ex = x | append: '' | url_encode
+            assign p = ek | append: '%5B' | append: esk | append: '%5D%5B%5D=' | append: ex
+            assign parts << p
+          endfor
+        elsif st != 'Hash'
+          assign ex = sub[1] | append: '' | url_encode
+          assign p = ek | append: '%5B' | append: esk | append: '%5D=' | append: ex
+          assign parts << p
+        endif
+      endfor
+    else
+      assign ex = v | append: '' | url_encode
+      assign p = ek | append: '=' | append: ex
+      assign parts << p
+    endif
+  endfor
+  assign out = parts | slice: 0, 200 | join: '&'
+  return out
+%}

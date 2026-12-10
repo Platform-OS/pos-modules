@@ -6,7 +6,7 @@ test.describe('analytics', () => {
   test.beforeEach(async ({ page }) => { await signIn(page); });
 
   test('drivers: charts, agency filter in the URL, formula help, empty state', async ({ page }) => {
-    await page.goto('/cx-feedback/analytics/drivers?agency[]=e2e-a');
+    await page.goto('/cx-feedback/surveys/inspection_reviews/drivers?agency[]=e2e-a');
     await expect(page.getByRole('heading', { name: /Top topics/ })).toBeVisible();
     const rows = page.locator('[data-cx-topic]');
     expect(await rows.count()).toBeGreaterThan(0);
@@ -26,12 +26,12 @@ test.describe('analytics', () => {
     await waitForSwap(page, 'agency[]=e2e-b');
     await expect(page.locator('#cx-a-agency-dd summary')).toHaveText('2 selected');
 
-    await page.goto('/cx-feedback/analytics/drivers?from=2001-01-01&to=2001-01-02');
+    await page.goto('/cx-feedback/surveys/inspection_reviews/drivers?from=2001-01-01&to=2001-01-02');
     await expect(page.getByText('Not enough reviews in this period')).toHaveCount(3);
   });
 
   test('trends: group by week and month, hover values, tabs keep filters', async ({ page }) => {
-    await page.goto('/cx-feedback/analytics/trends?range=7d&agency[]=e2e-a&agency[]=e2e-b');
+    await page.goto('/cx-feedback/surveys/inspection_reviews/analytics?range=7d&agency[]=e2e-a&agency[]=e2e-b');
     await expect(page.locator('svg.pos-cx-svg')).toHaveCount(2);
     const hits = page.locator('svg.pos-cx-svg').first().locator('.pos-cx-hit');
     await expect(hits).toHaveCount(7);

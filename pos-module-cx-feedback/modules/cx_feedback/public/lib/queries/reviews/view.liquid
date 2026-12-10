@@ -6,6 +6,8 @@
   Queries: 1 list + 1 mentions + 8 counts + stats rows + topics + filter values.
   @param {object} filters - helpers/filters_from_params
   @param {object} params - context.params (raw search text, embed)
+  URLs are the survey's pages /cx-feedback/surveys/<key>/… (CX-49): out.base,
+  out.reviews_url, out.values_url (values.json with survey=<key>), out.tab_query.
 {% enddoc %}
 {% liquid
   function settings = 'modules/cx_feedback/helpers/settings'
@@ -19,6 +21,13 @@
   assign out.banner = banner
   function survey = 'modules/cx_feedback/queries/surveys/current', survey_id: filters.survey_id
   assign out.survey = survey
+  assign skey = survey.key | default: 'inspection_reviews'
+  assign out.base = '/cx-feedback/surveys/' | append: skey
+  assign out.reviews_url = out.base | append: '/reviews'
+  assign skey_enc = skey | url_encode
+  assign out.values_url = '/cx-feedback/reviews/values.json?survey=' | append: skey_enc
+  assign survey_extra = { "survey": null }
+  assign survey_extra.survey = skey
   function fields = 'modules/cx_feedback/helpers/survey_fields', survey: survey
   # display fields (cards) and filter fields (Properties filter) of the survey (CX-48)
   assign out.property_keys = fields
@@ -39,7 +48,7 @@
 
   assign out.next_url = null
   if page.next_cursor != blank
-    function qs = 'modules/cx_feedback/helpers/filters_to_query', filters: filters, cursor: page.next_cursor, embed: out.embed
+    function qs = 'modules/cx_feedback/helpers/filters_to_query', filters: filters, cursor: page.next_cursor, embed: out.embed, extra: survey_extra
     assign out.next_url = '/cx-feedback/reviews/items?' | append: qs
   endif
 
@@ -112,7 +121,7 @@
     assign b.more = pv.more
     assign b.labels = pl
     assign b.selected = selected
-    assign b.clear_url = '/cx-feedback/reviews?' | append: qs
+    assign b.clear_url = out.reviews_url | append: '?' | append: qs
     assign out.prop_blocks << b
   endfor
 
@@ -121,16 +130,19 @@
   assign parts = 'score,agency,topic,sentiment' | split: ','
   for p in parts
     function qs = 'modules/cx_feedback/helpers/filters_to_query', filters: filters, except: p, embed: out.embed
-    assign out.clear[p] = '/cx-feedback/reviews?' | append: qs
+    assign out.clear[p] = out.reviews_url | append: '?' | append: qs
   endfor
-  assign out.clear.all = '/cx-feedback/reviews'
+  assign out.clear.all = out.reviews_url
   if out.embed
-    assign out.clear.all = '/cx-feedback/reviews?embed=1'
+    assign out.clear.all = out.reviews_url | append: '?embed=1'
   endif
-  assign out.dictionary_url = '/cx-feedback/dictionary'
+  assign out.dictionary_url = '/cx-feedback/dictionaries'
   if out.embed
-    assign out.dictionary_url = '/cx-feedback/dictionary?embed=1'
+    assign out.dictionary_url = '/cx-feedback/dictionaries?embed=1'
   endif
+  # survey tabs keep the date and agency filters
+  function tq = 'modules/cx_feedback/helpers/filters_to_query', filters: filters, except: 'score,topic,sentiment,prop,q,review', embed: out.embed
+  assign out.tab_query = tq
 
   # plain-language summary of active filters (REV-02)
   function text = 'modules/cx_feedback/helpers/filters_text', filters: filters, topic_names: names, agency_labels: ag_labels, property_keys: out.property_keys, q: out.q_display

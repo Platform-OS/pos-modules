@@ -1,48 +1,16 @@
 ---
 slug: cx-feedback/analytics/trends
-layout: modules/cx_feedback/cx
+layout: ''
 metadata:
   permission: cx_feedback.analytics.view
 ---
 {% doc %}
-  Analytics · Trends (CX-15, TRD-01..04): average score and review count
-  per period, and topic sentiment over time. Date, Agency, Topics and Group
-  by are in the URL.
+  Pre-iteration-3 Trends URL (CX-49): 301 to the default survey's Analytics page, keeping the query string.
 {% enddoc %}
 {% liquid
   # platformos-check-disable ConvertIncludeToRender, UnreachableCode
   include 'modules/cx_feedback/helpers/require_access', permission: 'cx_feedback.analytics.view'
   # platformos-check-enable ConvertIncludeToRender, UnreachableCode
-
-  function filters = 'modules/cx_feedback/helpers/filters_from_params', params: context.params
-  function view = 'modules/cx_feedback/queries/analytics/view', filters: filters, params: context.params
-  function group = 'modules/cx_feedback/helpers/param_string', value: context.params.group
-  function trends = 'modules/cx_feedback/queries/analytics/trends', from: view.from, to: view.to, agencies: filters.agencies, topics: filters.topics, survey_id: filters.survey_id, group: group
+  function target = 'modules/cx_feedback/helpers/survey_redirect', tab: 'analytics', params: context.params
+  redirect_to target, status: 301
 %}
-{% content_for 'cx_title' %}Analytics · Trends{% endcontent_for %}
-{% render 'modules/cx_feedback/ui/header', app_title: view.app_title, section: 'Analytics', banner: view.banner %}
-<div id="pos-cx-tabs" data-cx-swap>{% render 'modules/cx_feedback/analytics/tabs', current: 'trends', query: view.tab_query %}</div>
-{% render 'modules/cx_feedback/analytics/filters', action: '/cx-feedback/analytics/trends', filters: filters, agency: view.agency, topic_options: view.topic_options, group: trends.group, embed: view.embed %}
-<div id="pos-cx-analytics" data-cx-swap aria-live="polite">
-  {% if trends.clamped %}<p class="pos-cx-notice">Showing the last 10 years of the selected range.</p>{% endif %}
-  <section class="pos-cx-card pos-cx-chart" aria-labelledby="cx-tr1-h">
-    <h2 id="cx-tr1-h">Average score and number of reviews</h2>
-    <p class="pos-cx-sub">Line: average score (left axis, 1–5) · Bars: number of reviews (right axis)</p>
-    {% if trends.max_reviews == 0 %}
-      <p class="pos-cx-empty">No reviews in this period</p>
-    {% else %}
-      {% render 'modules/cx_feedback/analytics/trend_score', trends: trends %}
-      <div class="pos-cx-legend" aria-hidden="true"><span><i class="pos-cx-k-line"></i>Average score</span><span><i class="pos-cx-k-count"></i>Reviews</span></div>
-    {% endif %}
-  </section>
-  <section class="pos-cx-card pos-cx-chart" aria-labelledby="cx-tr2-h">
-    <h2 id="cx-tr2-h">Topic sentiment over time</h2>
-    <p class="pos-cx-sub">Mentions per period{% if filters.topics.size > 0 %} of the selected topics{% endif %}</p>
-    {% if trends.max_mentions == 0 %}
-      <p class="pos-cx-empty">No topic mentions in this period</p>
-    {% else %}
-      {% render 'modules/cx_feedback/analytics/trend_sentiment', trends: trends %}
-      <div class="pos-cx-legend" aria-hidden="true"><span><i class="pos-cx-bar-pos"></i>Positive</span><span><i class="pos-cx-bar-neu"></i>Neutral</span><span><i class="pos-cx-bar-neg"></i>Negative</span></div>
-    {% endif %}
-  </section>
-</div>

@@ -7,7 +7,7 @@ test.describe('dictionary', () => {
 
   test('add, duplicate error, edit and delete a topic', async ({ page }) => {
     const name = `E2E Topic ${Date.now()}`;
-    await page.goto('/cx-feedback/dictionary');
+    await page.goto('/cx-feedback/dictionaries');
     await expect(page.getByRole('group', { name: 'Analysis status' })).toContainText('Analysed');
     await expect(page.getByText('Changes apply only to reviews analysed after the change')).toBeVisible();
 
@@ -53,7 +53,7 @@ test.describe('dictionary', () => {
       posted = route.request().postData() || '';
       await route.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true,"queued":true}' });
     });
-    await page.goto('/cx-feedback/dictionary');
+    await page.goto('/cx-feedback/dictionaries');
     const retry = page.getByRole('button', { name: 'Retry failed' });
     await expect(retry).toBeVisible();
     await retry.click();
@@ -62,10 +62,10 @@ test.describe('dictionary', () => {
   });
 
   test('topic endpoint refuses a POST without the CSRF token', async ({ page }) => {
-    await page.goto('/cx-feedback/dictionary');
+    await page.goto('/cx-feedback/dictionaries');
     const res = await page.request.post('/cx-feedback/dictionary/topics', { form: { op: 'create', name: 'No CSRF', respond: 'json' } });
     expect([404, 422]).toContain(res.status());
-    await page.goto('/cx-feedback/dictionary');
+    await page.goto('/cx-feedback/dictionaries');
     await expect(page.locator('[data-cx-topic-row]', { hasText: 'No CSRF' })).toHaveCount(0);
   });
 });

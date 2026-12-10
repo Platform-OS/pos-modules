@@ -13,7 +13,16 @@ metadata:
   include 'modules/cx_feedback/helpers/require_access', permission: 'cx_feedback.reviews.view'
   # platformos-check-enable ConvertIncludeToRender, UnreachableCode
 
-  function filters = 'modules/cx_feedback/helpers/filters_from_params', params: context.params
+  # survey=<key> (CX-49): the survey page's cards; unknown key = no cards
+  function skey = 'modules/cx_feedback/helpers/param_string', value: context.params.survey
+  assign sid = null
+  assign survey_extra = { "survey": null }
+  if skey != blank
+    function s = 'modules/cx_feedback/queries/surveys/find', key: skey
+    assign sid = s.id | default: 'none'
+    assign survey_extra.survey = skey
+  endif
+  function filters = 'modules/cx_feedback/helpers/filters_from_params', params: context.params, survey_id: sid
   function survey = 'modules/cx_feedback/queries/surveys/current', survey_id: filters.survey_id
   function fields = 'modules/cx_feedback/helpers/survey_fields', survey: survey
   function topics = 'modules/cx_feedback/queries/topics/all'
@@ -24,7 +33,7 @@ metadata:
   endif
   assign next_url = null
   if page.next_cursor != blank
-    function qs = 'modules/cx_feedback/helpers/filters_to_query', filters: filters, cursor: page.next_cursor, embed: embed
+    function qs = 'modules/cx_feedback/helpers/filters_to_query', filters: filters, cursor: page.next_cursor, embed: embed, extra: survey_extra
     assign next_url = '/cx-feedback/reviews/items?' | append: qs
   endif
 %}

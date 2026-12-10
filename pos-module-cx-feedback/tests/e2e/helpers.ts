@@ -18,7 +18,8 @@ export async function signIn(page: Page, as: 'admin' | 'other' = 'admin') {
 }
 
 // The e2e reviews: two agencies, 45 reviews in the last 8 days (app/lib/cx_test/e2e_seed).
-export const E2E = '/cx-feedback/reviews?agency[]=e2e-a&agency[]=e2e-b';
+export const S = '/cx-feedback/surveys/inspection_reviews';
+export const E2E = '/cx-feedback/surveys/inspection_reviews/reviews?agency[]=e2e-a&agency[]=e2e-b';
 
 export async function kpi(page: Page, name: string) {
   return (await page.locator(`[data-cx-kpi="${name}"]`).textContent())?.trim();

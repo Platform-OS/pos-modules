@@ -1,30 +1,16 @@
 ---
 slug: cx-feedback/analytics/drivers
-layout: modules/cx_feedback/cx
+layout: ''
 metadata:
   permission: cx_feedback.analytics.view
 ---
 {% doc %}
-  Analytics · Drivers (CX-14, DRV-01..06): top topics, most problematic and
-  most praised areas for the date range and agencies (stats rows).
+  Pre-iteration-3 Drivers URL (CX-49): 301 to the default survey's Drivers page, keeping the query string.
 {% enddoc %}
 {% liquid
   # platformos-check-disable ConvertIncludeToRender, UnreachableCode
   include 'modules/cx_feedback/helpers/require_access', permission: 'cx_feedback.analytics.view'
   # platformos-check-enable ConvertIncludeToRender, UnreachableCode
-
-  function filters = 'modules/cx_feedback/helpers/filters_from_params', params: context.params
-  function view = 'modules/cx_feedback/queries/analytics/view', filters: filters, params: context.params
-  function drivers = 'modules/cx_feedback/queries/analytics/drivers', from: view.from, to: view.to, agencies: filters.agencies, survey_id: filters.survey_id, min_mentions: 3
+  function target = 'modules/cx_feedback/helpers/survey_redirect', tab: 'drivers', params: context.params
+  redirect_to target, status: 301
 %}
-{% content_for 'cx_title' %}Analytics · Drivers{% endcontent_for %}
-{% render 'modules/cx_feedback/ui/header', app_title: view.app_title, section: 'Analytics', banner: view.banner %}
-<div id="pos-cx-tabs" data-cx-swap>{% render 'modules/cx_feedback/analytics/tabs', current: 'drivers', query: view.tab_query %}</div>
-{% render 'modules/cx_feedback/analytics/filters', action: '/cx-feedback/analytics/drivers', filters: filters, agency: view.agency, embed: view.embed %}
-<div id="pos-cx-analytics" data-cx-swap aria-live="polite">
-  {% render 'modules/cx_feedback/analytics/top_topics', drivers: drivers %}
-  <div class="pos-cx-two">
-    {% render 'modules/cx_feedback/analytics/share_bars', items: drivers.problematic, kind: 'negative', min: 3 %}
-    {% render 'modules/cx_feedback/analytics/share_bars', items: drivers.praised, kind: 'positive', min: 3 %}
-  </div>
-</div>

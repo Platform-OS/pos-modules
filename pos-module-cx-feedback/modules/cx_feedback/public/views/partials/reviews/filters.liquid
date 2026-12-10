@@ -10,6 +10,8 @@
   @param {object} prop_blocks - [{ key, label, options, more, labels, selected, clear_url }]
   @param {object} clear - { score, agency, topic, sentiment, all } URLs
   @param {boolean} embed - Embedded in the host shell
+  @param {string} [action] - Form action (default /cx-feedback/reviews; survey page: its URL)
+  @param {string} [values_url] - values.json base for remote option search (with survey=<key>)
 {% enddoc %}
 {% liquid
   assign topic_visible = 5
@@ -19,9 +21,12 @@
       assign hidden_selected = true
     endif
   endfor
+  assign f_action = action | default: '/cx-feedback/reviews'
+  assign v_base = values_url | default: '/cx-feedback/reviews/values.json?survey='
+  assign ag_remote = v_base | append: '&kind=agency'
   assign sentiments = 'positive|Positive,neutral|Neutral,negative|Negative' | split: ','
 %}
-<form class="pos-cx-card pos-cx-filters" id="pos-cx-filters" action="/cx-feedback/reviews" method="get" data-cx-filters data-cx-swap aria-label="Filters">
+<form class="pos-cx-card pos-cx-filters" id="pos-cx-filters" action="{{ f_action | raw_escape_string }}" method="get" data-cx-filters data-cx-swap aria-label="Filters">
   {% if embed %}<input type="hidden" name="embed" value="1">{% endif %}
   <div class="pos-cx-fg">
     {% render 'modules/cx_feedback/ui/date_filter', filters: filters, id: 'cx-f' %}
@@ -40,7 +45,7 @@
   </div>
 
   <div class="pos-cx-fg">
-    {% render 'modules/cx_feedback/ui/multiselect', id: 'cx-f-agency', name: 'agency[]', label: 'Agency', options: agency.options, selected: filters.agencies, labels: agency.labels, more: agency.more, remote: '/cx-feedback/reviews/values.json?kind=agency', placeholder: 'Search agencies…', clear_url: clear.agency, all_label: 'All agencies' %}
+    {% render 'modules/cx_feedback/ui/multiselect', id: 'cx-f-agency', name: 'agency[]', label: 'Agency', options: agency.options, selected: filters.agencies, labels: agency.labels, more: agency.more, remote: ag_remote, placeholder: 'Search agencies…', clear_url: clear.agency, all_label: 'All agencies' %}
   </div>
 
   <div class="pos-cx-fg">
@@ -79,7 +84,7 @@
       {% for b in prop_blocks %}
         {% assign pid = 'cx-f-prop-' | append: forloop.index %}
         {% assign pname = 'prop[' | append: b.key | append: '][]' %}
-        {% assign premote = '/cx-feedback/reviews/values.json?kind=prop&key=' | append: b.key_encoded %}
+        {% assign premote = v_base | append: '&kind=prop&key=' | append: b.key_encoded %}
         {% render 'modules/cx_feedback/ui/multiselect', id: pid, name: pname, label: b.label, options: b.options, selected: b.selected, labels: b.labels, more: b.more, remote: premote, placeholder: 'Search…', clear_url: b.clear_url, sublabel: true %}
       {% endfor %}
     </div>
