@@ -11,6 +11,7 @@
   @param {boolean} [support] - Support Desk installed (ticket rules slot)
   @param {boolean} [embed] - Keep embed=1
   @param {string} [notice] - Saved message
+  @param {object} [rules] - Ticket rules (CX-59, queries/rules/for_survey), rendered by tickets/rules_list
 {% enddoc %}
 {% liquid
   assign texts = 'question|Rating question,label_low|Low label,label_high|High label,comment_question|Comment question (optional),thanks_text|Thank-you message' | split: ','
@@ -34,11 +35,8 @@
   <div class="pos-cx-side2">
     <div class="pos-cx-col">
       {% if support %}
-        <section class="pos-cx-card pos-cx-sec" aria-labelledby="cx-rules-h" data-cx-ticket-rules>
-          <h2 id="cx-rules-h">Ticket rules</h2>
-          <p class="pos-cx-sub">{{ 'modules/cx_feedback/survey_settings.rules_help' | t | raw_escape_string }}</p>
-          <p class="pos-cx-empty">{{ 'modules/cx_feedback/survey_settings.rules_empty' | t | raw_escape_string }}</p>
-        </section>
+        {% assign rules_base = '/cx-feedback/surveys/' | append: survey.key | append: '/rules' %}
+        {% render 'modules/cx_feedback/tickets/rules_list', rules: rules, base: rules_base, embed: embed %}
       {% endif %}
       <section class="pos-cx-card pos-cx-sec" aria-labelledby="cx-fields-h">
         <h2 id="cx-fields-h">Fields</h2>

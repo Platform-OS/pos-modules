@@ -1,6 +1,22 @@
 # Changelog
 
 ## Unreleased
+- Ticket rules (CX-59): table `cx_ticket_rule`; `rules/save` (B/C/E), `rules/delete`,
+  `rules/set_enabled`, `rules/reorder`; Survey settings "Ticket rules" list (Enabled switch, move,
+  Edit, New); editor `/cx-feedback/surveys/:survey_key/rules/new|:rule_id` with the shared filter,
+  30-day match count (`rule-count`), department / priority / category, delete with confirmation;
+  evaluation in the `ticket_rules` consumers of `cx_feedback_review_analysed` and
+  `_analysis_failed` (`commands/tickets/evaluate_rules`, background `tickets/rule_job`, log
+  `rule_ticket_failed`); Surveys list `rules_count`.
+- Create ticket, badge and Ticket filter (CX-57): table `cx_review_ticket`;
+  `commands/tickets/create_for_review` (one ticket per review, hook `cx_feedback_ticket_create`);
+  `review_tickets/for_reviews|find|review_ids`; card badge (green when solved/closed) or Create
+  ticket dialog (`POST …/tickets`, `pos-cx-tickets.js|css`); filter `ticket=yes|no`.
+- Support integration hooks (CX-55): `helpers/integrations/support` (hook
+  `cx_feedback_ticket_options`, memoised; no ticket UI without it); CX implements
+  `support_ticket_link_changed` (`commands/tickets/update_link`) and `support_contact_feedback`
+  (`queries/contacts/feedback`); the seven-hook contract in README and SKILL; example-app
+  stand-ins for Support in tests.
 - Survey answer page (CX-61): public `/cx/s/<token>` (layout `cx_public`, prototype S17): GET
   `?r=1..5` saves the score, optional comment (≤ 2,000 server-side), change score, thank-you,
   expired / closed / invalid pages, 429 over 20 requests a minute per session or per invite;

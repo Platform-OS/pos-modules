@@ -1,0 +1,67 @@
+{% doc %}
+  Ticket rule form → { id, survey_id, existing, values: { name, name_key,
+  enabled, department_id, priority, category_key, filter (JSON),
+  filter_sentence, updated_by }, filter (hash), filter_errors, options }.
+  A missing "enabled" means false; priority defaults to p1 and the
+  department to Support's default department.
+  @param {object} survey - The survey
+  @param {object} object - Form params
+  @param {string} [id] - Rule id
+  @param {string} [user_id] - User id
+{% enddoc %}
+{% liquid
+  assign o = { "valid": false, "errors": {}, "id": null, "survey_id": null, "survey": null, "existing": null, "values": {}, "filter": null, "filter_errors": {}, "options": null, "rule": null }
+  assign o.survey = survey
+  assign o.survey_id = survey.id | append: ''
+  function options = 'modules/cx_feedback/helpers/integrations/support'
+  assign o.options = options
+  assign rid = id | append: '' | strip
+  if rid != blank
+    assign o.id = rid
+    function existing = 'modules/cx_feedback/queries/rules/find', id: rid, survey_id: o.survey_id
+    assign o.existing = existing
+  endif
+  assign src = object
+  assign kind = src | type_of
+  unless kind contains 'Hash'
+    assign src = {}
+  endunless
+
+  assign v = { "name": null, "name_key": null, "enabled": false, "department_id": null, "priority": null, "category_key": null, "filter": null, "filter_sentence": null, "updated_by": null }
+  assign v.name = src.name | append: '' | strip
+  assign v.name_key = v.name | downcase | split: ' ' | join: ' '
+  assign en = src.enabled | append: ''
+  if en == '1' or en == 'true' or en == 'on'
+    assign v.enabled = true
+  endif
+  assign v.department_id = src.department_id | append: '' | strip
+  if v.department_id == blank and options
+    assign v.department_id = options.default_department_id | append: ''
+  endif
+  assign v.priority = src.priority | append: '' | strip | downcase | default: 'p1'
+  assign v.category_key = src.category_key | append: '' | strip
+
+  # the shared filter, always of this survey
+  assign raw = src.filter
+  assign rk = raw | type_of
+  if rk == 'String'
+    function n = 'modules/cx_feedback/helpers/filters/normalise', filter: raw
+    assign raw = n.filter
+    assign rk = 'Hash'
+  endif
+  unless rk contains 'Hash'
+    assign raw = {}
+  endunless
+  assign raw = raw | hash_merge: {}
+  assign raw.survey_id = o.survey_id
+  function chk = 'modules/cx_feedback/commands/filters/check', object: raw
+  assign o.filter = chk.object
+  assign o.filter_errors = chk.errors
+  assign v.filter = chk.object | json
+  function filter_options = 'modules/cx_feedback/queries/filters/options', survey_id: o.survey_id
+  function sentence = 'modules/cx_feedback/helpers/filters/sentence', filter: chk.object, options: filter_options
+  assign v.filter_sentence = sentence
+  assign v.updated_by = user_id | append: ''
+  assign o.values = v
+  return o
+%}

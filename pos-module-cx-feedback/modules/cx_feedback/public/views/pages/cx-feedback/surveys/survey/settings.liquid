@@ -31,11 +31,21 @@ metadata:
   if context.params.saved == '1'
     assign notice = 'modules/cx_feedback/survey_settings.saved' | t
   endif
+  # ticket rules (CX-59): back from the rule editor or a list action
+  if context.params.rule == 'saved'
+    assign notice = 'modules/cx_feedback/tickets.rule_saved' | t
+  elsif context.params.rule == 'deleted'
+    assign notice = 'modules/cx_feedback/tickets.rule_deleted' | t
+  endif
   assign has_support = false
+  assign rules = []
   if support
     assign has_support = true
+    function rules = 'modules/cx_feedback/queries/rules/for_survey', survey_id: survey.id, options: support
   endif
+  assign rules_base = '/cx-feedback/surveys/' | append: survey.key | append: '/rules'
 %}
 {% content_for 'cx_title' %}{{ survey.name | raw_escape_string }} · Survey settings{% endcontent_for %}
 {% render 'modules/cx_feedback/surveys/header', survey: survey, totals: totals, tab: 'settings', embed: embed %}
-{% render 'modules/cx_feedback/surveys/settings_form', survey: survey, action: action, csrf: context.authenticity_token, support: has_support, embed: embed, notice: notice %}
+{% render 'modules/cx_feedback/surveys/settings_form', survey: survey, action: action, csrf: context.authenticity_token, support: has_support, embed: embed, notice: notice, rules: rules %}
+{% if has_support %}{% render 'modules/cx_feedback/tickets/rule_op_forms', rules: rules, base: rules_base, csrf: context.authenticity_token, embed: embed %}{% endif %}

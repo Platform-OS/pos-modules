@@ -6,8 +6,8 @@
   has no reviews) and the newest review time.
   Returns { reviews, avg_score, change_30d, last_30_reviews, last_answer_at,
   rules_count, departments }.
-  rules_count (ticket rules, CX-59) and departments (Support departments using
-  the survey, CX-62) are hook points: 0 / [] until those tickets fill them.
+  rules_count: the survey's ticket rules (CX-59; 0 without Support Desk).
+  departments (Support departments using the survey, CX-62) is a hook point: [] until filled.
   @param {object} survey - cx_survey (queries/surveys/find)
 {% enddoc %}
 {% liquid
@@ -40,6 +40,11 @@
     assign f.survey_id = survey.id
     function one = 'modules/cx_feedback/queries/reviews/search', filters: f, per_page: 1
     assign out.last_answer_at = one.results.first.reviewed_at
+  endif
+  function support = 'modules/cx_feedback/helpers/integrations/support'
+  if support
+    function rc = 'modules/cx_feedback/queries/rules/count', survey_id: survey.id
+    assign out.rules_count = rc
   endif
   return out
 %}

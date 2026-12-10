@@ -1,0 +1,51 @@
+{% doc %}
+  Ticket rules section of Survey settings (CX-59, prototype S5), shown only
+  when Support Desk is installed. One row per rule in run order: name,
+  "Reads as" sentence and target (priority, department, category), the
+  Enabled switch, Move up / Move down and Edit. The switch and move buttons
+  submit the rule's own form (tickets/rule_op_forms, outside the settings
+  form) through their form attribute, so they work without JavaScript.
+  @param {object} rules - queries/rules/for_survey (with department_name, category_label)
+  @param {string} base - /cx-feedback/surveys/<key>/rules
+  @param {boolean} [embed] - Keep embed=1
+{% enddoc %}
+{% liquid
+  assign q = ''
+  if embed
+    assign q = '?embed=1'
+  endif
+  assign new_url = base | append: '/new' | append: q
+%}
+<link rel="stylesheet" href="{{ 'modules/cx_feedback/pos-cx-tickets.css' | asset_url }}">
+<section class="pos-cx-card pos-cx-sec" aria-labelledby="cx-rules-h" data-cx-ticket-rules>
+  <h2 id="cx-rules-h">{{ 'modules/cx_feedback/tickets.rules_title' | t | raw_escape_string }}</h2>
+  <p class="pos-cx-sub">{{ 'modules/cx_feedback/survey_settings.rules_help' | t | raw_escape_string }}</p>
+  {% if rules.size == 0 %}
+    <p class="pos-cx-empty">{{ 'modules/cx_feedback/survey_settings.rules_empty' | t | raw_escape_string }}</p>
+  {% else %}
+    <ol class="pos-cx-rules" aria-label="Ticket rules in run order">
+      {% for r in rules %}
+        {% assign fid = 'cx-rule-op-' | append: r.id %}
+        {% assign edit_url = base | append: '/' | append: r.id | append: q %}
+        {% assign reads = r.filter_sentence | default: 'any review' %}
+        <li class="pos-cx-rule" data-cx-rule="{{ r.id | raw_escape_string }}">
+          <div>
+            <span class="pos-cx-rule-name">{{ r.name | raw_escape_string }}</span>{% unless r.enabled %} <span class="pos-cx-pill pos-cx-pill--draft">Off</span>{% endunless %}
+            <p>Reads as: {{ reads | raw_escape_string }} · Creates a {{ r.priority | upcase | raw_escape_string }} ticket in <b>{{ r.department_name | raw_escape_string }}</b>{% if r.category_label != blank %}, category {{ r.category_label | raw_escape_string }}{% endif %}</p>
+          </div>
+          <div class="pos-cx-rule-acts">
+            {% if r.enabled %}
+              <button class="pos-cx-toggle" type="submit" form="{{ fid | raw_escape_string }}" name="op" value="disable" role="switch" aria-checked="true" aria-label="Enabled: {{ r.name | raw_escape_string }}" data-cx-rule-toggle></button>
+            {% else %}
+              <button class="pos-cx-toggle" type="submit" form="{{ fid | raw_escape_string }}" name="op" value="enable" role="switch" aria-checked="false" aria-label="Enabled: {{ r.name | raw_escape_string }}" data-cx-rule-toggle></button>
+            {% endif %}
+            <button class="pos-cx-btn pos-cx-btn--small" type="submit" form="{{ fid | raw_escape_string }}" name="op" value="up"{% if forloop.first %} disabled{% endif %} aria-label="Move up: {{ r.name | raw_escape_string }}"><span aria-hidden="true">↑</span></button>
+            <button class="pos-cx-btn pos-cx-btn--small" type="submit" form="{{ fid | raw_escape_string }}" name="op" value="down"{% if forloop.last %} disabled{% endif %} aria-label="Move down: {{ r.name | raw_escape_string }}"><span aria-hidden="true">↓</span></button>
+            <a class="pos-cx-btn pos-cx-btn--small" href="{{ edit_url | raw_escape_string }}" aria-label="Edit {{ r.name | raw_escape_string }}">Edit</a>
+          </div>
+        </li>
+      {% endfor %}
+    </ol>
+  {% endif %}
+  <p class="pos-cx-rule-btns"><a class="pos-cx-btn pos-cx-btn--small" href="{{ new_url | raw_escape_string }}">{{ 'modules/cx_feedback/tickets.rules_new' | t | raw_escape_string }}</a></p>
+</section>

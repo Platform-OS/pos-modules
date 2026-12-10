@@ -1,0 +1,14 @@
+{% doc %}
+  How many reviews of the filter's survey match a shared review filter in
+  the last N days (CX-59 rule editor: "Would have matched N reviews in the
+  last 30 days"). One count query (helpers/filters/records_filter).
+  @param filter - JSON string, hash or form params (helpers/filters/normalise)
+  @param {number} [days] - Default 30
+{% enddoc %}
+{% liquid
+  assign d = days | default: 30
+  function n = 'modules/cx_feedback/helpers/filters/normalise', filter: filter
+  function f = 'modules/cx_feedback/helpers/filters/records_filter', filter: n.filter, days: d
+  graphql c = 'modules/cx_feedback/records/count', filter: f
+  return c.records.total_entries
+%}

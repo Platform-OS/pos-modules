@@ -44,10 +44,14 @@ metadata:
   function totals = 'modules/cx_feedback/queries/surveys/totals', survey: survey
   function support = 'modules/cx_feedback/queries/support/ticket_options'
   assign has_support = false
+  assign rules = []
   if support
     assign has_support = true
+    function rules = 'modules/cx_feedback/queries/rules/for_survey', survey_id: survey.id, options: support
   endif
+  assign rules_base = '/cx-feedback/surveys/' | append: survey.key | append: '/rules'
 %}
 {% content_for 'cx_title' %}{{ survey.name | raw_escape_string }} · Survey settings{% endcontent_for %}
 {% render 'modules/cx_feedback/surveys/header', survey: survey, totals: totals, tab: 'settings', embed: embed %}
-{% render 'modules/cx_feedback/surveys/settings_form', survey: shown, action: action, csrf: context.authenticity_token, errors: r.errors, support: has_support, embed: embed %}
+{% render 'modules/cx_feedback/surveys/settings_form', survey: shown, action: action, csrf: context.authenticity_token, errors: r.errors, support: has_support, embed: embed, rules: rules %}
+{% if has_support %}{% render 'modules/cx_feedback/tickets/rule_op_forms', rules: rules, base: rules_base, csrf: context.authenticity_token, embed: embed %}{% endif %}

@@ -1,0 +1,64 @@
+{% doc %}
+  Ticket rule rules (CX-59): Support Desk installed; an existing rule of this
+  survey when updating; name required (≤ 120) and unique within the survey
+  (case and spaces ignored); a department, priority and category (optional)
+  that Support Desk offers; a valid shared filter.
+  @param {object} object - Output of rules/save/build
+{% enddoc %}
+{% liquid
+  assign c = { "errors": {}, "valid": true }
+  assign v = object.values
+  assign options = object.options
+  if options == null
+    function c = 'modules/core/helpers/register_error', contract: c, field_name: 'base', message: 'Support Desk is not installed'
+  endif
+  if object.id != blank and object.existing == null
+    function c = 'modules/core/helpers/register_error', contract: c, field_name: 'base', message: 'The rule does not exist'
+  endif
+  if v.name == blank
+    function c = 'modules/core/helpers/register_error', contract: c, field_name: 'name', message: 'is required'
+  elsif v.name.size > 120
+    function c = 'modules/core/helpers/register_error', contract: c, field_name: 'name', message: 'must be at most 120 characters'
+  else
+    function rules = 'modules/cx_feedback/queries/rules/for_survey', survey_id: object.survey_id
+    for r in rules
+      assign rid = r.id | append: ''
+      if rid != object.id and r.name_key == v.name_key
+        function c = 'modules/core/helpers/register_error', contract: c, field_name: 'name', message: 'is already used by another rule of this survey'
+        break
+      endif
+    endfor
+  endif
+  if options
+    assign dep_ids = []
+    for d in options.departments
+      assign s = d.id | append: ''
+      assign dep_ids << s
+    endfor
+    unless dep_ids contains v.department_id
+      function c = 'modules/core/helpers/register_error', contract: c, field_name: 'department_id', message: 'is not a Support Desk department'
+    endunless
+    unless options.priorities contains v.priority
+      function c = 'modules/core/helpers/register_error', contract: c, field_name: 'priority', message: 'must be one of P0 to P3'
+    endunless
+    if v.category_key != blank
+      assign keys = []
+      for cat in options.categories
+        assign s = cat.key | append: ''
+        assign keys << s
+      endfor
+      unless keys contains v.category_key
+        function c = 'modules/core/helpers/register_error', contract: c, field_name: 'category_key', message: 'is not a Support Desk category'
+      endunless
+    endif
+  endif
+  for pair in object.filter_errors
+    for m in pair[1]
+      assign msg = pair[0] | replace: '_', ' ' | append: ' ' | append: m
+      function c = 'modules/core/helpers/register_error', contract: c, field_name: 'filter', message: msg
+    endfor
+  endfor
+  assign object.valid = c.valid
+  assign object.errors = c.errors
+  return object
+%}

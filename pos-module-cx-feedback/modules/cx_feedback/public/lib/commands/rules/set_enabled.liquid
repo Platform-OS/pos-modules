@@ -1,0 +1,27 @@
+{% doc %}
+  Turns a ticket rule on or off (CX-59, the switch in Survey settings).
+  Returns { valid, errors, rule }.
+  @param {string} id - cx_ticket_rule id
+  @param {string} survey_id - The survey it must belong to
+  @param {boolean} enabled - New state
+  @param {string} [user_id] - Who changed it
+{% enddoc %}
+{% liquid
+  assign out = { "valid": false, "errors": {}, "rule": null }
+  function rule = 'modules/cx_feedback/queries/rules/find', id: id, survey_id: survey_id
+  if rule == null
+    assign out.errors.base = ["The rule does not exist"]
+    return out
+  endif
+  assign v = { "enabled": false, "updated_by": null }
+  if enabled == true or enabled == 'true' or enabled == '1'
+    assign v.enabled = true
+  endif
+  assign v.updated_by = user_id | append: ''
+  function props = 'modules/cx_feedback/helpers/props', values: v
+  graphql w = 'modules/cx_feedback/records/update', id: rule.id, properties: props
+  function rule = 'modules/cx_feedback/queries/rules/find', id: rule.id
+  assign out.valid = true
+  assign out.rule = rule
+  return out
+%}

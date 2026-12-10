@@ -1,0 +1,58 @@
+{% doc %}
+  Everything the ticket rule editor renders (CX-59): the rule (stored, a new
+  one with defaults, or the posted values after an error), the Support
+  options, the survey's filter options, the 30-day match count and the URLs.
+  Returns { rule, options, filter_options, count, action, count_url,
+  settings_url, found } — found is false for an unknown rule id.
+  @param {object} survey - The survey
+  @param {string} rule_id - Rule id or "new"
+  @param {object} [posted] - rules/save result after a failed save (values, filter)
+  @param {boolean} [embed] - Keep embed=1
+{% enddoc %}
+{% liquid
+  assign out = { "found": true, "rule": null, "options": null, "filter_options": null, "count": 0, "action": null, "count_url": null, "settings_url": null }
+  function options = 'modules/cx_feedback/helpers/integrations/support'
+  assign out.options = options
+  assign base = '/cx-feedback/surveys/' | append: survey.key
+  assign rid = rule_id | append: ''
+  assign out.action = base | append: '/rules/' | append: rid
+  assign out.count_url = base | append: '/rule-count'
+  assign out.settings_url = base | append: '/settings'
+  if embed
+    assign out.settings_url = out.settings_url | append: '?embed=1'
+  endif
+
+  assign rule = { "id": null, "name": "", "enabled": true, "department_id": null, "priority": "p1", "category_key": "", "filter": null }
+  assign rule.department_id = options.default_department_id
+  assign fl = { "survey_id": null }
+  assign fl.survey_id = survey.id
+  assign rule.filter = fl
+  if rid != 'new'
+    function stored = 'modules/cx_feedback/queries/rules/find', id: rid, survey_id: survey.id
+    if stored == null
+      assign out.found = false
+      return out
+    endif
+    assign rule.id = stored.id
+    assign rule.name = stored.name
+    assign rule.enabled = stored.enabled
+    assign rule.department_id = stored.department_id
+    assign rule.priority = stored.priority
+    assign rule.category_key = stored.category_key
+    assign rule.filter = stored.filter_hash
+  endif
+  if posted
+    assign rule.name = posted.values.name
+    assign rule.enabled = posted.values.enabled
+    assign rule.department_id = posted.values.department_id
+    assign rule.priority = posted.values.priority
+    assign rule.category_key = posted.values.category_key
+    assign rule.filter = posted.filter
+  endif
+  assign out.rule = rule
+  function filter_options = 'modules/cx_feedback/queries/filters/options', survey_id: survey.id
+  assign out.filter_options = filter_options
+  function count = 'modules/cx_feedback/queries/rules/match_count', filter: rule.filter, days: 30
+  assign out.count = count
+  return out
+%}

@@ -1,0 +1,83 @@
+{% doc %}
+  Ticket rule evaluation for one review (CX-59, Technical PRD §3.4), run by
+  the consumers of cx_feedback_review_analysed and
+  cx_feedback_review_analysis_failed. Only when Support Desk is installed.
+  Skips a review that already has a ticket or is older than 7 days (imports),
+  then takes the survey's enabled rules by position and the first whose
+  filter matches the review payload (helpers/filters/match: after a failed
+  analysis topic conditions never match). Rules saved after the review was
+  analysed are not applied. The ticket is created by
+  commands/tickets/rule_job in a background job (max 3 attempts), or inline
+  with sync: true (tests).
+  Returns { skipped (no_support | missing | linked | old | no_rules | no_match | null),
+  rule_id, rule_name, result (sync only) }.
+  @param {string} review_id - cx_review id
+  @param {boolean} [sync] - Create the ticket now instead of in a background job
+{% enddoc %}
+{% liquid
+  assign out = { "skipped": null, "rule_id": null, "rule_name": null, "result": null }
+  function options = 'modules/cx_feedback/helpers/integrations/support'
+  if options == null
+    assign out.skipped = 'no_support'
+    return out
+  endif
+  function review = 'modules/cx_feedback/queries/reviews/find', id: review_id
+  if review == null
+    assign out.skipped = 'missing'
+    return out
+  endif
+  function link = 'modules/cx_feedback/queries/review_tickets/find', review_id: review.id
+  if link
+    assign out.skipped = 'linked'
+    return out
+  endif
+  assign since = 'now' | to_time | add_to_time: -7, 'd' | to_time: 'UTC' | strftime: '%Y-%m-%dT%H:%M:%SZ'
+  assign at = review.reviewed_at | to_time: 'UTC' | strftime: '%Y-%m-%dT%H:%M:%SZ'
+  if review.reviewed_at == blank or at < since
+    assign out.skipped = 'old'
+    return out
+  endif
+  function rules = 'modules/cx_feedback/queries/rules/for_survey', survey_id: review.survey_id, enabled_only: true
+  if rules.size == 0
+    assign out.skipped = 'no_rules'
+    return out
+  endif
+  function payload = 'modules/cx_feedback/queries/reviews/payload', review_id: review.id
+  assign analysed = ''
+  if review.analysed_at != blank
+    assign analysed = review.analysed_at | to_time: 'UTC' | strftime: '%Y-%m-%dT%H:%M:%S.%LZ'
+  endif
+  assign hit = null
+  for rule in rules
+    if analysed != blank
+      assign saved = rule.created_at | to_time: 'UTC' | strftime: '%Y-%m-%dT%H:%M:%S.%LZ'
+      if saved > analysed
+        continue
+      endif
+    endif
+    function ok = 'modules/cx_feedback/helpers/filters/match', filter: rule.filter_hash, payload: payload
+    if ok
+      assign hit = rule
+      break
+    endif
+  endfor
+  if hit == null
+    assign out.skipped = 'no_match'
+    return out
+  endif
+  assign out.rule_id = hit.id
+  assign out.rule_name = hit.name
+  assign rid = review.id | append: ''
+  assign rule_id = hit.id | append: ''
+  assign rule_name = hit.name | append: ''
+  assign department_id = hit.department_id | append: ''
+  assign priority = hit.priority | append: ''
+  assign category = hit.category_key | append: ''
+  if sync
+    function result = 'modules/cx_feedback/commands/tickets/rule_job', review_id: rid, rule_id: rule_id, rule_name: rule_name, department_id: department_id, ticket_priority: priority, category: category
+    assign out.result = result
+  else
+    background _job = 'modules/cx_feedback/commands/tickets/rule_job', review_id: rid, rule_id: rule_id, rule_name: rule_name, department_id: department_id, ticket_priority: priority, category: category, priority: 'default', max_attempts: 3, source_name: 'cx_feedback ticket rule'
+  endif
+  return out
+%}

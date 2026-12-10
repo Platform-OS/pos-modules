@@ -1,0 +1,81 @@
+{% doc %}
+  Reorders the ticket rules of a survey (CX-59). Either `ids` (the new order;
+  rules left out keep their relative order after them) or `id` with
+  `direction` up | down (one step). Positions are rewritten 0..n-1 where
+  they changed. Returns { valid, errors, ids }.
+  @param {string} survey_id - cx_survey id
+  @param {object} [ids] - Rule ids in the new order
+  @param {string} [id] - Rule to move one step
+  @param {string} [direction] - up | down
+{% enddoc %}
+{% liquid
+  assign out = { "valid": false, "errors": {}, "ids": [] }
+  function rules = 'modules/cx_feedback/queries/rules/for_survey', survey_id: survey_id
+  assign current = []
+  for r in rules
+    assign s = r.id | append: ''
+    assign current << s
+  endfor
+  assign order = []
+  if id != blank
+    assign mid = id | append: ''
+    unless current contains mid
+      assign out.errors.base = ["The rule does not exist"]
+      return out
+    endunless
+    assign idx = 0
+    for s in current
+      if s == mid
+        assign idx = forloop.index0
+      endif
+    endfor
+    assign swap = -1
+    assign last = current.size | minus: 1
+    if direction == 'up' and idx > 0
+      assign swap = idx | minus: 1
+    elsif direction == 'down' and idx < last
+      assign swap = idx | plus: 1
+    endif
+    for i in (0..last)
+      if swap >= 0 and i == idx
+        assign order << current[swap]
+      elsif swap >= 0 and i == swap
+        assign order << current[idx]
+      else
+        assign order << current[i]
+      endif
+    endfor
+  else
+    for x in ids
+      assign s = x | append: ''
+      if current contains s
+        unless order contains s
+          assign order << s
+        endunless
+      endif
+    endfor
+    for s in current
+      unless order contains s
+        assign order << s
+      endunless
+    endfor
+  endif
+  for s in order
+    assign want = forloop.index0
+    for r in rules
+      assign rs = r.id | append: ''
+      if rs == s and r.position != want
+        assign v = { "position": 0 }
+        assign v.position = want
+        function props = 'modules/cx_feedback/helpers/props', values: v
+        # one update per moved rule (a handful per survey)
+        # platformos-check-disable NestedGraphQLQuery
+        graphql w = 'modules/cx_feedback/records/update', id: r.id, properties: props
+        # platformos-check-enable NestedGraphQLQuery
+      endif
+    endfor
+  endfor
+  assign out.valid = true
+  assign out.ids = order
+  return out
+%}

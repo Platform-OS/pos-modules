@@ -1,0 +1,35 @@
+---
+slug: cx-feedback/surveys/:survey_key/rules/:rule_id
+layout: modules/cx_feedback/cx
+metadata:
+  permission: cx_feedback.surveys.manage
+---
+{% doc %}
+  Ticket rule editor (CX-59, prototype S6): rule_id "new" or a rule of the
+  survey. 404 for an unknown survey or rule, and when Support Desk is not
+  installed (no ticket UI). Saved by the POST page of the same URL.
+{% enddoc %}
+{% liquid
+  # platformos-check-disable ConvertIncludeToRender, UnreachableCode
+  include 'modules/cx_feedback/helpers/require_access', permission: 'cx_feedback.surveys.manage'
+  # platformos-check-enable ConvertIncludeToRender, UnreachableCode
+
+  function survey = 'modules/cx_feedback/queries/surveys/from_params', params: context.params
+  function support = 'modules/cx_feedback/helpers/integrations/support'
+  function rule_id = 'modules/cx_feedback/helpers/param_string', value: context.params.rule_id
+  assign embed = false
+  if context.params.embed == '1'
+    assign embed = true
+  endif
+  assign ed = null
+  if survey and support
+    function ed = 'modules/cx_feedback/queries/rules/editor', survey: survey, rule_id: rule_id, embed: embed
+  endif
+  unless ed and ed.found
+    response_status 404
+    render 'modules/cx_feedback/not_found'
+    break
+  endunless
+%}
+{% content_for 'cx_title' %}{{ survey.name | raw_escape_string }} · Ticket rule{% endcontent_for %}
+{% render 'modules/cx_feedback/tickets/rule_form', survey: survey, rule: ed.rule, options: ed.options, filter_options: ed.filter_options, count: ed.count, action: ed.action, count_url: ed.count_url, settings_url: ed.settings_url, csrf: context.authenticity_token, embed: embed %}
