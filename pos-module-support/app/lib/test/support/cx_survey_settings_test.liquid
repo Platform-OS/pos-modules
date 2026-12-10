@@ -1,0 +1,106 @@
+{% doc %}
+  @param {object} contract - The test contract object
+{% enddoc %}
+{% liquid
+  # CX-62: the department survey settings. CX is faked by the example app's
+  # hook_support_survey_options, answering only while cx_fake.on is set.
+  function f = 'support_test_helpers/ticket_fixture', label: 'cxsurvey'
+  graphql dep = 'modules/support/departments/search', id: f.department_id, limit: 1
+  assign department = dep.records.results.first
+
+  # without CX: no options, no section
+  function options = 'modules/support/queries/cx/survey_options'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: options.list.size, expected: 0, field_name: 'no surveys without CX'
+  function data = 'modules/support/queries/settings/section_data', section: 'departments', edit_id: f.department_id
+  capture page_without
+    render 'modules/support/settings/departments', data: data
+  endcapture
+  assign shown = false
+  if page_without contains 'data-support-survey-settings'
+    assign shown = true
+  endif
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: shown, expected: false, field_name: 'section hidden without CX'
+
+  # with CX
+  assign on = true
+  export on, namespace: 'cx_fake'
+  assign options = null
+  export options, namespace: 'support_survey_options'
+  function options = 'modules/support/queries/cx/survey_options'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: options.list.size, expected: 2, field_name: 'two surveys offered'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: options.by_id['fake-survey-closed'].status, expected: 'closed', field_name: 'closed status kept'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: options.create_url, expected: '/cx-feedback/surveys/new?for=support', field_name: 'create_url from the answer'
+  function options = 'modules/support/queries/cx/survey_options'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: context.exports.cx_fake.options_calls, expected: 1, field_name: 'hook fired once per request'
+
+  # validation
+  assign form = { "survey_enabled": "true", "survey_id": "fake-survey-live", "survey_delay_minutes": "15", "survey_cap_days": "30" }
+  function r = 'modules/support/commands/settings_sections/department_survey', params: form
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: r.error, expected: 'modules/support/settings.errors.survey_delay', field_name: 'delay outside 0/60/1440 refused'
+  assign form.survey_delay_minutes = '60'
+  assign form.survey_cap_days = '14'
+  function r = 'modules/support/commands/settings_sections/department_survey', params: form
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: r.error, expected: 'modules/support/settings.errors.survey_cap', field_name: 'cap outside 7/30/90 refused'
+  assign form.survey_cap_days = '90'
+  assign form.survey_id = 'not-a-cx-survey'
+  function r = 'modules/support/commands/settings_sections/department_survey', params: form
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: r.error, expected: 'modules/support/settings.errors.survey', field_name: 'unknown survey refused'
+  assign form.survey_id = ''
+  function r = 'modules/support/commands/settings_sections/department_survey', params: form
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: r.error, expected: 'modules/support/settings.errors.survey_required', field_name: 'enabled without a survey refused'
+
+  # save through the department settings command (the fixture's own values)
+  assign save = { "survey_section": "true", "survey_enabled": "true", "survey_id": "fake-survey-closed", "survey_delay_minutes": "1440", "survey_cap_days": "7" }
+  assign save.id = department.id
+  assign save.name = department.name
+  assign save.short_code = department.short_code
+  assign save.inbound_local_part = department.inbound_local_part
+  assign save.sla_policy_id = department.sla_policy_id
+  assign save.color = department.color
+  function saved = 'modules/support/commands/settings_sections/department', params: save
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: saved.valid, expected: true, field_name: 'department saved'
+  graphql dep = 'modules/support/departments/search', id: f.department_id, limit: 1
+  assign stored = dep.records.results.first
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: stored.survey_enabled, expected: true, field_name: 'survey_enabled stored'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: stored.survey_id, expected: 'fake-survey-closed', field_name: 'survey_id stored'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: stored.survey_delay_minutes, expected: 1440, field_name: 'delay stored'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: stored.survey_cap_days, expected: 7, field_name: 'cap stored'
+
+  # the form shows the section, the closed-survey warning and the create link
+  function data = 'modules/support/queries/settings/section_data', section: 'departments', edit_id: f.department_id
+  capture page_with
+    render 'modules/support/settings/departments', data: data
+  endcapture
+  assign shown = false
+  if page_with contains 'data-support-survey-settings'
+    assign shown = true
+  endif
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: shown, expected: true, field_name: 'section shown with CX'
+  assign warned = false
+  if page_with contains 'data-support-survey-closed'
+    assign warned = true
+  endif
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: warned, expected: true, field_name: 'closed survey warning'
+  assign linked = false
+  if page_with contains 'href="/cx-feedback/surveys/new?for=support"'
+    assign linked = true
+  endif
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: linked, expected: true, field_name: 'create survey link'
+
+  # a save without the section (CX absent) keeps the stored survey values
+  assign save.survey_section = null
+  assign save.survey_enabled = null
+  function saved = 'modules/support/commands/settings_sections/department', params: save
+  graphql dep = 'modules/support/departments/search', id: f.department_id, limit: 1
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: dep.records.results.first.survey_enabled, expected: true, field_name: 'save without CX keeps survey values'
+
+  # reset the fixture department
+  assign save.survey_section = 'true'
+  assign save.survey_enabled = 'false'
+  assign save.survey_id = ''
+  assign save.survey_delay_minutes = '0'
+  assign save.survey_cap_days = '30'
+  function saved = 'modules/support/commands/settings_sections/department', params: save
+  assign on = false
+  export on, namespace: 'cx_fake'
+%}

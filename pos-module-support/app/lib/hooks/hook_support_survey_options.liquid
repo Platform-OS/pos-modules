@@ -1,0 +1,20 @@
+{% doc %}
+  Test double for pos-module-cx-feedback's side of support_survey_options
+  (example app only, never distributed). It answers nothing unless a unit
+  test turned it on in the same request (context.exports.cx_fake.on); then it
+  offers one live and one closed survey and counts its calls
+  (cx_fake.options_calls).
+{% enddoc %}
+{% liquid
+  if context.exports.cx_fake.on != true
+    return null
+  endif
+  assign options_calls = context.exports.cx_fake.options_calls | default: 0 | plus: 1
+  export options_calls, namespace: 'cx_fake'
+  assign answer = []
+  assign live = { "id": "fake-survey-live", "name": "Support feedback", "status": "live", "create_url": "/cx-feedback/surveys/new?for=support" }
+  assign closed = { "id": "fake-survey-closed", "name": "Inspection <b>reviews</b>", "status": "closed" }
+  assign answer << live
+  assign answer << closed
+  return answer
+%}

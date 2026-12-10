@@ -1,0 +1,49 @@
+{% doc %}
+  Validates the Satisfaction survey part of the department form (CX-62):
+  a survey CX offers (support_survey_options; a closed one is kept but the
+  form warns), required when sending is on; delay 0, 60 or 1440 minutes; cap
+  7, 30 or 90 days. Returns { error, values } with the department properties
+  to store.
+  @param {object} params - The posted form: survey_enabled, survey_id, survey_delay_minutes, survey_cap_days
+{% enddoc %}
+{% liquid
+  assign result = { "error": null, "values": {} }
+  assign delays = "0,60,1440" | split: ','
+  assign caps = "7,30,90" | split: ','
+  assign delay = params.survey_delay_minutes | append: '' | strip | default: '0'
+  assign cap = params.survey_cap_days | append: '' | strip | default: '30'
+  assign survey_id = params.survey_id | append: '' | strip
+  assign enabled = false
+  if params.survey_enabled == 'true'
+    assign enabled = true
+  endif
+
+  unless delays contains delay
+    assign result.error = 'modules/support/settings.errors.survey_delay'
+    return result
+  endunless
+  unless caps contains cap
+    assign result.error = 'modules/support/settings.errors.survey_cap'
+    return result
+  endunless
+  if survey_id != blank
+    function options = 'modules/support/queries/cx/survey_options'
+    if options.by_id[survey_id] == blank
+      assign result.error = 'modules/support/settings.errors.survey'
+      return result
+    endif
+  elsif enabled
+    assign result.error = 'modules/support/settings.errors.survey_required'
+    return result
+  endif
+
+  assign values = { "survey_enabled": false, "survey_id": null }
+  assign values.survey_enabled = enabled
+  if survey_id != blank
+    assign values.survey_id = survey_id
+  endif
+  assign values.survey_delay_minutes = delay | plus: 0
+  assign values.survey_cap_days = cap | plus: 0
+  assign result.values = values
+  return result
+%}

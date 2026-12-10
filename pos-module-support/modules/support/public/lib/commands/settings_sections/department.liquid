@@ -2,7 +2,7 @@
   Creates or updates a department. The inbound local part is lower-case
   letters, digits and dashes and unique; exactly one department is the
   default. Returns { valid, error, notice }.
-  @param {object} params - id?, name, short_code, inbound_local_part, public_address, from_name, from_address, signature, sla_policy_id, active, is_default, color (a key of helpers/department_palette; blank keeps the current colour, or picks the next free one for a new department)
+  @param {object} params - id?, name, short_code, inbound_local_part, public_address, from_name, from_address, signature, sla_policy_id, active, is_default, color (a key of helpers/department_palette; blank keeps the current colour, or picks the next free one for a new department), and with survey_section "true" the survey fields (settings_sections/department_survey)
 {% enddoc %}
 {% liquid
   assign result = { "valid": false, "error": null, "notice": "modules/support/settings.saved" }
@@ -76,6 +76,15 @@
   if params.is_default == 'true'
     assign values.is_default = true
     assign values.active = true
+  endif
+  # the Satisfaction survey part is in the form only when CX is installed (CX-62)
+  if params.survey_section == 'true'
+    function survey = 'modules/support/commands/settings_sections/department_survey', params: params
+    if survey.error
+      assign result.error = survey.error
+      return result
+    endif
+    assign values = values | hash_merge: survey.values
   endif
   function props = 'modules/support/helpers/props', values: values
 

@@ -1,0 +1,43 @@
+{% doc %}
+  The CX surveys a department can send (CX-62): fires support_survey_options
+  once per request (pos-module-cx-feedback answers [{ id, name, status }],
+  status live | closed). Without CX the list is empty and the survey settings
+  stay hidden. create_url is the first create_url an answer carries, else
+  CX's default page for a new survey.
+  Returns { list: [{ id, name, status }], by_id, create_url }.
+{% enddoc %}
+{% liquid
+  assign cached = context.exports.support_survey_options.options
+  if cached != blank
+    return cached
+  endif
+  assign options = { "list": [], "by_id": {}, "create_url": "/cx-feedback/surveys/new" }
+  function results = 'modules/core/commands/hook/fire', hook: 'support_survey_options', params: null, merge_to_object: false
+  assign create_url = null
+  for item in results
+    if create_url == blank and item.create_url != blank
+      assign create_url = item.create_url | append: ''
+    endif
+    assign id = item.id | append: '' | strip
+    if id == blank or options.by_id[id]
+      continue
+    endif
+    assign survey = { "id": null, "name": null, "status": "live" }
+    assign survey.id = id
+    assign survey.name = item.name | default: id | append: ''
+    if item.status == 'closed'
+      assign survey.status = 'closed'
+    endif
+    assign options.list << survey
+    assign options.by_id[id] = survey
+  endfor
+  # a relative path or an http(s) link only
+  if create_url != blank
+    assign url_ok = create_url | matches: '\A(https?://|/)[^\s"<>]*\z'
+    if url_ok
+      assign options.create_url = create_url
+    endif
+  endif
+  export options, namespace: 'support_survey_options'
+  return options
+%}

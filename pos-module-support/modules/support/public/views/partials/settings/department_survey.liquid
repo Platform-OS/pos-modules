@@ -1,0 +1,53 @@
+{% doc %}
+  Settings → Departments, edit: the Satisfaction survey part (CX-62,
+  prototype S15). Rendered only when CX offers surveys. Posts with the
+  department form (survey_section marks that these fields were shown).
+  @param {object} [department] - The department being edited; blank for a new one
+  @param {object} options - From queries/cx/survey_options: { list, by_id, create_url }
+{% enddoc %}
+{%- liquid
+  assign chosen = options.by_id[department.survey_id]
+  assign delay = department.survey_delay_minutes | default: 0
+  assign cap = department.survey_cap_days | default: 30
+  assign delays = "0,60,1440" | split: ','
+  assign caps = "30,7,90" | split: ','
+-%}
+<fieldset class="pos-support-survey-settings" data-support-survey-settings aria-describedby="dep-survey-help">
+  <legend>{{ 'modules/support/settings.survey.title' | t }}</legend>
+  <p id="dep-survey-help" class="pos-supplementary">{{ 'modules/support/settings.survey.help' | t }}</p>
+  <input type="hidden" name="survey_section" value="true">
+  <label><input type="checkbox" name="survey_enabled" value="true" {% if department.survey_enabled %}checked{% endif %}> {{ 'modules/support/settings.survey.enabled' | t }}</label>
+  <div class="pos-support-survey-grid">
+    <div>
+      <label for="dep-survey-condition">{{ 'modules/support/settings.survey.condition' | t }}</label>
+      <select id="dep-survey-condition" disabled aria-describedby="dep-survey-condition-help"><option>{{ 'modules/support/settings.survey.condition_closed' | t }}</option></select>
+      <p id="dep-survey-condition-help" class="pos-supplementary">{{ 'modules/support/settings.survey.condition_help' | t }}</p>
+    </div>
+    <div>
+      <label for="dep-survey-id">{{ 'modules/support/settings.survey.survey' | t }}</label>
+      <select id="dep-survey-id" name="survey_id" aria-describedby="dep-survey-id-help">
+        <option value="">{{ 'modules/support/settings.survey.choose' | t }}</option>
+        {% for s in options.list %}<option value="{{ s.id }}" {% if s.id == department.survey_id %}selected{% endif %}>{{ s.name }}{% if s.status == 'closed' %} ({{ 'modules/support/settings.survey.closed_option' | t }}){% endif %}</option>{% endfor %}
+      </select>
+      <p id="dep-survey-id-help" class="pos-supplementary">{{ 'modules/support/settings.survey.from_cx' | t }} <a href="{{ options.create_url }}" target="_blank" rel="noopener">{{ 'modules/support/settings.survey.create_in_cx' | t }}</a></p>
+    </div>
+    <div>
+      <label for="dep-survey-delay">{{ 'modules/support/settings.survey.send' | t }}</label>
+      <select id="dep-survey-delay" name="survey_delay_minutes">
+        {% for d in delays %}{% assign d_int = d | plus: 0 %}<option value="{{ d }}" {% if d_int == delay %}selected{% endif %}>{{ 'modules/support/settings.survey.delay_' | append: d | t }}</option>{% endfor %}
+      </select>
+    </div>
+    <div>
+      <label for="dep-survey-cap">{{ 'modules/support/settings.survey.cap' | t }}</label>
+      <select id="dep-survey-cap" name="survey_cap_days">
+        {% for c in caps %}{% assign c_int = c | plus: 0 %}<option value="{{ c }}" {% if c_int == cap %}selected{% endif %}>{{ 'modules/support/settings.survey.cap_days' | t: days: c }}</option>{% endfor %}
+      </select>
+    </div>
+  </div>
+  {% if chosen.status == 'closed' %}
+    <p class="pos-support-callout pos-support-callout-warning" role="status" data-support-survey-closed>{% render 'modules/support/icon', name: 'triangle-alert', size: null %}{{ 'modules/support/settings.survey.closed_warning' | t_escape: name: chosen.name }}</p>
+  {% elsif department.survey_id != blank and chosen == blank %}
+    <p class="pos-support-callout pos-support-callout-warning" role="status" data-support-survey-closed>{% render 'modules/support/icon', name: 'triangle-alert', size: null %}{{ 'modules/support/settings.survey.missing_warning' | t }}</p>
+  {% endif %}
+  <p class="pos-supplementary">{{ 'modules/support/settings.survey.never_sent' | t }}</p>
+</fieldset>
