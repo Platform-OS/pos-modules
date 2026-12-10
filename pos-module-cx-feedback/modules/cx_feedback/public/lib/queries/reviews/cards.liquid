@@ -2,7 +2,9 @@
   One page of review cards for the Reviews page and its infinite scroll
   (CX-12): reviews/search plus the topic chips of the page (one query),
   chips in dictionary order. Each card is the review hash plus
-  { chips: [{ topic_id, topic_name, sentiment, quote }], day_label: "MM/DD/YYYY" }.
+  { chips: [{ topic_id, topic_name, sentiment, quote }], day_label: "MM/DD/YYYY",
+  ticket } (CX-57: the review's Support ticket link, queries/review_tickets/for_reviews,
+  one query per page and only when Support Desk is installed; null without a link).
   Returns { results, total_entries, next_cursor }.
   @param {object} filters - Output of helpers/filters_from_params
   @param {object} topics - Output of queries/topics/all (positions for chip order)
@@ -12,6 +14,11 @@
   function page = 'modules/cx_feedback/queries/reviews/search', filters: filters, per_page: per_page
   assign ids = page.results | map: 'id'
   function by_review = 'modules/cx_feedback/queries/reviews/mentions', review_ids: ids
+  assign tickets = {}
+  function support = 'modules/cx_feedback/helpers/integrations/support'
+  if support and ids.size > 0
+    function tickets = 'modules/cx_feedback/queries/review_tickets/for_reviews', review_ids: ids
+  endif
 
   assign positions = {}
   for t in topics
@@ -31,6 +38,8 @@
       assign keyed << item
     endfor
     assign card.chips = keyed | sort: 'sort_key'
+    assign rid = r.id | append: ''
+    assign card.ticket = tickets[rid]
     assign d = r.review_day | append: '' | split: '-'
     if d.size == 3
       assign card.day_label = d[1] | append: '/' | append: d[2] | append: '/' | append: d[0]

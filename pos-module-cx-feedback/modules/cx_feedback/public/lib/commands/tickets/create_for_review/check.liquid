@@ -1,0 +1,51 @@
+{% doc %}
+  A ticket needs Support Desk (the hook cx_feedback_ticket_options answers),
+  an existing review, and a department, priority and category (when given)
+  that Support Desk offers. A review that already has a link is not sent
+  again: existing is set to true and the link returned (valid).
+  @param {object} object - Output of tickets/create_for_review/build
+{% enddoc %}
+{% liquid
+  assign c = { "errors": {}, "valid": true }
+  assign options = object.options
+  if options == null
+    function c = 'modules/core/helpers/register_error', contract: c, field_name: 'base', message: 'Support Desk is not installed'
+  endif
+  if object.review == null
+    function c = 'modules/core/helpers/register_error', contract: c, field_name: 'review_id', message: 'does not exist'
+  endif
+  if options
+    assign dep_ids = []
+    for d in options.departments
+      assign s = d.id | append: ''
+      assign dep_ids << s
+    endfor
+    unless dep_ids contains object.department_id
+      function c = 'modules/core/helpers/register_error', contract: c, field_name: 'department_id', message: 'is not a Support Desk department'
+    endunless
+    unless options.priorities contains object.priority
+      function c = 'modules/core/helpers/register_error', contract: c, field_name: 'priority', message: 'must be one of P0 to P3'
+    endunless
+    if object.category != blank
+      assign keys = []
+      for cat in options.categories
+        assign s = cat.key | append: ''
+        assign keys << s
+      endfor
+      unless keys contains object.category
+        function c = 'modules/core/helpers/register_error', contract: c, field_name: 'category', message: 'is not a Support Desk category'
+      endunless
+    endif
+  endif
+  if object.review
+    function link = 'modules/cx_feedback/queries/review_tickets/find', review_id: object.review_id
+    if link
+      assign object.existing = true
+      assign object.link = link
+      assign c = { "errors": {}, "valid": true }
+    endif
+  endif
+  assign object.valid = c.valid
+  assign object.errors = c.errors
+  return object
+%}

@@ -8,6 +8,9 @@
   @param {object} params - context.params (raw search text, embed)
   URLs are the survey's pages /cx-feedback/surveys/<key>/… (CX-49): out.base,
   out.reviews_url, out.values_url (values.json with survey=<key>), out.tab_query.
+  CX-57: out.support (Support Desk ticket options, null when not installed),
+  out.tickets (true when installed: ticket area, dialog and the Ticket filter)
+  and out.tickets_url (POST endpoint of the Create ticket dialog).
 {% enddoc %}
 {% liquid
   function settings = 'modules/cx_feedback/helpers/settings'
@@ -19,6 +22,12 @@
   endif
   assign out.app_title = settings.app_title | default: 'CX Feedback'
   assign out.banner = banner
+  function support = 'modules/cx_feedback/helpers/integrations/support'
+  assign out.support = support
+  assign out.tickets = false
+  if support
+    assign out.tickets = true
+  endif
   function survey = 'modules/cx_feedback/queries/surveys/current', survey_id: filters.survey_id
   assign out.survey = survey
   function totals = 'modules/cx_feedback/queries/surveys/totals', survey: survey
@@ -31,6 +40,7 @@
   assign skey = survey.key | default: 'inspection_reviews'
   assign out.base = '/cx-feedback/surveys/' | append: skey
   assign out.reviews_url = out.base | append: '/reviews'
+  assign out.tickets_url = out.base | append: '/tickets'
   assign skey_enc = skey | url_encode
   assign out.values_url = '/cx-feedback/reviews/values.json?survey=' | append: skey_enc
   assign survey_extra = { "survey": null }
@@ -120,7 +130,7 @@
 
   # Clear links
   assign out.clear = {}
-  assign parts = 'score,agency,topic,sentiment' | split: ','
+  assign parts = 'score,agency,topic,sentiment,ticket' | split: ','
   for p in parts
     function qs = 'modules/cx_feedback/helpers/filters_to_query', filters: filters, except: p, embed: out.embed
     assign out.clear[p] = out.reviews_url | append: '?' | append: qs

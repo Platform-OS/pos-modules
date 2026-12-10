@@ -3,7 +3,8 @@
   (the mention rows carry the same denormalised fields). OR within one
   filter, AND between filters. Empty lists add no condition (an empty
   array_overlaps would match nothing, D-03). filters.survey_id (CX-47)
-  limits both tables to one survey.
+  limits both tables to one survey. filters.ticket (CX-57) yes | no keeps
+  the reviews with / without a Support ticket link (queries/review_tickets/review_ids).
   @param {object} filters - Output of helpers/filters_from_params
   @param {string} [table] - review (default) | mention
 {% enddoc %}
@@ -31,6 +32,34 @@
     else
       assign f.id = { "value": null }
       assign f.id.value = rid
+    endif
+  endif
+  if filters.ticket == 'yes' or filters.ticket == 'no'
+    function linked = 'modules/cx_feedback/queries/review_tickets/review_ids', survey_id: filters.survey_id
+    # "has a ticket" with no links at all: id 0 never exists (matches nothing)
+    assign linked_or_none = linked
+    if linked.size == 0
+      assign linked_or_none = ["0"]
+    endif
+    if table == 'mention'
+      if filters.ticket == 'yes'
+        assign c = { "name": "review_id", "value_in": null }
+        assign c.value_in = linked_or_none
+        assign f.properties << c
+      elsif linked.size > 0
+        assign c = { "name": "review_id", "not_value_in": null }
+        assign c.not_value_in = linked
+        assign f.properties << c
+      endif
+    else
+      if f.id == blank
+        assign f.id = {}
+      endif
+      if filters.ticket == 'yes'
+        assign f.id.value_in = linked_or_none
+      elsif linked.size > 0
+        assign f.id.not_value_in = linked
+      endif
     endif
   endif
   if filters.from != blank and filters.to != blank

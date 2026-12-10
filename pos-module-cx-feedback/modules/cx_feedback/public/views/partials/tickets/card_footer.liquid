@@ -1,0 +1,60 @@
+{% doc %}
+  Ticket area of a review card (CX-57, prototype S2), shown only when Support
+  Desk is installed. With a link: the badge "Ticket #N · <status>" (plus
+  "· rule “<name>”" when a rule created it), green once the ticket is solved
+  or closed, linking to the ticket in Support Desk. Without one: the
+  "Create ticket" button that opens the dialog (tickets/dialog) with the
+  subject and tags it will get. Survey answers about a Support ticket
+  (context.ticket_number) show that number and no button.
+  @param {object} card - A result of queries/reviews/cards (with .ticket)
+{% enddoc %}
+{% liquid
+  assign t = card.ticket
+  assign slot_id = 'cx-ticket-' | append: card.id
+%}
+<div class="pos-cx-tkslot" id="{{ slot_id | raw_escape_string }}" data-cx-ticket-slot>
+{%- if t -%}
+  {%- assign label = 'Ticket #' | append: t.ticket_number -%}
+  {%- if t.status_label != blank -%}{%- assign label = label | append: ' · ' | append: t.status_label -%}{%- endif -%}
+  {%- if t.rule_name != blank -%}{%- assign label = label | append: ' · rule “' | append: t.rule_name | append: '”' -%}{%- endif -%}
+  {%- if t.url != blank -%}
+    <a class="pos-cx-tk{% if t.solved %} pos-cx-tk--solved{% endif %}" href="{{ t.url | raw_escape_string }}" target="_top" data-cx-ticket-badge>{{ label | raw_escape_string }}</a>
+  {%- else -%}
+    <span class="pos-cx-tk{% if t.solved %} pos-cx-tk--solved{% endif %}" data-cx-ticket-badge>{{ label | raw_escape_string }}</span>
+  {%- endif -%}
+{%- elsif card.context.ticket_number != blank -%}
+  <span class="pos-cx-tk" data-cx-ticket-badge>Ticket #{{ card.context.ticket_number | raw_escape_string }}</span>
+{%- else -%}
+  {%- liquid
+    assign parts = []
+    assign star = '★' | append: card.score
+    assign parts << star
+    if card.agency_name != blank
+      assign parts << card.agency_name
+    endif
+    if card.project_number != blank
+      assign pp = 'Inspection #' | append: card.project_number
+      assign parts << pp
+    endif
+    assign tags = ["cx-review"]
+    for m in card.chips
+      assign tg = m.topic_name | append: '' | strip | downcase | truncate: 40, ''
+      if tg != blank and tags.size < 10
+        unless tags contains tg
+          assign tags << tg
+        endunless
+      endif
+    endfor
+    assign data = { "id": null, "subject": null, "tags": null, "who": null }
+    assign data.id = card.id | append: ''
+    assign data.subject = parts | join: ' · '
+    assign data.tags = tags | join: ', '
+    assign who = card.customer_name | default: 'a customer'
+    assign data.who = who | append: ' · ★' | append: card.score
+    if card.agency_name != blank
+      assign data.who = data.who | append: ' · ' | append: card.agency_name
+    endif
+  -%}
+  <button class="pos-cx-btn pos-cx-btn--small" type="button" data-cx-ticket-open="{{ data | json | raw_escape_string }}" aria-haspopup="dialog">Create ticket<span class="pos-cx-sr"> for the review by {{ card.customer_name | default: 'a customer' | raw_escape_string }}</span></button>
+{%- endif -%}
+</div>

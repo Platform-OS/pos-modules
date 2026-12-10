@@ -1,0 +1,131 @@
+{% doc %}
+  Create ticket by hand (CX-57): the hook gets the review payload, the link
+  is stored, a second create never makes a second ticket, invalid targets
+  are refused, a Support failure stores nothing, cards carry the link and the
+  Ticket filter (Has a ticket / No ticket) narrows the list.
+  @param {object} contract - The test contract object
+{% enddoc %}
+{% liquid
+  function sv = 'cx_test/tickets_setup', support: true
+  assign ms = [{ "i": 0, "sentiment": "negative" }, { "i": 1, "sentiment": "positive" }]
+  function rv = 'cx_test/tk_review', external_id: 'tkb1', score: 1, mentions: ms, email: 'tkb1@example.com'
+  function rv2 = 'cx_test/tk_review', external_id: 'tkb2', score: 4
+  function topics = 'modules/cx_feedback/queries/topics/all_active'
+
+  # invalid targets
+  function r = 'modules/cx_feedback/commands/tickets/create_for_review', review_id: rv.id, department_id: 'nope', priority: 'p9', category: 'zzz'
+  function contract = 'modules/tests/assertions/not_valid_object', contract: contract, object: r, field_name: 'bad target refused'
+  function contract = 'modules/tests/assertions/presence', contract: contract, object: r.errors, field_name: 'department_id'
+  function contract = 'modules/tests/assertions/presence', contract: contract, object: r.errors, field_name: 'priority'
+  function contract = 'modules/tests/assertions/presence', contract: contract, object: r.errors, field_name: 'category'
+  function r = 'modules/cx_feedback/commands/tickets/create_for_review', review_id: '999999999999'
+  function contract = 'modules/tests/assertions/not_valid_object', contract: contract, object: r, field_name: 'missing review refused'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: context.exports.cx_test_support.calls, expected: 0, field_name: 'nothing sent for invalid requests'
+
+  # Support failure: nothing stored
+  function _ = 'cx_test/tickets_support', on: true, fail: true
+  function r = 'modules/cx_feedback/commands/tickets/create_for_review', review_id: rv.id
+  function contract = 'modules/tests/assertions/not_valid_object', contract: contract, object: r, field_name: 'Support failure invalid'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: r.errors.base[0], expected: 'fake failure', field_name: 'Support errors passed on'
+  function l0 = 'modules/cx_feedback/queries/review_tickets/find', review_id: rv.id
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: l0, expected: null, field_name: 'no link after a failure'
+
+  # by hand: defaults (department from options, P1), payload, actor
+  function _ = 'cx_test/tickets_support', on: true
+  assign actor = { "type": "user", "id": "u-1", "name": "ana@example.com" }
+  function r = 'modules/cx_feedback/commands/tickets/create_for_review', review_id: rv.id, actor: actor, category: 'conduct'
+  function contract = 'modules/tests/assertions/valid_object', contract: contract, object: r, field_name: 'ticket created'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: r.existing, expected: false, field_name: 'new ticket'
+  assign last = context.exports.cx_test_support.last
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: last.department_id, expected: 'fake-tp', field_name: 'default department'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: last.priority, expected: 'p1', field_name: 'default priority P1'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: last.category, expected: 'conduct', field_name: 'category'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: last.rule, expected: null, field_name: 'by hand: rule null'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: last.actor.id, expected: 'u-1', field_name: 'actor'
+  assign rid = rv.id | append: ''
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: last.review.id, expected: rid, field_name: 'payload id'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: last.review.score, expected: 1, field_name: 'payload score'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: last.review.score_max, expected: 5, field_name: 'payload score_max'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: last.review.agency, expected: 'UT Agency', field_name: 'payload agency'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: last.review.project_number, expected: '7391', field_name: 'payload project'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: last.review.customer.email, expected: 'tkb1@example.com', field_name: 'payload customer email'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: last.review.topics.size, expected: 2, field_name: 'payload topics'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: last.review.topics[0].sentiment, expected: 'negative', field_name: 'payload topic sentiment'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: last.review.properties.quadrant, expected: 'NW', field_name: 'payload properties'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: last.survey.key, expected: 'ut-tk', field_name: 'payload survey'
+  assign url_ok = last.review.url | matches: '/cx-feedback/surveys/ut-tk/reviews\?review='
+  function contract = 'modules/tests/assertions/true', contract: contract, value: url_ok, object: null, field_name: 'payload url to the review'
+  assign num = '9' | append: rid
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: r.link.ticket_number, expected: num, field_name: 'link number'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: r.link.status_label, expected: 'New', field_name: 'link status'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: r.link.solved, expected: false, field_name: 'not solved'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: r.link.created_by, expected: 'u-1', field_name: 'created_by the user'
+  assign sid = sv.id | append: ''
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: r.link.survey_id, expected: sid, field_name: 'link survey'
+
+  # twice: no second ticket, no second hook call, one link
+  function r2 = 'modules/cx_feedback/commands/tickets/create_for_review', review_id: rv.id, actor: actor
+  function contract = 'modules/tests/assertions/valid_object', contract: contract, object: r2, field_name: 'second create valid'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: r2.existing, expected: true, field_name: 'second create returns the existing ticket'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: context.exports.cx_test_support.calls, expected: 1, field_name: 'Support called once'
+  assign f = { "table": { "value": "modules/cx_feedback/cx_review_ticket" }, "properties": [{ "name": "review_id", "value": null }] }
+  assign f.properties[0].value = rid
+  graphql c = 'modules/cx_feedback/records/count', filter: f
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: c.records.total_entries, expected: 1, field_name: 'one link per review'
+
+  # cards carry the link (one query per page); Ticket filter
+  assign params = { "range": "7d" }
+  function filters = 'modules/cx_feedback/helpers/filters_from_params', params: params, survey_id: sv.id
+  function page = 'modules/cx_feedback/queries/reviews/cards', filters: filters, topics: topics
+  assign with_ticket = 0
+  for card in page.results
+    if card.ticket
+      assign with_ticket = with_ticket | plus: 1
+    endif
+  endfor
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: page.total_entries, expected: 2, field_name: 'two reviews'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: with_ticket, expected: 1, field_name: 'one card has a ticket'
+  assign no_keys = []
+  capture html
+    render 'modules/cx_feedback/reviews/list', cards: page.results, property_keys: no_keys, tickets: true
+  endcapture
+  assign badge = 'Ticket #' | append: num | append: ' · New'
+  assign has_badge = false
+  if html contains badge
+    assign has_badge = true
+  endif
+  function contract = 'modules/tests/assertions/true', contract: contract, value: has_badge, object: null, field_name: 'card badge'
+  assign has_btn = false
+  if html contains 'data-cx-ticket-open'
+    assign has_btn = true
+  endif
+  function contract = 'modules/tests/assertions/true', contract: contract, value: has_btn, object: null, field_name: 'Create ticket button on the other card'
+  assign params = { "range": "7d", "ticket": "yes" }
+  function filters = 'modules/cx_feedback/helpers/filters_from_params', params: params, survey_id: sv.id
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: filters.ticket, expected: 'yes', field_name: 'ticket param parsed'
+  function qs = 'modules/cx_feedback/helpers/filters_to_query', filters: filters
+  assign qs_ok = false
+  if qs contains 'ticket=yes'
+    assign qs_ok = true
+  endif
+  function contract = 'modules/tests/assertions/true', contract: contract, value: qs_ok, object: null, field_name: 'ticket kept in the query string'
+  function pg = 'modules/cx_feedback/queries/reviews/search', filters: filters
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: pg.total_entries, expected: 1, field_name: 'Has a ticket'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: pg.results[0].id, expected: rv.id, field_name: 'Has a ticket: the right review'
+  function sm = 'modules/cx_feedback/queries/reviews/summary', filters: filters
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: sm.reviews, expected: 1, field_name: 'summary follows the Ticket filter'
+  assign filters.ticket = 'no'
+  function pg = 'modules/cx_feedback/queries/reviews/search', filters: filters
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: pg.total_entries, expected: 1, field_name: 'No ticket'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: pg.results[0].id, expected: rv2.id, field_name: 'No ticket: the right review'
+  assign params = { "range": "7d", "ticket": "maybe" }
+  function filters = 'modules/cx_feedback/helpers/filters_from_params', params: params, survey_id: sv.id
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: filters.ticket, expected: null, field_name: 'unknown ticket value ignored'
+  assign filters.ticket = 'yes'
+  function text = 'modules/cx_feedback/helpers/filters_text', filters: filters, topic_names: null, agency_labels: null, property_keys: null
+  assign t_ok = false
+  if text contains 'Has a ticket'
+    assign t_ok = true
+  endif
+  function contract = 'modules/tests/assertions/true', contract: contract, value: t_ok, object: null, field_name: 'filter summary says Has a ticket'
+%}

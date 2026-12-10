@@ -1,0 +1,32 @@
+{% doc %}
+  Ids of the reviews of one survey that have a ticket (CX-57), for the
+  Reviews page filter "Ticket" (helpers/review_filter). Every link is read
+  (fetch_all, id keyset); memoised per request and survey.
+  @param {string} survey_id - cx_survey id
+{% enddoc %}
+{% liquid
+  assign sid = survey_id | append: '' | strip
+  assign memo = context.exports.cx_feedback_ticket_ids.by_survey | default: {}
+  if memo[sid] != nil
+    return memo[sid]
+  endif
+  assign f = { "table": { "value": "modules/cx_feedback/cx_review_ticket" } }
+  if sid != blank
+    assign f.properties = [{ "name": "survey_id", "value": null }]
+    assign f.properties[0].value = sid
+  endif
+  function rows = 'modules/cx_feedback/helpers/fetch_all', query: 'modules/cx_feedback/review_tickets/search', filter: f
+  assign ids = []
+  assign seen = {}
+  for row in rows
+    assign s = row.review_id | append: ''
+    if seen[s] == blank
+      assign seen[s] = true
+      assign ids << s
+    endif
+  endfor
+  assign memo[sid] = ids
+  assign by_survey = memo
+  export by_survey, namespace: 'cx_feedback_ticket_ids'
+  return ids
+%}

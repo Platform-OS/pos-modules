@@ -13,6 +13,7 @@
   @param {boolean} [show_agency] - Agency filter (imported surveys; default true)
   @param {string} [action] - Form action (default /cx-feedback/reviews; survey page: its URL)
   @param {string} [values_url] - values.json base for remote option search (with survey=<key>)
+  @param {boolean} [tickets] - Support Desk is installed: the Ticket filter (CX-57)
 {% enddoc %}
 {% liquid
   assign topic_visible = 5
@@ -90,6 +91,20 @@
     </fieldset>
   </div>
 
+  {% if tickets %}
+  <div class="pos-cx-fg">
+    <fieldset>
+      <legend><span>Ticket</span>{% if filters.ticket != blank %}<a class="pos-cx-link" href="{{ clear.ticket | raw_escape_string }}">Clear<span class="pos-cx-sr"> ticket</span></a>{% endif %}</legend>
+      {% assign tk_opts = '|Any,yes|Has a ticket,no|No ticket' | split: ',' %}
+      {% for o in tk_opts %}
+        {% assign kv = o | split: '|' %}
+        {% assign tk_val = kv[0] | default: '' %}
+        {% assign tk_cur = filters.ticket | default: '' %}
+        <label class="pos-cx-check"><input type="radio" id="cx-f-ticket-{{ forloop.index }}" name="ticket" value="{{ tk_val | raw_escape_string }}"{% if tk_cur == tk_val %} checked{% endif %}> {{ kv[1] | raw_escape_string }}</label>
+      {% endfor %}
+    </fieldset>
+  </div>
+  {% endif %}
 
   <a class="pos-cx-link pos-cx-clear-all" href="{{ clear.all | raw_escape_string }}">Clear all</a>
   <p class="pos-cx-apply"><button class="pos-cx-btn pos-cx-btn--small" type="submit">Apply filters</button></p>

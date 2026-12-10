@@ -1,0 +1,89 @@
+---
+slug: cx-feedback/surveys/:survey_key/tickets
+method: post
+layout: ''
+metadata:
+  permission: cx_feedback.tickets.create
+---
+{% doc %}
+  Create ticket (CX-57): the dialog on the survey's Reviews page posts
+  review_id, department_id, priority, category; CSRF.
+  commands/tickets/create_for_review with rule null and the user as actor.
+  respond=json → { valid, existing, errors, link: { ticket_number,
+  status_label, status_category, url, solved, rule_name }, department };
+  otherwise a redirect to the review on the Reviews page (no-JS fallback).
+  A review of another survey is refused (404).
+{% enddoc %}
+{% liquid
+  # platformos-check-disable ConvertIncludeToRender, UnreachableCode
+  include 'modules/cx_feedback/helpers/require_access', permission: 'cx_feedback.tickets.create'
+  include 'modules/cx_feedback/helpers/require_csrf'
+  # platformos-check-enable ConvertIncludeToRender, UnreachableCode
+
+  function survey = 'modules/cx_feedback/queries/surveys/from_params', params: context.params
+  function review_id = 'modules/cx_feedback/helpers/param_string', value: context.params.review_id
+  assign rid_ok = review_id | matches: '^[0-9]{1,20}$'
+  assign review = null
+  if survey and rid_ok
+    function review = 'modules/cx_feedback/queries/reviews/find', id: review_id
+  endif
+  assign same = false
+  if review
+    assign a = review.survey_id | append: ''
+    assign b = survey.id | append: ''
+    if a == b
+      assign same = true
+    endif
+  endif
+  unless same
+    response_status 404
+    response_headers '{"Content-Type": "application/json"}'
+    assign nf = { "valid": false, "errors": { "base": ["Review not found"] } }
+    echo nf | json | html_safe
+    break
+  endunless
+
+  function department_id = 'modules/cx_feedback/helpers/param_string', value: context.params.department_id
+  function priority = 'modules/cx_feedback/helpers/param_string', value: context.params.priority
+  function category = 'modules/cx_feedback/helpers/param_string', value: context.params.category
+  assign actor = { "type": "user", "id": null, "name": null }
+  assign actor.id = context.current_user.id | append: ''
+  assign actor.name = context.current_user.email | default: actor.id
+  function r = 'modules/cx_feedback/commands/tickets/create_for_review', review_id: review_id, department_id: department_id, priority: priority, category: category, rule: null, actor: actor
+
+  assign out = { "valid": false, "existing": false, "errors": {}, "link": null, "department": null }
+  assign out.valid = r.valid
+  assign out.existing = r.existing
+  assign out.errors = r.errors
+  if r.link
+    assign l = { "ticket_number": null, "status_label": null, "status_category": null, "url": null, "solved": false, "rule_name": null }
+    assign l.ticket_number = r.link.ticket_number
+    assign l.status_label = r.link.status_label
+    assign l.status_category = r.link.status_category
+    assign l.url = r.link.url
+    assign l.solved = r.link.solved
+    assign l.rule_name = r.link.rule_name
+    assign out.link = l
+  endif
+  for d in r.object.options.departments
+    assign did = d.id | append: ''
+    if did == r.object.department_id
+      assign out.department = d.name
+    endif
+  endfor
+
+  function respond = 'modules/cx_feedback/helpers/param_string', value: context.params.respond
+  if respond == 'json'
+    unless out.valid
+      response_status 422
+    endunless
+    response_headers '{"Content-Type": "application/json"}'
+    echo out | json | html_safe
+  else
+    assign target = '/cx-feedback/surveys/' | append: survey.key | append: '/reviews?review=' | append: review_id
+    if context.params.embed == '1'
+      assign target = target | append: '&embed=1'
+    endif
+    redirect_to target
+  endif
+%}

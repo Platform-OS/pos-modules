@@ -1,0 +1,100 @@
+{% doc %}
+  Normalises a ticket request and loads what the hook needs: the review, its
+  survey and the review payload in the shape of Technical PRD §2.1
+  ({ id, score, score_max, comment, topics: [{ name, sentiment }],
+  customer: { name, email }, agency, inspector, project_number, properties,
+  url, day }). Defaults come from the Support options: the department is
+  options.default_department_id, the priority p1.
+  @param {string} review_id - cx_review id
+  @param {string} [department_id] - Support department id
+  @param {string} [priority] - p0..p3
+  @param {string} [category] - Category key
+  @param {object} [rule] - { id, name } or null
+  @param {object} [actor] - { type, id, name }
+  @param {string} [host] - Origin for the review link
+{% enddoc %}
+{% liquid
+  assign o = { "valid": false, "errors": {}, "existing": false, "link": null, "review_id": null, "review": null, "survey": null, "payload": null, "department_id": null, "priority": null, "category": null, "rule": null, "actor": null, "options": null }
+  assign o.review_id = review_id | append: '' | strip
+  function options = 'modules/cx_feedback/helpers/integrations/support'
+  assign o.options = options
+
+  assign dep = department_id | append: '' | strip
+  if dep == blank and options
+    assign dep = options.default_department_id | append: '' | strip
+  endif
+  assign o.department_id = dep
+  assign pr = priority | append: '' | strip | downcase
+  if pr == blank
+    assign pr = 'p1'
+  endif
+  assign o.priority = pr
+  assign o.category = category | append: '' | strip
+
+  assign rk = rule | type_of
+  if rk contains 'Hash' and rule.id != blank
+    assign r = { "id": null, "name": null }
+    assign r.id = rule.id | append: ''
+    assign r.name = rule.name | append: ''
+    assign o.rule = r
+  endif
+  assign a = { "type": "system", "id": null, "name": "CX ticket rule" }
+  assign ak = actor | type_of
+  if ak contains 'Hash'
+    assign a.type = actor.type | default: 'user' | append: ''
+    assign a.id = actor.id | append: '' | default: nil
+    assign a.name = actor.name | append: '' | default: a.id
+  endif
+  assign o.actor = a
+
+  if o.review_id == blank
+    return o
+  endif
+  function review = 'modules/cx_feedback/queries/reviews/find', id: o.review_id
+  if review == null
+    return o
+  endif
+  assign o.review = review
+  function survey = 'modules/cx_feedback/queries/surveys/current', survey_id: review.survey_id
+  if survey
+    assign sv = { "id": null, "key": null, "name": null }
+    assign sv.id = survey.id
+    assign sv.key = survey.key
+    assign sv.name = survey.name
+    assign o.survey = sv
+  endif
+
+  assign h = host | append: '' | strip
+  if h == blank
+    function settings = 'modules/cx_feedback/helpers/settings'
+    assign h = settings.app_url | append: '' | strip
+  endif
+  if h == blank
+    assign h = nil
+  endif
+  function p = 'modules/cx_feedback/queries/reviews/payload', review_id: o.review_id, host: h
+  assign rv = { "id": null, "score": null, "score_max": 5, "comment": null, "topics": [], "customer": { "name": null, "email": null }, "agency": null, "inspector": null, "project_number": null, "properties": {}, "url": null, "day": null }
+  assign rv.id = o.review_id
+  assign rv.score = review.score
+  assign rv.score_max = review.score_max | default: 5
+  assign rv.comment = review.comment
+  for t in p.topics
+    assign ti = { "name": null, "sentiment": null }
+    assign ti.name = t.name
+    assign ti.sentiment = t.sentiment
+    assign rv.topics << ti
+  endfor
+  assign rv.customer.name = review.customer_name
+  assign rv.customer.email = review.customer_email
+  assign rv.agency = review.agency_name
+  assign rv.inspector = review.inspector_name
+  assign rv.project_number = review.project_number
+  assign pk = review.properties | type_of
+  if pk contains 'Hash'
+    assign rv.properties = review.properties
+  endif
+  assign rv.url = p.url
+  assign rv.day = review.review_day
+  assign o.payload = rv
+  return o
+%}

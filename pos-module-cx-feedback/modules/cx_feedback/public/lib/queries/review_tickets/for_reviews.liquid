@@ -1,0 +1,38 @@
+{% doc %}
+  Ticket links of a page of review cards (CX-57): one query for all of them.
+  Returns { "<review id>": { id, review_id, ticket_id, ticket_number,
+  status_label, status_category, rule_id, rule_name, url, created_by,
+  solved } }; a review without a link has no key. When a rare double write
+  left two links for one review, the earliest wins (Technical PRD §3.4).
+  solved is true for the status categories solved and closed.
+  @param {object} review_ids - cx_review ids (strings or numbers)
+{% enddoc %}
+{% liquid
+  assign out = {}
+  assign ids = []
+  for id in review_ids
+    assign s = id | append: '' | strip
+    if s != blank
+      assign ids << s
+    endif
+  endfor
+  if ids.size == 0
+    return out
+  endif
+  assign f = { "table": { "value": "modules/cx_feedback/cx_review_ticket" }, "properties": [{ "name": "review_id", "value_in": null }] }
+  assign f.properties[0].value_in = ids
+  assign per = ids.size | times: 2 | at_most: 500
+  graphql r = 'modules/cx_feedback/review_tickets/search', filter: f, per_page: per
+  for row in r.records.results
+    if out[row.review_id] != blank
+      continue
+    endif
+    assign link = row | hash_merge: {}
+    assign link.solved = false
+    if row.status_category == 'solved' or row.status_category == 'closed'
+      assign link.solved = true
+    endif
+    assign out[row.review_id] = link
+  endfor
+  return out
+%}
