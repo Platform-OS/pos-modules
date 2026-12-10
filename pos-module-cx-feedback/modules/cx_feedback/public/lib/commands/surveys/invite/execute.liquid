@@ -1,0 +1,125 @@
+{% doc %}
+  Stores the invite (one per survey and host item: a new invite for the same
+  ticket replaces recipient, properties, context, brand and expiry), signs
+  the token and renders the five links, the email HTML (inline styles,
+  links only: email clients drop forms; every text escaped) and plain text.
+  @param {object} object - Output of check
+{% enddoc %}
+{% liquid
+  assign out = { "valid": false, "links": [], "html": null, "text": null, "expires_at": null, "errors": {} }
+  function signed = 'modules/cx_feedback/helpers/survey_token/sign', survey_id: object.survey.id, external_id: object.external_id, email: object.email, days: object.days
+  if signed == null
+    assign out.errors = { "secret": ["CX_FEEDBACK_SURVEY_SECRET is not set"] }
+    return out
+  endif
+
+  assign v = { "survey_id": null, "external_id": null, "email": null, "name": null, "brand_name": null, "properties": null, "context": null, "expires_at": null }
+  assign v.survey_id = object.survey.id | append: ''
+  assign v.external_id = object.external_id
+  assign v.email = object.email
+  assign v.name = object.name
+  assign v.brand_name = object.brand_name
+  assign v.properties = object.properties
+  assign v.context = object.context
+  assign v.expires_at = signed.expires_at
+  function props = 'modules/cx_feedback/helpers/props', values: v
+  function existing = 'modules/cx_feedback/queries/survey_invites/find', survey_id: v.survey_id, external_id: v.external_id
+  if existing
+    graphql r = 'modules/cx_feedback/records/update', id: existing.id, properties: props
+  else
+    graphql r = 'modules/cx_feedback/records/create', table: 'modules/cx_feedback/cx_survey_invite', properties: props
+  endif
+  if r.errors
+    log r.errors, type: 'cx_feedback survey invite error'
+    assign out.errors = { "base": ["write failed"] }
+    return out
+  endif
+
+  assign survey = object.survey
+  assign base = 'https://' | append: object.host | append: '/cx/s/' | append: signed.token | append: '?r='
+  assign low = survey.label_low | default: '' | strip
+  if low == blank
+    assign low = 'modules/cx_feedback/survey_answer.label_low' | t
+  endif
+  assign high = survey.label_high | default: '' | strip
+  if high == blank
+    assign high = 'modules/cx_feedback/survey_answer.label_high' | t
+  endif
+  assign question = survey.question | default: '' | strip
+  if question == blank
+    assign question = 'modules/cx_feedback/survey_answer.question' | t
+  endif
+
+  # greeting and the closed-request line
+  if object.name != blank
+    assign greeting = 'modules/cx_feedback/survey_answer.email.greeting' | t: name: object.name
+  else
+    assign greeting = 'modules/cx_feedback/survey_answer.email.greeting_no_name' | t
+  endif
+  assign ref = ''
+  if object.context.ticket_number != blank
+    assign ref = '#' | append: object.context.ticket_number
+  endif
+  if object.context.subject != blank
+    if ref != ''
+      assign ref = ref | append: ' '
+    endif
+    assign ref = ref | append: '“' | append: object.context.subject | append: '”'
+  endif
+  assign closed_text = ''
+  assign closed_html = ''
+  if ref != ''
+    assign closed_text = 'modules/cx_feedback/survey_answer.email.closed' | t: ticket: ref
+    assign ref_html = ref | escape | prepend: '<b>' | append: '</b>'
+    assign closed_html = 'modules/cx_feedback/survey_answer.email.closed' | t: ticket: '@@TICKET@@' | escape | replace: '@@TICKET@@', ref_html
+  endif
+
+  assign font = 'font-family:Arial,Helvetica,sans-serif;'
+  assign html = '<div style="' | append: font | append: 'color:#1f2937;font-size:15px;line-height:1.5">'
+  assign html = greeting | escape | prepend: '<p style="margin:0 0 12px">' | append: '</p>' | prepend: html
+  if closed_html != ''
+    assign html = html | append: '<p style="margin:0 0 16px">' | append: closed_html | append: '</p>'
+  endif
+  assign q_html = question | escape
+  assign html = html | append: '<p style="margin:0;font-weight:700">' | append: q_html | append: '</p>'
+  assign html = html | append: '<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:14px 0 6px;border-collapse:separate"><tr>'
+  assign nl = '%0A' | url_decode
+  assign text = greeting | append: nl | append: nl
+  if closed_text != ''
+    assign text = text | append: closed_text | append: nl | append: nl
+  endif
+  assign text = text | append: question | append: nl
+  assign links = []
+  for n in (1..5)
+    assign url = base | append: n
+    assign link = { "score": null, "url": null }
+    assign link.score = n
+    assign link.url = url
+    assign links << link
+    assign label = '' | append: n
+    if n == 1
+      assign label = label | append: ' – ' | append: low
+    elsif n == 5
+      assign label = label | append: ' – ' | append: high
+    endif
+    assign url_html = url | escape
+    assign label_html = label | escape
+    assign html = html | append: '<td width="52" height="52" align="center" valign="middle" bgcolor="#ffffff" style="padding:0;border:1px solid #cdd3dc;border-radius:10px"><a href="' | append: url_html | append: '" title="' | append: label_html | append: '" style="display:block;width:52px;height:52px;line-height:52px;' | append: font | append: 'font-size:18px;font-weight:700;color:#1d4f91;text-align:center;text-decoration:none">' | append: n | append: '</a></td>'
+    if n < 5
+      assign html = html | append: '<td width="8" style="width:8px;font-size:0;line-height:0">&nbsp;</td>'
+    endif
+    assign text = text | append: label | append: ': ' | append: url | append: nl
+  endfor
+  assign low_html = low | escape
+  assign high_html = high | escape
+  assign html = html | append: '</tr></table>'
+  assign html = html | append: '<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="292" style="width:292px"><tr><td align="left" style="' | append: font | append: 'font-size:12px;color:#6b7280">' | append: low_html | append: '</td><td align="right" style="' | append: font | append: 'font-size:12px;color:#6b7280">' | append: high_html | append: '</td></tr></table>'
+  assign html = html | append: '</div>'
+
+  assign out.valid = true
+  assign out.links = links
+  assign out.html = html
+  assign out.text = text
+  assign out.expires_at = signed.expires_at
+  return out
+%}

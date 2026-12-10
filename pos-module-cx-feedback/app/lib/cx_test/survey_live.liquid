@@ -1,0 +1,23 @@
+{% doc %}
+  Test helper (example app, not shipped): a live native survey with this key
+  (created when missing, set live when not). Keys starting with "ut-" are
+  removed by cx_test/reset; call cx_test/survey_answers_cleanup first.
+  @param {string} key - Survey key
+  @param {string} [status] - live (default) | draft | closed
+{% enddoc %}
+{% liquid
+  assign st = status | default: 'live'
+  function s = 'modules/cx_feedback/queries/surveys/find', key: key
+  if s == null
+    assign o = { "origin": "native", "status": "live", "name": null, "key": null, "question": "How did we do on your request?", "label_low": "Very poor", "label_high": "Excellent", "fields": [{ "key": "department", "label": "Department", "filter": true }, { "key": "agent", "label": "Agent", "filter": true }] }
+    assign o.key = key
+    assign o.name = 'UT ' | append: key
+    function r = 'modules/cx_feedback/commands/surveys/create', object: o
+    assign s = r.survey
+  endif
+  if s.status != st
+    function _ = 'modules/cx_feedback/commands/surveys/set_status', id: s.id, status: st, updated_by: 'ut'
+    function s = 'modules/cx_feedback/queries/surveys/find', id: s.id
+  endif
+  return s
+%}

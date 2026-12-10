@@ -1,0 +1,59 @@
+{% doc %}
+  Verifies a survey link token (CX-60). The signature is checked before the
+  payload is decoded (an untrusted payload is never parsed) and compared in
+  constant time: the SHA-256 digests of the expected and the given MAC are
+  compared, so the time does not depend on how many leading characters match.
+  Returns { status: ok | invalid | expired, survey_id, external_id, email,
+  expires_unix }. Expired tokens keep their (signed) fields so the page can
+  name the survey; invalid ones carry nothing.
+  @param {string} token - The token from the URL
+  @param {number} [now_unix] - Current time, unix seconds (tests)
+{% enddoc %}
+{% liquid
+  assign out = { "status": "invalid", "survey_id": null, "external_id": null, "email": null, "expires_unix": null }
+  assign t = token | append: '' | strip
+  if t.size < 10 or t.size > 1200
+    return out
+  endif
+  assign shape_ok = t | matches: '^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{43}$'
+  unless shape_ok
+    return out
+  endunless
+  assign parts = t | split: '.'
+  assign payload = parts[0]
+  assign given = parts[1]
+  function expected = 'modules/cx_feedback/helpers/survey_token/mac', payload: payload
+  if expected == null
+    return out
+  endif
+  assign a = expected | digest: 'sha256'
+  assign b = given | digest: 'sha256'
+  if a != b
+    return out
+  endif
+
+  # signed by us: decoding and parsing cannot fail on input we did not write
+  assign padded = payload
+  assign rem = payload.size | modulo: 4
+  if rem == 2
+    assign padded = payload | append: '=='
+  elsif rem == 3
+    assign padded = payload | append: '='
+  endif
+  assign h = padded | base64_url_safe_decode | parse_json
+  assign out.survey_id = h.s | append: ''
+  assign out.external_id = h.e | append: ''
+  assign out.email = h.m | append: ''
+  assign out.expires_unix = h.x | plus: 0
+  assign now = now_unix
+  if now == blank
+    assign now = 'now' | to_time | strftime: '%s'
+  endif
+  assign now = now | plus: 0
+  if out.expires_unix <= now
+    assign out.status = 'expired'
+  else
+    assign out.status = 'ok'
+  endif
+  return out
+%}

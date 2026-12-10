@@ -1,0 +1,121 @@
+{% doc %}
+  Survey invite (CX-60): commands/surveys/invite and the hook
+  support_survey_invite. Five absolute links /cx/s/<token>?r=1..5, email
+  HTML escaped (links only, no form), plain text, the invite stored (one
+  per ticket), drafts / closed / imported surveys and a bad email refused.
+  @param {object} contract - The test contract object
+{% enddoc %}
+{% liquid
+  function _ = 'cx_test/reset'
+  function survey = 'cx_test/survey_live', key: 'ut-invite'
+  function _ = 'cx_test/survey_answers_cleanup', survey_id: survey.id
+
+  assign p = { "survey_id": null, "external_id": "ut-ticket-1", "recipient": { "email": "Rafael@Example.com", "name": "Rafael <b>R</b>" }, "properties": { "department": "Permits", "agent": "Dana", "category": "Status", "priority": "p2", "sla_met": "true" }, "context": { "ticket_number": "5288", "subject": "<script>alert(1)</script> status" }, "brand": { "name": "Harbor City" }, "host": "cx.example.com" }
+  assign p.survey_id = survey.id
+  function r = 'modules/cx_feedback/commands/surveys/invite', object: p
+  function contract = 'modules/tests/assertions/valid_object', contract: contract, object: r, field_name: 'invite'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: r.links.size, expected: 5, field_name: 'five links'
+  assign first = r.links | first
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: first.score, expected: 1, field_name: 'first link score'
+  assign url_ok = first.url | matches: '^https://cx\.example\.com/cx/s/[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{43}\?r=1$'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: url_ok, expected: true, field_name: 'link format'
+  assign last = r.links | last
+  assign last_ok = last.url | matches: '\?r=5$'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: last_ok, expected: true, field_name: 'last link r=5'
+
+  # token binds survey, ticket and email
+  assign token = first.url | split: '/cx/s/' | last | split: '?' | first
+  function v = 'modules/cx_feedback/helpers/survey_token/verify', token: token
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: v.status, expected: 'ok', field_name: 'link token valid'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: v.external_id, expected: 'ut-ticket-1', field_name: 'token ticket'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: v.email, expected: 'rafael@example.com', field_name: 'token email'
+
+  # html: escaped, links only
+  assign has_raw_script = false
+  if r.html contains '<script>'
+    assign has_raw_script = true
+  endif
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: has_raw_script, expected: false, field_name: 'no raw script in html'
+  assign has_esc = false
+  if r.html contains '&lt;script&gt;alert(1)&lt;/script&gt; status'
+    assign has_esc = true
+  endif
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: has_esc, expected: true, field_name: 'subject escaped'
+  assign has_name = false
+  if r.html contains 'Hi Rafael &lt;b&gt;R&lt;/b&gt;,'
+    assign has_name = true
+  endif
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: has_name, expected: true, field_name: 'name escaped'
+  assign has_form = false
+  if r.html contains '<form'
+    assign has_form = true
+  endif
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: has_form, expected: false, field_name: 'no form in html'
+  assign has_q = false
+  if r.html contains 'How did we do on your request?'
+    assign has_q = true
+  endif
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: has_q, expected: true, field_name: 'question in html'
+  assign has_labels = false
+  if r.html contains 'Very poor' and r.html contains 'Excellent'
+    assign has_labels = true
+  endif
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: has_labels, expected: true, field_name: 'labels in html'
+  assign link_count = r.html | split: 'href="https://cx.example.com/cx/s/' | size | minus: 1
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: link_count, expected: 5, field_name: 'five links in html'
+  assign text_has = false
+  if r.text contains last.url
+    assign text_has = true
+  endif
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: text_has, expected: true, field_name: 'text has links'
+  assign text_ticket = false
+  if r.text contains 'Your request #5288'
+    assign text_ticket = true
+  endif
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: text_ticket, expected: true, field_name: 'text has ticket'
+  function contract = 'modules/tests/assertions/presence', contract: contract, object: r, field_name: 'expires_at'
+
+  # stored, one invite per ticket
+  function inv = 'modules/cx_feedback/queries/survey_invites/find', survey_id: survey.id, external_id: 'ut-ticket-1'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: inv.email, expected: 'rafael@example.com', field_name: 'invite email'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: inv.properties.department, expected: 'Permits', field_name: 'invite properties'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: inv.context.ticket_number, expected: '5288', field_name: 'invite context'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: inv.brand_name, expected: 'Harbor City', field_name: 'invite brand'
+  assign p.brand = { "name": "Harbor City 2" }
+  function r2 = 'modules/cx_feedback/commands/surveys/invite', object: p
+  function inv2 = 'modules/cx_feedback/queries/survey_invites/find', survey_id: survey.id, external_id: 'ut-ticket-1'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: inv2.id, expected: inv.id, field_name: 'same invite row'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: inv2.brand_name, expected: 'Harbor City 2', field_name: 'invite updated'
+
+  # hook
+  function results = 'modules/core/commands/hook/fire', hook: 'support_survey_invite', params: p
+  assign hr = results | first
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: results.size, expected: 1, field_name: 'hook: one result'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: hr.valid, expected: true, field_name: 'hook result valid'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: hr.links.size, expected: 5, field_name: 'hook links'
+
+  # refused: bad email, unknown survey, draft, closed, imported
+  assign bad = p | hash_merge: {}
+  assign bad.recipient = { "email": "not-an-email" }
+  function rb = 'modules/cx_feedback/commands/surveys/invite', object: bad
+  function contract = 'modules/tests/assertions/not_valid_object', contract: contract, object: rb, field_name: 'bad email'
+  assign bad = p | hash_merge: {}
+  assign bad.survey_id = '999999999'
+  function rb = 'modules/cx_feedback/commands/surveys/invite', object: bad
+  function contract = 'modules/tests/assertions/not_valid_object', contract: contract, object: rb, field_name: 'unknown survey'
+  function draft = 'cx_test/survey_live', key: 'ut-invite-draft', status: 'draft'
+  assign bad = p | hash_merge: {}
+  assign bad.survey_id = draft.id
+  function rb = 'modules/cx_feedback/commands/surveys/invite', object: bad
+  function contract = 'modules/tests/assertions/not_valid_object', contract: contract, object: rb, field_name: 'draft survey'
+  function closed = 'cx_test/survey_live', key: 'ut-invite-draft', status: 'closed'
+  function rb = 'modules/cx_feedback/commands/surveys/invite', object: bad
+  function contract = 'modules/tests/assertions/not_valid_object', contract: contract, object: rb, field_name: 'closed survey'
+  function d = 'modules/cx_feedback/commands/surveys/ensure_default'
+  assign bad.survey_id = d.survey.id
+  function rb = 'modules/cx_feedback/commands/surveys/invite', object: bad
+  function contract = 'modules/tests/assertions/not_valid_object', contract: contract, object: rb, field_name: 'imported survey'
+
+  function _ = 'cx_test/survey_answers_cleanup', survey_id: survey.id
+  function _ = 'cx_test/reset'
+%}

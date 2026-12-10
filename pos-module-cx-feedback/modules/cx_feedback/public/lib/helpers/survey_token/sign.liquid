@@ -1,0 +1,36 @@
+{% doc %}
+  Signs a survey link token (CX-60): base64url(JSON { s: survey_id,
+  e: external_id, m: email, x: expires (unix seconds) }) + "." + HMAC
+  SHA-256 of that payload (helpers/survey_token/mac). Padding is dropped.
+  Returns { token, expires_at (ISO UTC), expires_unix }, or null when the
+  secret is not set.
+  @param {string} survey_id - cx_survey id
+  @param {string} external_id - Host id (Support: the ticket id)
+  @param {string} email - Recipient email (lower-cased)
+  @param {number} [expires_unix] - Expiry, unix seconds (default: now + days)
+  @param {number} [days] - Lifetime in days (default 30)
+{% enddoc %}
+{% liquid
+  assign x = expires_unix
+  if x == blank
+    assign d = days | default: 30 | plus: 0
+    assign x = 'now' | to_time | add_to_time: d, 'd' | strftime: '%s' | plus: 0
+  else
+    assign x = x | plus: 0
+  endif
+  assign h = { "s": null, "e": null, "m": null, "x": null }
+  assign h.s = survey_id | append: ''
+  assign h.e = external_id | append: ''
+  assign h.m = email | append: '' | strip | downcase
+  assign h.x = x
+  assign payload = h | json | base64_url_safe_encode | remove: '=' | strip
+  function mac = 'modules/cx_feedback/helpers/survey_token/mac', payload: payload
+  if mac == null
+    return null
+  endif
+  assign out = { "token": null, "expires_at": null, "expires_unix": null }
+  assign out.token = payload | append: '.' | append: mac
+  assign out.expires_unix = x
+  assign out.expires_at = x | to_time | to_time: 'UTC' | strftime: '%Y-%m-%dT%H:%M:%S.000Z'
+  return out
+%}

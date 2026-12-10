@@ -1,0 +1,24 @@
+{% doc %}
+  The invite of one host item in one survey (CX-60), or null. One invite per
+  (survey_id, external_id): a new invite for the same ticket replaces it.
+  Refuses blank keys (a blank filter value would match any row).
+  Returns { id, survey_id, external_id, email, name, brand_name,
+  properties {…}, context { ticket_number, subject }, expires_at, review_id,
+  answered_at, rate_minute, rate_count }.
+  @param {string} survey_id - cx_survey id
+  @param {string} external_id - Host id (Support: the ticket id)
+{% enddoc %}
+{% liquid
+  assign keys = []
+  assign keys << survey_id
+  assign keys << external_id
+  function ok = 'modules/cx_feedback/helpers/require_filter', values: keys
+  unless ok
+    return null
+  endunless
+  assign f = { "table": { "value": "modules/cx_feedback/cx_survey_invite" }, "properties": [{ "name": "survey_id", "value": null }, { "name": "external_id", "value": null }] }
+  assign f.properties[0].value = survey_id | append: ''
+  assign f.properties[1].value = external_id | append: ''
+  graphql r = 'modules/cx_feedback/survey_invites/search', filter: f, per_page: 1
+  return r.records.results.first
+%}

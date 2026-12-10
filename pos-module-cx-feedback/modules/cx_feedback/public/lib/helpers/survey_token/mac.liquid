@@ -1,0 +1,14 @@
+{% doc %}
+  HMAC SHA-256 of a token payload with the survey secret, base64url without
+  padding (43 characters). Null when the secret is not set.
+  @param {string} payload - The base64url payload part of a token
+{% enddoc %}
+{% liquid
+  function secret = 'modules/cx_feedback/helpers/survey_token/secret'
+  if secret == null
+    return null
+  endif
+  assign p = payload | append: ''
+  assign mac = p | compute_hmac: secret, 'sha256', 'base64' | replace: '+', '-' | replace: '/', '_' | remove: '=' | strip
+  return mac
+%}

@@ -1,0 +1,38 @@
+{% doc %}
+  survey_id: an existing native survey that is live (drafts, closed and
+  imported surveys are refused); external_id: required, ≤ 100 characters;
+  recipient email: an email address; host: required (no request host in
+  context and none given); days 1..90; the secret must be set.
+  @param {object} object - Output of build
+{% enddoc %}
+{% liquid
+  assign c = { "errors": {}, "valid": true }
+  if object.survey == null
+    function c = 'modules/core/helpers/register_error', contract: c, field_name: 'survey_id', message: 'not found'
+  elsif object.survey.origin != 'native'
+    function c = 'modules/core/helpers/register_error', contract: c, field_name: 'survey_id', message: 'is not a native survey'
+  elsif object.survey.status != 'live'
+    function c = 'modules/core/helpers/register_error', contract: c, field_name: 'survey_id', message: 'is not live'
+  endif
+  function c = 'modules/core/validations/presence', c: c, object: object, field_name: 'external_id'
+  if object.external_id.size > 100
+    function c = 'modules/core/helpers/register_error', contract: c, field_name: 'external_id', message: 'must be at most 100 characters'
+  endif
+  assign email_ok = object.email | matches: '^[^@\s]+@[^@\s]+\.[^@\s]+$'
+  unless email_ok
+    function c = 'modules/core/helpers/register_error', contract: c, field_name: 'recipient', message: 'email must be an email address'
+  endunless
+  if object.host == blank
+    function c = 'modules/core/helpers/register_error', contract: c, field_name: 'host', message: 'is required'
+  endif
+  if object.days < 1 or object.days > 90
+    function c = 'modules/core/helpers/register_error', contract: c, field_name: 'days', message: 'must be from 1 to 90'
+  endif
+  function secret = 'modules/cx_feedback/helpers/survey_token/secret'
+  if secret == null
+    function c = 'modules/core/helpers/register_error', contract: c, field_name: 'secret', message: 'CX_FEEDBACK_SURVEY_SECRET is not set'
+  endif
+  assign object.valid = c.valid
+  assign object.errors = c.errors
+  return object
+%}

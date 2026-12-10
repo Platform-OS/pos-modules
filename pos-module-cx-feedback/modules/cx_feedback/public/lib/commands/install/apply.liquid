@@ -4,7 +4,9 @@
   dictionary when no topic exists, runs the surveys migration
   (migrations/surveys_v1: default survey "inspection_reviews", reviews
   assigned in background batches) and makes sure the nightly stats job is
-  scheduled. Returns { topics_created, settings_written, surveys, nightly }.
+  scheduled, and creates the survey link secret CX_FEEDBACK_SURVEY_SECRET when
+  missing (CX-60). Returns { topics_created, settings_written, surveys,
+  nightly, survey_secret: present | created | failed }.
   @param {object} settings - Any of: model, property_keys ([{key,label}]), timezone, analysis_enabled
 {% enddoc %}
 {% liquid
@@ -38,5 +40,22 @@
 
   function nightly = 'modules/cx_feedback/commands/stats/ensure_nightly'
   assign out.nightly = nightly
+
+  # survey link secret (CX-60): created once when missing, never printed.
+  # Written last: a constant set in this request is not readable until the next one.
+  assign out.survey_secret = 'present'
+  function secret = 'modules/cx_feedback/helpers/survey_token/secret'
+  if secret == null
+    assign a = '' | uuid | remove: '-'
+    assign b = '' | uuid | remove: '-'
+    assign value = a | append: b
+    graphql set = 'modules/cx_feedback/constants/set', name: 'CX_FEEDBACK_SURVEY_SECRET', value: value
+    if set.errors
+      assign out.survey_secret = 'failed'
+    else
+      assign out.survey_secret = 'created'
+    endif
+    assign value = null
+  endif
   return out
 %}
