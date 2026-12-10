@@ -7,14 +7,27 @@
   assign filters = { "department_id": null, "priority": null, "status_key": null, "assignee_id": null, "q": null, "sort": null }
   assign filters.department_id = f.department_id
 
-  # status columns follow the view: the board of All open shows waiting columns, never closed ones
+  # status columns follow the view: the board of All open shows waiting columns and ends with
+  # one Closed column (Dec 2026), never Solved or Spam; closed tickets are not in the total
   function board = 'modules/support/queries/tickets/groups', member: manager, view: 'all_open', filters: filters, by: 'status', layout: 'board', expand: null
   assign categories = board.groups | map: 'status' | map: 'category'
-  assign hides_closed = true
-  if categories contains 'closed' or categories contains 'solved'
-    assign hides_closed = false
+  assign keys = board.groups | map: 'key'
+  assign last_key = keys | last
+  assign closed_last = false
+  if last_key == 'closed'
+    assign closed_last = true
   endif
-  function contract = 'modules/tests/assertions/true', contract: contract, value: hides_closed, field_name: 'closed columns hidden', object: null
+  if keys contains 'spam' or categories contains 'solved'
+    assign closed_last = false
+  endif
+  function contract = 'modules/tests/assertions/true', contract: contract, value: closed_last, field_name: 'Active board ends with Closed, no Solved or Spam', object: null
+  assign open_total = 0
+  for g in board.groups
+    if g.key != 'closed'
+      assign open_total = open_total | plus: g.total
+    endif
+  endfor
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: board.total, expected: open_total, field_name: 'Closed column not counted in the total'
   assign shows_waiting = false
   if categories contains 'pending'
     assign shows_waiting = true
