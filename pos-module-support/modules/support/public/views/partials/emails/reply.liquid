@@ -7,12 +7,18 @@
   @param {object} ticket - number, subject
   @param {string} [status_label] - The status's customer label; none shows no status line
 {% enddoc %}
+{%- comment -%}
+  sanitize's default list plus layout tables and <font>: sanitize always
+  drops style attributes, so the survey email (emails/survey) lays out its
+  stars with table/td attributes and colours its labels with <font>.
+{%- endcomment -%}
+{%- assign allowed = { "elements": ["a", "abbr", "b", "blockquote", "br", "cite", "code", "dd", "dfn", "dl", "dt", "em", "i", "h1", "h2", "h3", "h4", "h5", "h6", "img", "kbd", "li", "mark", "ol", "p", "pre", "q", "s", "samp", "small", "strike", "strong", "sub", "sup", "time", "u", "ul", "var", "table", "tbody", "tr", "td", "font"], "attributes": { "a": ["href", "title"], "abbr": ["title"], "blockquote": ["cite"], "img": ["align", "alt", "border", "height", "src", "srcset", "width"], "dfn": ["title"], "q": ["cite"], "time": ["datetime", "pubdate"], "table": ["role", "cellpadding", "cellspacing", "border", "width", "align"], "td": ["align", "valign", "colspan", "width", "height"], "font": ["color", "size", "face"] }, "add_attributes": { "a": { "rel": "nofollow" } }, "protocols": { "a": { "href": ["ftp", "http", "https", "mailto", "relative"] }, "blockquote": { "cite": ["http", "https", "relative"] }, "q": { "cite": ["http", "https", "relative"] }, "img": { "src": ["http", "https", "relative"] } } } -%}
 <!DOCTYPE html>
 <html lang="en">
   <body style="margin:0;padding:0;font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.5;color:#1f2328;">
     <div style="color:#6b7280;font-size:12px;padding:12px 16px;">{{ delimiter | raw_escape_string }}</div>
     <div style="padding:0 16px 16px;">
-      {{ body_html | sanitize }}
+      {{ body_html | sanitize: allowed }}
       {% if signature_html != blank %}
         <div style="margin-top:16px;">{{ signature_html | sanitize }}</div>
       {% endif %}

@@ -1,7 +1,9 @@
 {% doc %}
   The satisfaction survey email body (CX-63, prototype S16): greeting, the
-  closed request, the question and five star links (1–5) with the scale's
-  two ends under the first and last star. The stars are drawn here from the
+  closed request, the question and five star links (1–5, the CX amber star
+  image) with the scale's two ends under the first and last star. Only
+  table/td/img/font attributes: emails/reply sanitises the body, and
+  sanitize drops every style attribute. The stars are drawn here from the
   signed links CX returns (support_survey_invite); CX's own html is not
   printed, because it repeats the greeting and intro and loses its styling
   when sanitised. Inline CSS and a table only, so mail clients keep the
@@ -10,7 +12,6 @@
   @param {object} contact - The requester
   @param {object} department - name, from_name
   @param {object} brand - From helpers/branding
-  @param {string} [invite_html] - CX's invitation markup (not printed)
   @param {object[]} links - [{ score, url }] (http/https only)
   @param {number} cap_days - The department's cap
 {% enddoc %}
@@ -19,21 +20,23 @@
   assign sender = department.from_name | default: department.name
   assign low = 'modules/support/customer_emails.survey_low' | t
   assign high = 'modules/support/customer_emails.survey_high' | t
+  assign star_src = 'modules/support/images/survey-star.png' | asset_url
 -%}
 <p>{% if first_name != blank %}{{ 'modules/support/customer_emails.survey_greeting' | t: name: first_name | raw_escape_string }}{% else %}{{ 'modules/support/customer_emails.survey_greeting_plain' | t | raw_escape_string }}{% endif %}</p>
 <p>{{ 'modules/support/customer_emails.survey_intro' | t: number: ticket.number, subject: ticket.subject | raw_escape_string }}</p>
 <p><strong>{{ 'modules/support/customer_emails.survey_question' | t | raw_escape_string }}</strong></p>
-<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;margin:8px 0 20px;">
+<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="300">
   <tr>
     {%- for link in links -%}
       {%- assign star_label = 'modules/support/customer_emails.survey_star' | t: score: link.score -%}
-      <td align="center" style="padding:0 6px;"><a href="{{ link.url | raw_escape_string }}" title="{{ star_label | raw_escape_string }}" aria-label="{{ star_label | raw_escape_string }}" style="display:block;width:44px;font-size:40px;line-height:44px;color:#f5b301;text-decoration:none;">&#9733;</a></td>
+      <td align="center" valign="middle" width="60" height="56"><a href="{{ link.url | raw_escape_string }}" title="{{ star_label | raw_escape_string }}"><img src="{{ star_src | raw_escape_string }}" width="44" height="44" border="0" alt="{{ star_label | raw_escape_string }}"></a></td>
     {%- endfor -%}
   </tr>
   <tr>
-    <td colspan="2" align="left" style="padding:4px 6px 0;font-size:13px;line-height:18px;color:#6b7280;white-space:nowrap;">{{ low | raw_escape_string }}</td>
-    <td style="padding:0;"></td>
-    <td colspan="2" align="right" style="padding:4px 6px 0;font-size:13px;line-height:18px;color:#6b7280;white-space:nowrap;">{{ high | raw_escape_string }}</td>
+    <td colspan="2" align="left" valign="top" width="120"><font color="#6b7280" size="2">{{ low | raw_escape_string }}</font></td>
+    <td width="60"></td>
+    <td colspan="2" align="right" valign="top" width="120"><font color="#6b7280" size="2">{{ high | raw_escape_string }}</font></td>
   </tr>
 </table>
+<br>
 <p style="color:#6b7280;font-size:13px;">{{ sender | raw_escape_string }} · {{ brand.support_email_name | raw_escape_string }}<br>{{ 'modules/support/customer_emails.survey_footer' | t: days: cap_days | raw_escape_string }}</p>
