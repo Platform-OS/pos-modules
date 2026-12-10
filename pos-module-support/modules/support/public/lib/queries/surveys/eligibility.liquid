@@ -1,0 +1,99 @@
+{% doc %}
+  Decides whether a closed ticket gets the department's CX survey (CX-63,
+  Technical PRD §4.4). Reads nothing itself: the caller passes the loaded
+  records. Checks in this order: the department sends a survey and CX
+  offers it live; the ticket is not merged and not from a CX review; the
+  department is not quiet; the contact has an address and is neither
+  blocked nor bounced; an agent replied at least once; (schedule) the ticket
+  has no survey yet; the contact was not surveyed within the department's
+  cap. At send time the ticket must still be scheduled and closed (not
+  spam). Returns { eligible, reason }.
+  @param {object} ticket - The ticket
+  @param {string} status_key - The ticket's status key
+  @param {object} department - The ticket's department
+  @param {object} [contact] - The requester contact
+  @param {object} options - From queries/cx/survey_options
+  @param {string} phase - schedule | send
+  @param [now] - The time to compare the cap with; default now
+{% enddoc %}
+{% liquid
+  assign result = { "eligible": false, "reason": null }
+
+  if phase == 'send'
+    if ticket.survey_state != 'scheduled'
+      assign result.reason = 'not_scheduled'
+      return result
+    endif
+    if ticket.category != 'closed'
+      assign result.reason = 'reopened'
+      return result
+    endif
+  endif
+  if status_key == 'spam'
+    assign result.reason = 'spam'
+    return result
+  endif
+
+  if department.survey_enabled != true
+    assign result.reason = 'not_enabled'
+    return result
+  endif
+  assign survey = null
+  if department.survey_id != blank
+    assign survey = options.by_id[department.survey_id]
+  endif
+  if survey == blank
+    assign result.reason = 'survey_unavailable'
+    return result
+  endif
+  if survey.status != 'live'
+    assign result.reason = 'survey_closed'
+    return result
+  endif
+  if ticket.merged_into_id != blank
+    assign result.reason = 'merged'
+    return result
+  endif
+  if ticket.channel == 'cx_review'
+    assign result.reason = 'cx_review'
+    return result
+  endif
+  if department.quiet
+    assign result.reason = 'quiet_department'
+    return result
+  endif
+  if contact == blank or contact.emails.first == blank
+    assign result.reason = 'no_email'
+    return result
+  endif
+  if contact.blocked
+    assign result.reason = 'contact_blocked'
+    return result
+  endif
+  if contact.bounced
+    assign result.reason = 'contact_bounced'
+    return result
+  endif
+  if ticket.first_replied_at == blank and ticket.last_agent_reply_at == blank
+    assign result.reason = 'no_agent_reply'
+    return result
+  endif
+  # a ticket skipped earlier may get one after a later close; one that was
+  # scheduled, sent or answered never gets a second
+  if phase != 'send' and ticket.survey_state != blank and ticket.survey_state != 'skipped'
+    assign result.reason = 'already_surveyed'
+    return result
+  endif
+  if contact.last_surveyed_at != blank
+    assign cap = department.survey_cap_days | default: 30 | plus: 0
+    assign now_s = now | default: 'now' | to_time | strftime: '%s' | plus: 0
+    assign next_s = contact.last_surveyed_at | add_to_time: cap, 'd' | strftime: '%s' | plus: 0
+    if next_s > now_s
+      assign result.reason = 'cap'
+      return result
+    endif
+  endif
+
+  assign result.eligible = true
+  return result
+%}

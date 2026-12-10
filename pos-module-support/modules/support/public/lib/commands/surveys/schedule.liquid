@@ -1,0 +1,39 @@
+{% doc %}
+  Runs when a ticket reaches a closed status (CX-63): checks eligibility
+  (queries/surveys/eligibility) and either schedules the department's
+  survey (survey_state scheduled, activity survey_scheduled, delayed job
+  commands/surveys/send after the department's delay) or records why not
+  (survey_state skipped, survey_skip_reason, activity survey_skipped).
+  Spam and a ticket that already has a survey are left alone. Returns
+  scheduled | skipped:<reason> | ignored.
+  @param {string} ticket_id - The ticket
+{% enddoc %}
+{% liquid
+  function data = 'modules/support/queries/surveys/ticket_context', ticket_id: ticket_id
+  if data == blank or data.ticket.category != 'closed' or data.status_key == 'spam'
+    return 'ignored'
+  endif
+  # with CX absent nothing happens and nothing is recorded
+  if data.options.list.size == 0 or data.department.survey_enabled != true
+    return 'ignored'
+  endif
+  function check = 'modules/support/queries/surveys/eligibility', ticket: data.ticket, status_key: data.status_key, department: data.department, contact: data.contact, options: data.options, phase: 'schedule', now: null
+  if check.reason == 'already_surveyed'
+    return 'ignored'
+  endif
+  if check.eligible != true
+    assign values = { "survey_state": "skipped", "survey_skip_reason": null }
+    assign values.survey_skip_reason = check.reason
+    function _ = 'modules/support/commands/tickets/set_survey', ticket: data.ticket, values: values, event_type: 'survey_skipped', to_value: check.reason, reason: null
+    assign outcome = 'skipped:' | append: check.reason
+    return outcome
+  endif
+
+  assign delay = data.department.survey_delay_minutes | default: 0 | plus: 0
+  assign delay_text = delay | append: ''
+  assign values = { "survey_state": "scheduled", "survey_skip_reason": null, "survey_id": null }
+  assign values.survey_id = data.department.survey_id
+  function _ = 'modules/support/commands/tickets/set_survey', ticket: data.ticket, values: values, event_type: 'survey_scheduled', to_value: data.department.survey_id, reason: delay_text
+  background _ = 'modules/support/commands/surveys/send', ticket_id: data.ticket.id, delay: delay, source_name: 'support_survey_send', priority: 'default'
+  return 'scheduled'
+%}

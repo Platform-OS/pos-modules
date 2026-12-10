@@ -1,0 +1,21 @@
+{% doc %}
+  Stores the ticket's survey fields (survey_state, survey_skip_reason,
+  survey_id, survey_sent_at, survey_url and, from CX-64, the answer) and
+  logs the activity row when an event type is given. Does not touch
+  last_activity_at: a survey is not work on the ticket. Returns the ticket
+  with the values merged in.
+  @param {object} ticket - The loaded ticket
+  @param {object} values - Survey properties to write
+  @param {string} [event_type] - survey_scheduled | survey_skipped | survey_answered | …
+  @param [to_value] - The event's to_value
+  @param {string} [reason] - The event's reason
+{% enddoc %}
+{% liquid
+  function props = 'modules/support/helpers/props', values: values
+  graphql r = 'modules/support/records/update', id: ticket.id, properties: props
+  if event_type != blank
+    function _ = 'modules/support/commands/ticket_events/log', ticket_id: ticket.id, actor_type: 'system', actor_id: null, event_type: event_type, from_value: null, to_value: to_value, reason: reason
+  endif
+  assign saved = ticket | hash_merge: values
+  return saved
+%}

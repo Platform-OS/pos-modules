@@ -4,17 +4,25 @@
   then delivers it with Auto-Submitted headers. Never counts as an agent
   reply for the SLA. Returns the message.
   @param {object} ticket - The ticket
-  @param {string} kind - acknowledgement | confirmation
+  @param {string} kind - acknowledgement | confirmation | survey
   @param {string} body_html - Rendered body
+  @param {string} [subject] - The email's own subject, used as is (no "Re:" and ticket tag); default: the threaded reply subject
+  @param {object} [details] - Extra values kept in the message's event_payload (the survey's name and recipient)
 {% enddoc %}
 {% liquid
   assign values = { "author_type": "system", "visibility": "public", "channel": "email", "kind": "status_update", "delivery_state": "queued" }
   assign values.ticket_id = ticket.id
   assign values.body_html = body_html
   assign values.body_text = body_html | replace_regex: '<(br|/p|/div|/li)[^>]*>', ' ', 'i' | strip_html | strip
-  assign values.subject = ticket.subject
+  assign values.subject = subject | default: ticket.subject
   assign payload = { "kind": null }
+  if details != blank
+    assign payload = details | deep_clone
+  endif
   assign payload.kind = kind
+  if subject != blank
+    assign payload.subject = subject
+  endif
   assign values.event_payload = payload | json
   function props = 'modules/support/helpers/props', values: values
   graphql r = 'modules/support/records/create_one', table: 'modules/support/message', properties: props

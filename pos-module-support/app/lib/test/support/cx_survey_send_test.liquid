@@ -1,0 +1,222 @@
+{% doc %}
+  @param {object} contract - The test contract object
+{% enddoc %}
+{% liquid
+  # CX-63: survey after close. CX is faked by the example app's
+  # hook_support_survey_options / hook_support_survey_invite (cx_fake.on).
+
+  # --- eligibility truth table (plain records, no data) ---
+  assign live = { "id": "s1", "name": "Support feedback", "status": "live" }
+  assign closed_survey = { "id": "s2", "name": "Old", "status": "closed" }
+  assign options = { "list": [], "by_id": {} }
+  assign options.by_id.s1 = live
+  assign options.by_id.s2 = closed_survey
+  assign department = { "survey_enabled": true, "survey_id": "s1", "quiet": false, "survey_cap_days": 30 }
+  assign ticket = { "category": "closed", "channel": "email", "first_replied_at": "2026-12-01T10:00:00Z", "merged_into_id": null, "survey_state": null }
+  assign contact = { "emails": ["a@example.com"], "blocked": false, "bounced": false, "last_surveyed_at": null }
+
+  function r = 'modules/support/queries/surveys/eligibility', ticket: ticket, status_key: 'closed', department: department, contact: contact, options: options, phase: 'schedule', now: null
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: r.eligible, expected: true, field_name: 'base case eligible'
+
+  function r = 'modules/support/queries/surveys/eligibility', ticket: ticket, status_key: 'spam', department: department, contact: contact, options: options, phase: 'schedule', now: null
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: r.reason, expected: 'spam', field_name: 'spam'
+
+  assign d = department | deep_clone
+  assign d.survey_enabled = false
+  function r = 'modules/support/queries/surveys/eligibility', ticket: ticket, status_key: 'closed', department: d, contact: contact, options: options, phase: 'schedule', now: null
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: r.reason, expected: 'not_enabled', field_name: 'department not enabled'
+
+  assign d = department | deep_clone
+  assign d.survey_id = 'gone'
+  function r = 'modules/support/queries/surveys/eligibility', ticket: ticket, status_key: 'closed', department: d, contact: contact, options: options, phase: 'schedule', now: null
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: r.reason, expected: 'survey_unavailable', field_name: 'survey not offered'
+
+  assign d = department | deep_clone
+  assign d.survey_id = 's2'
+  function r = 'modules/support/queries/surveys/eligibility', ticket: ticket, status_key: 'closed', department: d, contact: contact, options: options, phase: 'schedule', now: null
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: r.reason, expected: 'survey_closed', field_name: 'survey closed'
+
+  assign t = ticket | deep_clone
+  assign t.merged_into_id = 'x'
+  assign d = department | deep_clone
+  assign d.quiet = true
+  function r = 'modules/support/queries/surveys/eligibility', ticket: t, status_key: 'closed', department: d, contact: contact, options: options, phase: 'schedule', now: null
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: r.reason, expected: 'merged', field_name: 'merged (checked before quiet)'
+
+  assign t = ticket | deep_clone
+  assign t.channel = 'cx_review'
+  function r = 'modules/support/queries/surveys/eligibility', ticket: t, status_key: 'closed', department: department, contact: contact, options: options, phase: 'schedule', now: null
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: r.reason, expected: 'cx_review', field_name: 'ticket from a CX review'
+
+  function r = 'modules/support/queries/surveys/eligibility', ticket: ticket, status_key: 'closed', department: d, contact: contact, options: options, phase: 'schedule', now: null
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: r.reason, expected: 'quiet_department', field_name: 'quiet department'
+
+  function r = 'modules/support/queries/surveys/eligibility', ticket: ticket, status_key: 'closed', department: department, contact: null, options: options, phase: 'schedule', now: null
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: r.reason, expected: 'no_email', field_name: 'no contact address'
+
+  assign c = contact | deep_clone
+  assign c.blocked = true
+  function r = 'modules/support/queries/surveys/eligibility', ticket: ticket, status_key: 'closed', department: department, contact: c, options: options, phase: 'schedule', now: null
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: r.reason, expected: 'contact_blocked', field_name: 'blocked contact'
+
+  assign c = contact | deep_clone
+  assign c.bounced = true
+  function r = 'modules/support/queries/surveys/eligibility', ticket: ticket, status_key: 'closed', department: department, contact: c, options: options, phase: 'schedule', now: null
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: r.reason, expected: 'contact_bounced', field_name: 'bounced contact'
+
+  assign t = ticket | deep_clone
+  assign t.first_replied_at = null
+  function r = 'modules/support/queries/surveys/eligibility', ticket: t, status_key: 'closed', department: department, contact: contact, options: options, phase: 'schedule', now: null
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: r.reason, expected: 'no_agent_reply', field_name: 'no agent reply'
+
+  assign t = ticket | deep_clone
+  assign t.survey_state = 'sent'
+  function r = 'modules/support/queries/surveys/eligibility', ticket: t, status_key: 'closed', department: department, contact: contact, options: options, phase: 'schedule', now: null
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: r.reason, expected: 'already_surveyed', field_name: 'already surveyed'
+  assign t.survey_state = 'skipped'
+  function r = 'modules/support/queries/surveys/eligibility', ticket: t, status_key: 'closed', department: department, contact: contact, options: options, phase: 'schedule', now: null
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: r.eligible, expected: true, field_name: 'skipped earlier may be surveyed on a later close'
+
+  # cap: surveyed 10 days ago
+  assign c = contact | deep_clone
+  assign c.last_surveyed_at = 'now' | add_to_time: -10, 'd'
+  function r = 'modules/support/queries/surveys/eligibility', ticket: ticket, status_key: 'closed', department: department, contact: c, options: options, phase: 'schedule', now: null
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: r.reason, expected: 'cap', field_name: 'within a 30-day cap'
+  assign d = department | deep_clone
+  assign d.survey_cap_days = 7
+  function r = 'modules/support/queries/surveys/eligibility', ticket: ticket, status_key: 'closed', department: d, contact: c, options: options, phase: 'schedule', now: null
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: r.eligible, expected: true, field_name: 'past a 7-day cap'
+
+  # send phase
+  function r = 'modules/support/queries/surveys/eligibility', ticket: ticket, status_key: 'closed', department: department, contact: contact, options: options, phase: 'send', now: null
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: r.reason, expected: 'not_scheduled', field_name: 'send: not scheduled'
+  assign t = ticket | deep_clone
+  assign t.survey_state = 'scheduled'
+  function r = 'modules/support/queries/surveys/eligibility', ticket: t, status_key: 'closed', department: department, contact: contact, options: options, phase: 'send', now: null
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: r.eligible, expected: true, field_name: 'send: scheduled and closed'
+  assign t.category = 'open'
+  function r = 'modules/support/queries/surveys/eligibility', ticket: t, status_key: 'progress', department: department, contact: contact, options: options, phase: 'send', now: null
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: r.reason, expected: 'reopened', field_name: 'send: reopened'
+
+  # --- commands on a real ticket (the quiet fixture department) ---
+  function f = 'support_test_helpers/ticket_fixture', label: 'cxsend'
+  graphql dep = 'modules/support/departments/search', id: f.department_id, limit: 1
+  assign fixture_department = dep.records.results.first
+  function closed = 'modules/support/commands/tickets/change_status', ticket: f.ticket, status_key: 'closed', actor: f.actor
+
+  # without CX: nothing happens
+  function outcome = 'modules/support/commands/surveys/schedule', ticket_id: f.ticket.id
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: outcome, expected: 'ignored', field_name: 'no CX: ignored'
+
+  assign on = true
+  export on, namespace: 'cx_fake'
+  assign table_options = options
+  assign options = null
+  export options, namespace: 'support_survey_options'
+  assign survey_props = { "survey_enabled": true, "survey_id": "fake-survey-live", "survey_delay_minutes": 0, "survey_cap_days": 30 }
+  function props = 'modules/support/helpers/props', values: survey_props
+  graphql u = 'modules/support/records/update', id: f.department_id, properties: props
+
+  function outcome = 'modules/support/commands/surveys/schedule', ticket_id: f.ticket.id
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: outcome, expected: 'skipped:quiet_department', field_name: 'quiet department skipped'
+  function ticket = 'modules/support/queries/tickets/find', id: f.ticket.id, number: null, member: null
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: ticket.survey_state, expected: 'skipped', field_name: 'state skipped'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: ticket.survey_skip_reason, expected: 'quiet_department', field_name: 'skip reason stored'
+  graphql ev = 'modules/support/records/find_by', table: 'modules/support/ticket_event', name: 'ticket_id', value: f.ticket.id, limit: 100
+  assign skipped_events = 0
+  for e in ev.records.results
+    if e.properties.event_type == 'survey_skipped'
+      assign skipped_events = skipped_events | plus: 1
+    endif
+  endfor
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: skipped_events, expected: 1, field_name: 'survey_skipped logged'
+
+  # reopened during the delay: send re-checks and skips
+  assign values = { "survey_state": "scheduled", "survey_skip_reason": null }
+  function _ = 'modules/support/commands/tickets/set_survey', ticket: ticket, values: values, event_type: null, to_value: null, reason: null
+  function reopened = 'modules/support/commands/tickets/change_status', ticket: ticket, status_key: 'progress', actor: f.actor
+  function outcome = 'modules/support/commands/surveys/send', ticket_id: f.ticket.id
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: outcome, expected: 'skipped:reopened', field_name: 'reopened during the delay: not sent'
+  function outcome = 'modules/support/commands/surveys/send', ticket_id: f.ticket.id
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: outcome, expected: 'ignored', field_name: 'a second job does nothing'
+
+  # the send itself (eligibility is the caller's)
+  function closed = 'modules/support/commands/tickets/change_status', ticket: reopened.ticket, status_key: 'closed', actor: f.actor
+  function ticket = 'modules/support/queries/tickets/find', id: f.ticket.id, number: null, member: null
+  graphql c = 'modules/support/contacts/search', id: ticket.requester_id, limit: 1
+  assign requester = c.records.results.first
+  assign invite_valid = false
+  export invite_valid, namespace: 'cx_fake'
+  function outcome = 'modules/support/commands/surveys/deliver', ticket: ticket, department: fixture_department, contact: requester, survey: live
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: outcome, expected: 'skipped:invite_failed', field_name: 'invalid invitation skipped'
+  assign invite_valid = true
+  export invite_valid, namespace: 'cx_fake'
+  function outcome = 'modules/support/commands/surveys/deliver', ticket: ticket, department: fixture_department, contact: requester, survey: live
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: outcome, expected: 'sent', field_name: 'sent'
+  assign sent_params = context.exports.cx_fake.invite_params
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: sent_params.external_id, expected: ticket.id, field_name: 'external_id is the ticket id'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: sent_params.survey_id, expected: 's1', field_name: 'survey_id'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: sent_params.recipient.email, expected: requester.emails.first, field_name: 'recipient email'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: sent_params.properties.department, expected: fixture_department.name, field_name: 'department property'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: sent_params.properties.priority, expected: ticket.priority, field_name: 'priority property'
+  assign sla_type = sent_params.properties.sla_met | type_of
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: sla_type, expected: 'Boolean', field_name: 'sla_met is a boolean'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: sent_params.context.ticket_number, expected: ticket.number, field_name: 'ticket number in context'
+
+  function ticket = 'modules/support/queries/tickets/find', id: f.ticket.id, number: null, member: null
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: ticket.survey_state, expected: 'sent', field_name: 'state sent'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: ticket.survey_url, expected: 'https://cx.example.com/r/tok123', field_name: 'survey_url from the first link'
+  function contract = 'modules/tests/assertions/presence', contract: contract, field_name: 'survey_sent_at', object: ticket
+  graphql c = 'modules/support/contacts/search', id: ticket.requester_id, limit: 1
+  assign requester = c.records.results.first
+  function contract = 'modules/tests/assertions/presence', contract: contract, field_name: 'last_surveyed_at', object: requester
+
+  graphql m = 'modules/support/messages/search', ticket_id: ticket.id, visibility: 'public', limit: 20
+  assign survey_message = null
+  for message in m.records.results
+    if message.event_payload.kind == 'survey'
+      assign survey_message = message
+    endif
+  endfor
+  assign expected_subject = 'How did we do on #' | append: ticket.number | append: '?'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: survey_message.event_payload.subject, expected: expected_subject, field_name: 'subject'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: survey_message.author_type, expected: 'system', field_name: 'stored as a system message'
+  assign has_link = false
+  if survey_message.body_html contains 'https://cx.example.com/r/tok123?score=5'
+    assign has_link = true
+  endif
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: has_link, expected: true, field_name: 'body has the CX link'
+  assign unsafe = false
+  if survey_message.body_html contains '<script' or survey_message.body_html contains 'onclick'
+    assign unsafe = true
+  endif
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: unsafe, expected: false, field_name: 'CX markup sanitised'
+  assign has_cap = false
+  if survey_message.body_html contains 'at most once every 30 days'
+    assign has_cap = true
+  endif
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: has_cap, expected: true, field_name: 'footer names the cap'
+  graphql ev = 'modules/support/records/find_by', table: 'modules/support/ticket_event', name: 'ticket_id', value: f.ticket.id, limit: 100
+  assign sent_events = 0
+  for e in ev.records.results
+    if e.properties.event_type == 'survey_sent'
+      assign sent_events = sent_events | plus: 1
+    endif
+  endfor
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: sent_events, expected: 1, field_name: 'survey_sent logged'
+
+  # the cap counts per contact: the same requester on another ticket
+  assign other = ticket | deep_clone
+  assign other.survey_state = null
+  assign other.first_replied_at = '2026-12-01T10:00:00Z'
+  assign loud = department | deep_clone
+  function r = 'modules/support/queries/surveys/eligibility', ticket: other, status_key: 'closed', department: loud, contact: requester, options: table_options, phase: 'schedule', now: null
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: r.reason, expected: 'cap', field_name: 'same contact within the cap'
+
+  # reset
+  assign survey_props = { "survey_enabled": false, "survey_id": null, "survey_delay_minutes": 0, "survey_cap_days": 30 }
+  function props = 'modules/support/helpers/props', values: survey_props
+  graphql u = 'modules/support/records/update', id: f.department_id, properties: props
+  assign on = false
+  export on, namespace: 'cx_fake'
+%}

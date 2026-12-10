@@ -1,0 +1,30 @@
+{% doc %}
+  Test double for pos-module-cx-feedback's side of support_survey_invite
+  (example app only, never distributed). It answers nothing unless a unit
+  test turned it on in the same request (context.exports.cx_fake.on); then
+  it keeps the params it got (cx_fake.invite_params) and answers five links
+  (cx_fake.invite_valid false makes it answer an invalid result).
+  @param {object} params - { survey_id, external_id, recipient, properties, context, brand }
+{% enddoc %}
+{% liquid
+  if context.exports.cx_fake.on != true
+    return null
+  endif
+  assign invite_params = params
+  export invite_params, namespace: 'cx_fake'
+  assign answer = { "valid": true, "links": [], "html": null, "text": "Rate us", "expires_at": "2027-01-10T00:00:00Z", "errors": {} }
+  if context.exports.cx_fake.invite_valid == false
+    assign answer.valid = false
+    return answer
+  endif
+  assign html = '<p>'
+  for score in (1..5)
+    assign link = { "score": null, "url": null }
+    assign link.score = score
+    assign link.url = 'https://cx.example.com/r/tok123?score=' | append: score
+    assign answer.links << link
+    assign html = html | append: '<a href="' | append: link.url | append: '" style="font-weight:700" onclick="alert(1)">' | append: score | append: '</a> '
+  endfor
+  assign answer.html = html | append: '<script>alert(1)</script></p>'
+  return answer
+%}

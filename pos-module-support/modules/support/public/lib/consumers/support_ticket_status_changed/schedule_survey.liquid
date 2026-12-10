@@ -1,0 +1,17 @@
+---
+metadata:
+  priority: default
+  max_attempts: 3
+---
+{% doc %}
+  CX-63: a ticket reaching a closed status (not spam) gets the department's
+  survey when eligible (commands/surveys/schedule).
+  @param {object} event - support_ticket_status_changed
+{% enddoc %}
+{% liquid
+  function statuses = 'modules/support/queries/statuses/all'
+  assign status = statuses.by_key[event.to_value]
+  if status.category == 'closed' and status.key != 'spam'
+    function _ = 'modules/support/commands/surveys/schedule', ticket_id: event.ticket_id
+  endif
+%}

@@ -1,0 +1,28 @@
+{% doc %}
+  The delayed job behind a scheduled survey (CX-63): checks eligibility
+  again (a ticket reopened or marked spam during the delay, a survey closed
+  in CX, a contact blocked meanwhile: survey_state skipped with the reason)
+  and, when still eligible, sends it (commands/surveys/deliver). A ticket
+  no longer scheduled is left alone. Returns sent | skipped:<reason> | ignored.
+  @param {string} ticket_id - The ticket
+{% enddoc %}
+{% liquid
+  function data = 'modules/support/queries/surveys/ticket_context', ticket_id: ticket_id
+  if data == blank
+    return 'ignored'
+  endif
+  function check = 'modules/support/queries/surveys/eligibility', ticket: data.ticket, status_key: data.status_key, department: data.department, contact: data.contact, options: data.options, phase: 'send', now: null
+  if check.reason == 'not_scheduled'
+    return 'ignored'
+  endif
+  if check.eligible != true
+    assign values = { "survey_state": "skipped", "survey_skip_reason": null }
+    assign values.survey_skip_reason = check.reason
+    function _ = 'modules/support/commands/tickets/set_survey', ticket: data.ticket, values: values, event_type: 'survey_skipped', to_value: check.reason, reason: null
+    assign outcome = 'skipped:' | append: check.reason
+    return outcome
+  endif
+  assign survey = data.options.by_id[data.department.survey_id]
+  function sent = 'modules/support/commands/surveys/deliver', ticket: data.ticket, department: data.department, contact: data.contact, survey: survey
+  return sent
+%}

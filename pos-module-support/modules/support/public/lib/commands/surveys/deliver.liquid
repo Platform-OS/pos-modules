@@ -1,0 +1,91 @@
+{% doc %}
+  Sends a closed ticket's survey (CX-63): asks CX for the invitation
+  (support_survey_invite), renders emails/survey with the department's
+  name, From address and branding, stores and sends it through
+  messages/send_system (kind survey, subject "How did we do on #N?";
+  activity survey_sent), then marks the ticket sent (survey_sent_at,
+  survey_url) and the contact surveyed (last_surveyed_at). CX answering
+  nothing or invalid skips it (invite_failed). Eligibility is the caller's
+  (commands/surveys/send). Returns sent | skipped:invite_failed.
+  @param {object} ticket - The ticket
+  @param {object} department - Its department
+  @param {object} contact - The requester contact
+  @param {object} survey - { id, name, status } from queries/cx/survey_options
+{% enddoc %}
+{% liquid
+  function brand = 'modules/support/helpers/branding'
+  function person = 'modules/support/queries/team_members/person', profile_id: ticket.assignee_id
+  assign agent = null
+  if person
+    assign full_name = person.first_name | append: ' ' | append: person.last_name | strip
+    assign agent = person.name | default: full_name | default: person.email
+  endif
+  function categories = 'modules/support/queries/ticket_categories/all'
+  assign category = null
+  if ticket.ticket_category != blank
+    assign category = categories.by_key[ticket.ticket_category].label | default: ticket.ticket_category
+  endif
+  assign sla_met = true
+  if ticket.sla_state == 'missed' or ticket.sla_state == 'overdue'
+    assign sla_met = false
+  endif
+
+  assign params = { "survey_id": null, "external_id": null, "recipient": {}, "properties": {}, "context": {}, "brand": {} }
+  assign params.survey_id = survey.id
+  assign params.external_id = ticket.id
+  assign params.recipient.email = contact.emails.first
+  assign params.recipient.name = contact.name
+  assign params.properties.department = department.name
+  assign params.properties.agent = agent
+  assign params.properties.category = category
+  assign params.properties.priority = ticket.priority
+  assign params.properties.sla_met = sla_met
+  assign params.context.ticket_number = ticket.number
+  assign params.context.subject = ticket.subject
+  assign params.brand.name = department.from_name | default: brand.support_email_name
+  function results = 'modules/core/commands/hook/fire', hook: 'support_survey_invite', params: params, merge_to_object: false
+  assign invite = null
+  for item in results
+    if item.valid and item.links.size > 0
+      assign invite = item
+      break
+    endif
+  endfor
+  if invite == blank
+    assign values = { "survey_state": "skipped", "survey_skip_reason": "invite_failed" }
+    function _ = 'modules/support/commands/tickets/set_survey', ticket: ticket, values: values, event_type: 'survey_skipped', to_value: 'invite_failed', reason: null
+    assign outcome = 'skipped:invite_failed'
+    return outcome
+  endif
+
+  assign links = []
+  for link in invite.links
+    assign url_ok = link.url | append: '' | matches: '\Ahttps?://[^\s"<>]+\z'
+    if url_ok
+      assign links << link
+    endif
+  endfor
+  assign cap = department.survey_cap_days | default: 30
+  capture body_html
+    render 'modules/support/emails/survey', ticket: ticket, contact: contact, department: department, brand: brand, invite_html: invite.html, links: links, cap_days: cap
+  endcapture
+  assign subject = 'modules/support/customer_emails.survey_subject' | t: number: ticket.number
+  assign details = { "survey_id": null, "survey_name": null, "recipient": null }
+  assign details.survey_id = survey.id
+  assign details.survey_name = survey.name
+  assign details.recipient = contact.emails.first
+  function message = 'modules/support/commands/messages/send_system', ticket: ticket, kind: 'survey', body_html: body_html, subject: subject, details: details
+
+  assign now = 'now' | to_time
+  assign survey_url = links.first.url | default: invite.links.first.url | split: '?' | first
+  assign values = { "survey_state": "sent", "survey_skip_reason": null, "survey_id": null, "survey_sent_at": null, "survey_url": null }
+  assign values.survey_id = survey.id
+  assign values.survey_sent_at = now
+  assign values.survey_url = survey_url
+  function _ = 'modules/support/commands/tickets/set_survey', ticket: ticket, values: values, event_type: null, to_value: null, reason: null
+  assign contact_values = { "last_surveyed_at": null }
+  assign contact_values.last_surveyed_at = now
+  function props = 'modules/support/helpers/props', values: contact_values
+  graphql r = 'modules/support/records/update', id: contact.id, properties: props
+  return 'sent'
+%}

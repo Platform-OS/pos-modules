@@ -1,0 +1,30 @@
+{% doc %}
+  Loads what the survey commands need for one ticket (system code, no
+  member scope): { ticket, status_key, department, contact, options }, or
+  null when the ticket does not exist.
+  @param {string} ticket_id - The ticket
+{% enddoc %}
+{% liquid
+  if ticket_id == blank
+    return null
+  endif
+  function ticket = 'modules/support/queries/tickets/find', id: ticket_id, number: null, member: null
+  if ticket == blank
+    return null
+  endif
+  assign data = { "ticket": null, "status_key": null, "department": null, "contact": null, "options": null }
+  assign data.ticket = ticket
+  function statuses = 'modules/support/queries/statuses/all'
+  assign data.status_key = statuses.by_id[ticket.status_id].key
+  if ticket.department_id != blank
+    graphql d = 'modules/support/departments/search', id: ticket.department_id, limit: 1
+    assign data.department = d.records.results.first
+  endif
+  if ticket.requester_id != blank
+    graphql c = 'modules/support/contacts/search', id: ticket.requester_id, limit: 1
+    assign data.contact = c.records.results.first
+  endif
+  function options = 'modules/support/queries/cx/survey_options'
+  assign data.options = options
+  return data
+%}
