@@ -54,4 +54,24 @@ description: Work with the platformOS cx_feedback module — sync host reviews, 
    `commands/tickets/evaluate_rules` (first enabled match, ≤ 7 days, background `rule_job`).
 7. Never read or log the constant `modules/cx_feedback/ANTHROPIC_API_KEY` outside the client.
    The survey secret `CX_FEEDBACK_SURVEY_SECRET` is read only by `helpers/survey_token/secret`.
+8. The seven hooks with Support Desk (core `hook/fire`; neither module depends on the other; an
+   empty result = the other module is absent):
+   - `cx_feedback_ticket_options` (CX fires, Support implements): none → `{ departments: [{id,
+     name}], priorities: ["p0".."p3"], categories: [{key, label}], default_department_id }`.
+   - `cx_feedback_ticket_create` (CX → Support): `{ review, survey: {id, key, name},
+     department_id, priority, category, rule: {id, name} | null, actor: {type, id, name} }` →
+     `{ valid, ticket_id, number, status_label, status_category, url, errors }`.
+   - `cx_feedback_response_saved` (CX → Support): `{ survey_id, survey_name, external_id, score,
+     comment, topics: [{name, sentiment}] | null, url, answered_at }` → nil.
+   - `support_survey_options` (Support fires, CX implements): none → `[{ id, name, status,
+     closed }]` (live + closed native surveys) or nil when there is none.
+   - `support_survey_invite` (Support → CX): `{ survey_id, external_id, recipient: {email, name},
+     properties: {department, agent, category, priority, sla_met}, context: {ticket_number,
+     subject}, brand: {name} }` → `{ valid, links: [{score, url}], html, text, expires_at, errors }`.
+   - `support_ticket_link_changed` (Support → CX): `{ ticket_id, number, status_label,
+     status_category, cx_review_id, url }` → nil.
+   - `support_contact_feedback` (Support → CX): `{ email }` → `{ average, count, last_at }`, nil
+     for a user `hook_cx_feedback_can_access` refuses or when there are no reviews.
+   Without Support: no ticket UI, no rule evaluation. Without CX, Support hides the department
+   survey settings and the requester's CX score and sends no surveys.
 See README.md for the full contract.

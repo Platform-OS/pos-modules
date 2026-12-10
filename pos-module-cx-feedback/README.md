@@ -11,7 +11,9 @@ key**. Only the comment text is sent. Default model: `claude-haiku-5-5` (about $
 
 - Dependencies: `core`, `common-styling`. Dev: `tests`.
 - Access: decided by the host through a hook; denied requests get 404.
-- Status: backend (CX-00 – CX-10) and UI pages (CX-11 – CX-16) complete; host integration in CX-17; surveys data model (CX-47).
+- Status: backend (CX-00 – CX-10) and UI pages (CX-11 – CX-16) complete; host integration in CX-17;
+  surveys, survey invites and the answer page, and the Support Desk integration (iteration 3,
+  CX-47 – CX-61; see "Support Desk integration").
 
 ## Install
 
@@ -186,6 +188,7 @@ Message Batches API (50% price, polled every 5 minutes). Progress: `settings.bac
 | `default_survey_id` | – | The survey pages and stats read when none is given (CX-47) |
 | `app_url` | – | Optional origin + path prefix of the CX pages (e.g. `https://host/app/backoffice`) for review links sent to Support Desk from background jobs (CX-57) |
 | `surveys_v1` | – | Surveys migration state |
+| `support_starter_topics` | – | When and by whom the Support starter topics were added (CX-54) |
 
 The API key is the constant `modules/cx_feedback/ANTHROPIC_API_KEY`, never a setting.
 
@@ -365,7 +368,8 @@ agent, category, priority, sla_met }, context: { ticket_number, subject }, brand
 are sent (draft, closed, imported and unknown surveys are refused). The invite (recipient,
 properties, context, brand) is stored in `cx_survey_invite`, one row per (survey, ticket): a new
 invite for the same ticket updates it (same key, new expiry). The five links are
-`https://<host>/cx/s/<token>?r=1` … `?r=5`. The HTML is inline-styled, uses links only (no form),
+`https://<host>/cx/s/<token>?r=1` … `?r=5`, where `<token>` is `<payload>.<signature>`
+(below). The HTML is inline-styled, uses links only (no form),
 and escapes every text (greeting, ticket subject, question, labels); `text` is the plain-text
 version. Support adds the header, branding and footer.
 
@@ -392,7 +396,9 @@ selected, an optional comment (≤ 2,000 characters, enforced server-side) and *
 the score buttons change the score. POST checks the authenticity token and the same signed
 token, saves, and redirects (Send → thank-you state `?thanks=1`, score → `?changed=1`). Invalid
 links get 404, expired links and closed surveys 410 (friendly pages), more than 20 requests a
-minute per session (session counter) or per invite (`cx_survey_invite.rate_*`) 429. Texts are in
+minute per session (session counter) or per invite (`cx_survey_invite.rate_*`) 429. An answer that
+cannot be saved (invalid score, comment over 2,000 characters) answers 422 with the form again; a
+POST with a bad authenticity token answers 422 with a "session expired" state. Texts are in
 `translations/en/survey_answer.yml`. Note: the router treats `.<signature>` as a format suffix,
 so the pages read the token from the path, not `params.token`.
 
@@ -454,18 +460,46 @@ empty hook result means the other module is not installed. The hook names are th
 | `cx_feedback_ticket_options` | CX → Support | none → `{ departments: [{id, name}], priorities: ["p0".."p3"], categories: [{key, label}], default_department_id }` (active records) |
 | `cx_feedback_ticket_create` | CX → Support | `{ review, survey, department_id, priority, category, rule: {id, name} \| null, actor: {type, id, name} }` → `{ valid, ticket_id, number, status_label, status_category, url, errors }`; an existing ticket for the review is answered again |
 | `support_ticket_link_changed` | Support → CX | `{ ticket_id, number, status_label, status_category, cx_review_id, url }` → none |
-| `support_survey_options` | Support → CX | none → `[{ id, name, status, closed }]` (live native surveys; closed flagged) |
-| `support_survey_invite` | Support → CX | `{ survey_id, external_id, recipient, properties, context, brand }` → `{ valid, links, html, text, expires_at }` |
-| `cx_feedback_response_saved` | CX → Support | `{ survey_id, survey_name, external_id, score, comment, topics \| null, url, answered_at }` → none |
-| `support_contact_feedback` | Support → CX | `{ email }` → `{ average, count, last_at }` across every survey, or none |
+| `support_survey_options` | Support → CX | none → `[{ id, name, status, closed }]` (native surveys that are `live`, and `closed` ones with `closed: true`; drafts and imported surveys never), or nil when there is none |
+| `support_survey_invite` | Support → CX | `{ survey_id, external_id (ticket id), recipient: {email, name}, properties: {department, agent, category, priority, sla_met}, context: {ticket_number, subject}, brand: {name} }` (+ optional `host`, `days`) → `{ valid, links: [{score, url}], html, text, expires_at, errors }`; only live native surveys |
+| `cx_feedback_response_saved` | CX → Support | `{ survey_id, survey_name, external_id, score, comment, topics: [{name, sentiment}] \| null, url, answered_at }` → none; fired on the first save, on every change (`topics: null`) and again after analysis (with topics) |
+| `support_contact_feedback` | Support → CX | `{ email }` → `{ average, count, last_at }` (average to one decimal, exact count, newest review time ISO 8601 UTC) across every survey, for a user `hook_cx_feedback_can_access` lets in (permission `cx_feedback.reviews.view`); nil otherwise, for a blank or invalid address, or when there are none |
 
 `review` in `cx_feedback_ticket_create` is `{ id, score, score_max, comment, topics: [{name,
 sentiment}], customer: {name, email}, agency (name), inspector, project_number, properties,
 url, day }`; `survey` is `{ id, key, name }`. The review `url` is absolute when the setting
 `app_url` (e.g. `https://host/app/backoffice`) is set, else it uses the request host.
+`actor` is `{ type: "user", id, name }` for a person, or `{ type: "system", id: null, name: "CX
+ticket rule <name>" }` with `rule: { id, name }` set when a ticket rule creates the
+ticket. Support's answer is stored as the review's link; no answer gives the error "Support Desk
+did not answer".
+
+Implementations in this module: `lib/hooks/hook_support_survey_options.liquid`
+(`queries/surveys/published`), `hook_support_survey_invite.liquid` (`commands/surveys/invite`),
+`hook_support_ticket_link_changed.liquid` (`commands/tickets/update_link`) and
+`hook_support_contact_feedback.liquid` (`queries/contacts/feedback`). Call sites:
+`helpers/integrations/support` (`cx_feedback_ticket_options`),
+`commands/tickets/create_for_review/execute` (`cx_feedback_ticket_create`),
+`commands/surveys/answer/notify` (`cx_feedback_response_saved`).
+
+**When the other module is absent.** CX without Support Desk: no Create ticket button, ticket
+badge, Ticket filter or Ticket rules section; the rule editor answers 404; rules are not
+evaluated; the Surveys list shows `rules_count` 0. Native surveys can still be created and
+answered through invite links already sent, but nothing sends new invites. Support Desk without
+CX: no Satisfaction survey part on the department form and no survey after close, no CX score
+line in the requester panel and no tickets from reviews; the desk otherwise works as without the
+integration.
+
+**Turning it on.** Install both modules (each alone is fine), deploy, run this module's install
+generator (creates `CX_FEEDBACK_SURVEY_SECRET` and runs the surveys migration), then: set
+`app_url` when the CX pages live under a host prefix (`commands/settings/set`, key `app_url`);
+optionally set Support's `cx_default_department_id`; create a native survey (Surveys › New survey,
+Publish); in Support, Settings → Departments → edit a department → Satisfaction survey; add ticket
+rules in the survey's settings.
 
 **Options (CX-55).** `helpers/integrations/support` fires `cx_feedback_ticket_options` once per
-request (memoised; `queries/support/ticket_options` delegates to it). It returns null without
+request (memoised; `queries/support/ticket_options` delegates to it); Support fills
+`default_department_id` from its setting `cx_default_department_id`. It returns null without
 Support Desk, and then nothing ticket-related renders or runs: no Create ticket button, badge,
 Ticket filter, dialog or Ticket rules section; rule editor pages answer 404; rules are not
 evaluated. `hook_support_ticket_link_changed` updates the review's link

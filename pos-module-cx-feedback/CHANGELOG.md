@@ -1,6 +1,12 @@
 # Changelog
 
 ## Unreleased
+- Docs (CX-66): README and SKILL list the seven Support Desk hooks with their exact params and
+  results as implemented (`support_survey_options` may return nil; `support_survey_invite`
+  returns `errors` and takes optional `host` / `days`; `support_contact_feedback` answers only
+  for users `hook_cx_feedback_can_access` lets in; rule tickets use a `system` actor), where each
+  is implemented and fired, what each module shows when the other is absent, the steps to turn
+  the integration on, the 422 answers of the survey page and the `support_starter_topics` setting.
 - Ticket rules (CX-59): table `cx_ticket_rule`; `rules/save` (B/C/E), `rules/delete`,
   `rules/set_enabled`, `rules/reorder`; Survey settings "Ticket rules" list (Enabled switch, move,
   Edit, New); editor `/cx-feedback/surveys/:survey_key/rules/new|:rule_id` with the shared filter,
