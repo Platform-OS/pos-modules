@@ -27,10 +27,12 @@ test.describe('Testing messaging', () => {
       const isMessageSent = await inboxPage.sendMessage(receiver.fullName, senderMessage);
       expect(isMessageSent).toBe(true);
 
-      // the first message always shows its time, formatted by common-styling, e.g. "Oct 29, 2026, 3:14 PM"
+      // the first message always shows its time, relative to now like the sidebar's (formatted
+      // by common-styling), with the exact date on hover
       const date = inboxPage.message.getMessageDate(senderMessage);
-      await expect(date).toHaveText(/\d{4}, \d{1,2}:\d{2}/);
-      liveDate = await date.textContent();
+      await expect(date).toHaveText(/^(now|\d+ minutes? ago)$/);
+      await expect(date).toHaveAttribute('title', /\d{4}, \d{1,2}:\d{2}/);
+      liveDate = await date.getAttribute('title');
     });
 
     await test.step(`verify chatCard was created and is visible after page refresh`, async () => {
@@ -66,8 +68,10 @@ test.describe('Testing messaging', () => {
       const isMessageVisible = await inboxPage.message.isMessageReceived(senderMessage);
       expect(isMessageVisible).toBe(true);
 
-      // rendered by the server this time, but shown the same way as live
-      await expect(inboxPage.message.getMessageDate(senderMessage)).toHaveText(liveDate ?? '');
+      // rendered by the server this time, but shown the same way as live - the same exact date on hover
+      const receivedDate = inboxPage.message.getMessageDate(senderMessage);
+      await expect(receivedDate).toHaveText(/^(now|\d+ minutes? ago)$/);
+      await expect(receivedDate).toHaveAttribute('title', liveDate ?? '');
     });
   });
 

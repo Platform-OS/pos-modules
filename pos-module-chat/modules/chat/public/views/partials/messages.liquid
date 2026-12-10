@@ -6,11 +6,38 @@
 
   @param {array} messages - the messages, oldest first, as returned by modules/chat/queries/messages/search_by_participant (with media)
   @param {object} current_profile - the current profile, its messages are shown as authored
+  @param {boolean} [group] - a group conversation: each message shows its author's avatar
+  @param {array} [participants] - the conversation's profiles, when the caller has them - the
+    authors not among them (someone who left, or all of them without it) are looked up in one query
 {% enddoc %}
 {% liquid
+  # a group's authors, by profile id - from the participants given, the rest in one query
+  assign authors = {}
+  if group
+    for profile in participants
+      if profile
+        assign authors[profile.id] = profile
+      endif
+    endfor
+    assign missing_ids = []
+    for message in messages
+      if authors[message.autor_id] == blank
+        assign missing_ids << message.autor_id
+      endif
+    endfor
+    assign missing_ids = missing_ids | uniq
+    if missing_ids.size > 0
+      function found = 'modules/chat/queries/participants/profiles', ids: missing_ids
+      for profile in found
+        assign authors[profile.id] = profile
+      endfor
+    endif
+  endif
+
   # 7 minutes, in seconds - keep in step with timeGroupThreshold in pos-chat.js
   assign time_group_threshold = 420
   assign previous_created_at = null
+  assign previous_autor_id = null
 
   for message in messages
     if message.autor_id == current_profile.id
@@ -31,6 +58,22 @@
     endif
     assign previous_created_at = message.created_at
 
-    render 'modules/chat/message', message: message, authored: authored, show_time: show_time, timezone: current_profile.properties.timezone
+    # a group's avatar is shown like the time, and also when the author changes - so who wrote
+    # each message stays clear when several people write within the 7 minutes
+    assign new_author = true
+    if previous_autor_id and previous_autor_id == message.autor_id
+      assign new_author = false
+    endif
+    assign previous_autor_id = message.autor_id
+
+    assign author = null
+    if group
+      # a profile that no longer exists still gets an (empty) avatar, so its messages line up
+      assign author_profile = authors[message.autor_id]
+      function author_name = 'modules/chat/helpers/profile_name', profile: author_profile
+      assign author = { "name": author_name, "image_src": author_profile.avatar.photo.versions.sm }
+    endif
+
+    render 'modules/chat/message', message: message, authored: authored, show_time: show_time, timezone: current_profile.properties.timezone, author: author, new_author: new_author
   endfor
 %}

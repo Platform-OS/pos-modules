@@ -108,7 +108,11 @@ The search in the inbox finds people by their name (not their email) and only li
 
 #### Group conversations
 
-Besides conversations between two people, the chat has group conversations of any number of people. For now only their back end is there - the endpoints below, the commands they call and the events - and no UI to start or manage them: the inbox opens a group (`/inbox?conversation_id=<id>`) and sends its messages like any conversation, but shows it like a conversation with one of its people. Every message, live notification and push notification goes to everyone in the group.
+Besides conversations between two people, the chat has group conversations of any number of people. Every message, live notification and push notification goes to everyone in the group.
+
+In the inbox, the sidebar's "New conversation" button (`/inbox?new=true`) opens a people picker in the conversation's header: picking one person opens the conversation between the two of you, picking more opens the group of exactly them - or an empty one, started with its first message. A group's header shows its people's stacked avatars and names, and its + button adds people. In a group, each message shows its author's avatar and, above the bubbles, their name - followed by the time when that's shown ("Jane Doe, 1 minute ago"); both are shown once for messages sent one after another and again whenever the author changes. Leaving a group has no button yet - use the endpoint below.
+
+Avatars - in the sidebar, the headers, the people search and the messages - come from the profiles the user module's `modules/user/profiles/search` GraphQL returns (`avatar.photo.versions.sm`). Overwrite that GraphQL to add your profiles' avatar; without one, people are shown by their initials.
 
 Groups are opt-in: starting one requires the `chat.groups.create` permission, on top of `chat.inbox`. Grant it in your permissions overwrite, for example `"authenticated": ["chat.inbox", "chat.groups.create"]`.
 

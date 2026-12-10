@@ -70,6 +70,8 @@ const sendMessage = async (page: Page, id: string, text: string) => {
 
 test.describe('Group conversations', () => {
   test('a group is started with several people, all of them get its messages, and it is never the conversation between two of them', async ({ browser }) => {
+    // four people log in and many requests follow - more than the default 30 s on a busy staging instance
+    test.setTimeout(90_000);
     const [creator, second, third, outsider] = [person(21), person(22), person(23), person(24)];
     const text = `group message ${run}`;
 
@@ -110,6 +112,58 @@ test.describe('Group conversations', () => {
 
       expect(await messageTexts(c.page, groupId)).toContain(text);
       expect(await messageTexts(d.page, groupId)).not.toContain(text);
+    });
+
+    await test.step('each message shows its author\'s avatar and name', async () => {
+      // the sender's live message, broadcast as the same HTML to everyone, placed as their own
+      const sent = a.page.locator('li.pos-chat-message', { hasText: text });
+      await expect(sent).toHaveClass(/pos-chat-message-authored/);
+      await expect(sent.locator('.pos-chat-message-avatar')).toBeVisible();
+      // and their name above the bubble, the date after it
+      await expect(sent.locator('.pos-chat-message-author')).toHaveText(creator.name);
+      await expect(sent.locator('.pos-chat-message-header time')).toHaveText(/^(now|\d+ minutes? ago)$/);
+
+      // rendered by the inbox for someone else
+      await c.page.goto(`/inbox?conversation_id=${groupId}`);
+      const received = c.page.locator('li.pos-chat-message', { hasText: text });
+      await expect(received).not.toHaveClass(/pos-chat-message-authored/);
+      await expect(received.locator('.pos-chat-message-avatar')).toBeVisible();
+      await expect(received.locator('.pos-chat-message-author')).toHaveText(creator.name);
+
+      // and by messages.frame (the older messages), the same way
+      const frame = await c.page.evaluate(async (id) => (await fetch(`/messages.frame?conversation_id=${id}&per_page=50`)).text(), groupId);
+      expect(frame).toContain(`<span class="pos-chat-message-author">${creator.name}</span>`);
+    });
+
+    await test.step('the avatar and the name are shown like the date - once for messages sent one after another - and whenever the author changes', async () => {
+      const followUp = `${text} again`;
+      const reply = `${text} reply`;
+
+      // sent right after, live: neither the date nor the avatar, the message above stands for both
+      await a.page.locator('#chat-messageInput').fill(followUp);
+      await a.page.locator('#chat-sendButton').click();
+      const followUpLive = a.page.locator('li.pos-chat-message', { hasText: followUp });
+      await expect(followUpLive).toBeVisible();
+      await expect(followUpLive.locator('time')).toBeEmpty();
+      await expect(followUpLive.locator('.pos-chat-message-avatar')).toBeHidden();
+      await expect(followUpLive.locator('.pos-chat-message-header')).toBeHidden();
+
+      // someone else writing in between: their avatar, though no date
+      await sendMessage(c.page, groupId, reply);
+      const replyLive = a.page.locator('li.pos-chat-message', { hasText: reply });
+      await expect(replyLive).toBeVisible();
+      await expect(replyLive.locator('time')).toBeEmpty();
+      await expect(replyLive.locator('.pos-chat-message-avatar')).toBeVisible();
+      // the name alone, with no date to follow it
+      await expect(replyLive.locator('.pos-chat-message-author')).toHaveText(third.name);
+      await expect(replyLive.locator('.pos-chat-message-author')).toBeVisible();
+
+      // the inbox renders them the same way
+      await a.page.reload();
+      await expect(a.page.locator('li.pos-chat-message', { hasText: followUp }).locator('.pos-chat-message-avatar')).toBeHidden();
+      await expect(a.page.locator('li.pos-chat-message', { hasText: followUp }).locator('.pos-chat-message-header')).toBeHidden();
+      await expect(a.page.locator('li.pos-chat-message', { hasText: reply }).locator('.pos-chat-message-avatar')).toBeVisible();
+      await expect(a.page.locator('li.pos-chat-message', { hasText: reply }).locator('.pos-chat-message-author')).toBeVisible();
     });
 
     await test.step('the conversation between two of its people is another one, even with a group of just the two of them', async () => {
@@ -155,6 +209,8 @@ test.describe('Group conversations', () => {
   });
 
   test('anyone in a group can add people, who see its whole history, and whoever leaves it stops seeing it', async ({ browser }) => {
+    // three people log in and a dozen requests follow - more than the default 30 s on a busy staging instance
+    test.setTimeout(90_000);
     const [creator, member, newcomer] = [person(25), person(26), person(27)];
     const text = `before they joined ${run}`;
 
@@ -339,6 +395,10 @@ test.describe('Group conversations', () => {
       // without the hash a pick adds, the search is closed
       await page.goto(`/inbox?new=true&conversation_id=${groupId}`);
       await expect(people).toHaveCount(2);
+      // their avatars stacked before the names, like a group's header - none next to each name
+      await expect(picker.locator('.pos-chat-conversation-header-avatars')).toBeVisible();
+      await expect(picker.locator('.pos-chat-conversation-header-avatars .pos-avatar')).toHaveCount(2);
+      await expect(people.locator('.pos-avatar')).toHaveCount(0);
       await expect(input).toBeHidden();
       await expect(addButton).toBeVisible();
 
