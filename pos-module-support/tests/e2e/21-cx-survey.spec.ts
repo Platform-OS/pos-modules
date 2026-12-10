@@ -129,3 +129,37 @@ test('a survey answer shows on the ticket and in the queue; a low score adds one
   expect(axe.violations).toEqual([]);
   await context.close();
 });
+
+test('an answer saved while the ticket is open shows within seconds, without a reload and without touching the composer', async ({ browser }) => {
+  const email = `${unique('live')}@e2e.example`;
+  const out = closedAndSurveyed(email, 'Live survey answer');
+  expect(out.sent).toBe('sent');
+  const { context, page } = await contextFor(browser, users.superadmin);
+  await page.goto(desk(`/support-desk/tickets/${out.ticket_id}`));
+  await expect(page.locator('[data-support-satisfaction]')).toContainText('Survey sent, no answer yet');
+  await expect(page.locator('[data-support-survey-answer]')).toHaveCount(0);
+  // the agent is typing a note; the page must not be reloaded
+  const note = page.locator('#pos-support-body:visible, #pos-support-note:visible').first();
+  const draft = 'Draft text while the answer arrives';
+  await note.fill(draft);
+  await page.evaluate(() => { (window as any).surveyNoReload = true; });
+
+  answer(out.ticket_id, 4, 'Quick and clear');
+  const side = page.locator('[data-support-satisfaction]');
+  await expect(side.locator('.pos-support-csat-score')).toHaveText('4', { timeout: 20000 });
+  await expect(side).toContainText('Quick and clear');
+  const card = page.locator('[data-support-survey-answer]');
+  await expect(card).toHaveCount(1);
+  await expect(card.locator('.pos-support-cx-score b')).toHaveText('4');
+  // right after the survey email in the thread
+  await expect(page.locator('[data-support-survey-sent] + [data-support-survey-answer]')).toHaveCount(1);
+  expect(await page.evaluate(() => (window as any).surveyNoReload)).toBe(true);
+  await expect(note).toHaveValue(draft);
+
+  // a changed answer replaces the card instead of adding one
+  answer(out.ticket_id, 5, 'Even better');
+  await expect(side.locator('.pos-support-csat-score')).toHaveText('5', { timeout: 20000 });
+  await expect(page.locator('[data-support-survey-answer]')).toHaveCount(1);
+  await expect(card).toContainText('Even better');
+  await context.close();
+});

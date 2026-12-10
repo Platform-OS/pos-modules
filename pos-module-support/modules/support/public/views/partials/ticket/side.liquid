@@ -90,38 +90,8 @@
     </dl>
   </section>
 
-  {% if ticket.survey_state == 'answered' and ticket.survey_score != blank %}
-    {%- liquid
-      assign csat_tone = 'neutral'
-      if ticket.survey_score <= 2
-        assign csat_tone = 'negative'
-      elsif ticket.survey_score >= 4
-        assign csat_tone = 'positive'
-      endif
-      assign csat_stars = ''
-      for i in (1..5)
-        if i <= ticket.survey_score
-          assign csat_stars = csat_stars | append: '★'
-        else
-          assign csat_stars = csat_stars | append: '☆'
-        endif
-      endfor
-      assign csat_comment = ticket.survey_comment | strip | truncate: 60
-    -%}
-    <section class="pos-support-side-section" aria-labelledby="pos-support-side-satisfaction" data-support-satisfaction>
-      <h2 id="pos-support-side-satisfaction">{{ 'modules/support/surveys.satisfaction' | t }}</h2>
-      <div class="pos-support-csat-panel pos-support-csat-panel-{{ csat_tone }}">
-        <p class="pos-support-cx-tone-{{ csat_tone }}"><b class="pos-support-csat-score">{{ ticket.survey_score }}</b> <span class="pos-support-cx-stars" aria-hidden="true">{{ csat_stars }}</span><span class="pos-support-sr-only">{{ 'modules/support/surveys.score_of' | t: score: ticket.survey_score }}</span></p>
-        {% if csat_comment != blank %}<p class="pos-support-csat-comment">“{{ csat_comment }}”</p>{% endif %}
-        {% if ticket.survey_url != blank %}<p><a href="{{ ticket.survey_url }}" target="_blank" rel="noopener noreferrer">{{ 'modules/support/surveys.view_in_cx' | t }} {% render 'modules/support/icon', name: 'external-link', size: 'sm' %}</a></p>{% endif %}
-      </div>
-    </section>
-  {% elsif ticket.survey_state == 'sent' %}
-    <section class="pos-support-side-section" aria-labelledby="pos-support-side-satisfaction" data-support-satisfaction>
-      <h2 id="pos-support-side-satisfaction">{{ 'modules/support/surveys.satisfaction' | t }}</h2>
-      <p class="pos-supplementary">{{ 'modules/support/surveys.awaiting' | t }} {% render 'modules/support/time', time: ticket.survey_sent_at, style: 'relative' %}</p>
-    </section>
-  {% endif %}
+  {%- comment -%} the live refresh (pos-support-live.js) replaces this slot's content {%- endcomment -%}
+  <div class="pos-support-satisfaction-slot" data-support-satisfaction-slot>{% render 'modules/support/ticket/satisfaction', ticket: ticket %}</div>
 
   <section class="pos-support-side-section" aria-labelledby="pos-support-side-requester">
     <h2 id="pos-support-side-requester">{{ 'modules/support/ticket.requester' | t }}</h2>

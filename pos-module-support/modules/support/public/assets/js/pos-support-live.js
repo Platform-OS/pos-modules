@@ -107,12 +107,40 @@ const start = (root) => {
     };
     // only the email reply counts: an internal note never reaches the customer
     const state = () => (body && !body.disabled && (document.activeElement === body || body.value.trim() !== '') ? 'replying' : 'viewing');
+    // The survey parts (CX-64): an answer saved in CX arrives as an update of
+    // this ticket; the Satisfaction block and the answer card are fetched and
+    // swapped in place, so the composer and anything typed in it stay as they are.
+    const refreshSurvey = async () => {
+      if (leaving) return;
+      const response = await fetch(`/support-desk/tickets/${encodeURIComponent(ticketId)}/survey`, { credentials: 'same-origin' }).catch(() => null);
+      if (!response || !response.ok) return;
+      const template = document.createElement('template');
+      template.innerHTML = (await response.text()).trim();
+      const slot = document.querySelector('[data-support-satisfaction-slot]');
+      const side = template.content.querySelector('[data-support-part="satisfaction"]');
+      if (slot && side) slot.replaceChildren(...side.childNodes);
+      const answer = template.content.querySelector('[data-support-part="answer"] [data-support-survey-answer]');
+      if (!answer) return;
+      const current = document.querySelector('[data-support-survey-answer]');
+      if (current) { current.replaceWith(answer); return; }
+      const sent = document.querySelector('[data-support-survey-sent]');
+      const thread = document.querySelector('.pos-support-thread');
+      if (sent) sent.after(answer);
+      else if (thread) thread.append(answer);
+    };
+    // one change often arrives as several messages: fetch once within half a second
+    let surveyTimer = null;
+    const queueSurveyRefresh = () => {
+      clearTimeout(surveyTimer);
+      surveyTimer = setTimeout(refreshSurvey, 500);
+    };
     let room = null;
     room = subscribe(`ticket-${ticketId}`, (data) => {
       if (data.kind === 'presence') {
         if (data.profile_id !== me) { others.set(data.profile_id, { name: data.name, state: data.state, at: Date.now() }); renderPresence(); }
         return;
       }
+      if (data.kind === 'updated') queueSurveyRefresh();
       // A customer message, or a reply sent by someone else, while this agent may be writing.
       const fromOther = data.kind === 'reply' && data.actor_id && data.actor_id !== me;
       if ((data.kind === 'message' || fromOther) && composer) {
