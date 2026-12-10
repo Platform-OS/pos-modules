@@ -13,7 +13,7 @@ test.describe('surveys list', () => {
     await expect(page.locator('.pos-cx-shell').getByRole('link', { name: 'Surveys' })).toHaveAttribute('aria-current', 'page');
     const card = page.locator('[data-cx-survey-card="inspection_reviews"]');
     await expect(card).toBeVisible();
-    await expect(card).toContainText('vs previous 30 days');
+    await expect(card).toContainText('vs prev. 30 days');
     await expect(card).toContainText('Scale 1–5');
 
     const axe = await new AxeBuilder({ page }).include('main').withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
