@@ -25,7 +25,8 @@ The generator asks for the API key (sent through a 0600 temporary file, never on
 never printed), the model, the review property keys with labels, and the time zone. It creates
 the 12-topic starter dictionary when the dictionary is empty, schedules the nightly stats job and
 prints the host wiring steps. Running it again changes only what differs. It also runs the
-surveys migration (below).
+surveys migration (below) and creates the survey link secret `CX_FEEDBACK_SURVEY_SECRET` when it is
+missing (`commands/install/apply`; see "Survey invites" below).
 
 ## Surveys (iteration 3, CX-47)
 
@@ -104,7 +105,8 @@ Call when a review is created or changed (idempotent; an unchanged review costs 
 function result = 'modules/cx_feedback/commands/reviews/upsert', object: {
   "source": "tertius",               required (host system name)
   "external_id": "12345",            required (host review id)
-  "agency_id": "77",                 required (part of every stats key)
+  "agency_id": "77",                 required for imported surveys (part of every stats key);
+                                     native survey answers default to "_none" (CX-61)
   "score": 4, "score_max": 5,        score required, integer 1..score_max; score_max default 5 (max 10)
   "reviewed_at": "2026-12-04T15:20:00Z",   required, ISO 8601 with time (a bare date means 12:00 UTC)
   "comment": "…", "customer_name": "…", "agency_name": "…",
@@ -352,6 +354,50 @@ live, **Save draft** as a draft. The preview shows the email's question and scal
 returns `[{ id, name, status, closed }]`: live native surveys, and closed ones with
 `closed: true` so Support Desk can warn a department still using one. Drafts and imported
 surveys are never listed; with none it returns nil (no result).
+
+**Survey invites (CX-60).** Support Desk fires the hook `support_survey_invite`
+(`lib/hooks/hook_support_survey_invite.liquid` → `commands/surveys/invite`) with
+`{ survey_id, external_id: <ticket id>, recipient: { email, name }, properties: { department,
+agent, category, priority, sla_met }, context: { ticket_number, subject }, brand: { name } }`
+(optional `host`, default the request's host; optional `days`, default 30) and gets
+`{ valid, links: [{ score, url }], html, text, expires_at, errors }`. Only **live native** surveys
+are sent (draft, closed, imported and unknown surveys are refused). The invite (recipient,
+properties, context, brand) is stored in `cx_survey_invite`, one row per (survey, ticket): a new
+invite for the same ticket replaces it. The five links are
+`https://<host>/cx/s/<token>?r=1` … `?r=5`. The HTML is inline-styled, uses links only (no form),
+and escapes every text (greeting, ticket subject, question, labels); `text` is the plain-text
+version. Support adds the header, branding and footer.
+
+Token: `base64url(JSON { s: survey_id, e: external_id, m: email, x: expires unix })` (no padding),
+`.`, then the HMAC SHA-256 of that payload (base64url, 43 characters) keyed with the constant
+`CX_FEEDBACK_SURVEY_SECRET` (`helpers/survey_token/sign|verify|mac`). The signature is checked
+before the payload is decoded, in constant time (the SHA-256 digests of both MACs are compared).
+The secret is read only by `helpers/survey_token/secret` (`tests/ci-static.sh` rule 7) and never
+printed. The installer creates it; to set it by hand (rotating it invalidates every link sent):
+
+```bash
+pos-cli constants set --name CX_FEEDBACK_SURVEY_SECRET --value "$(openssl rand -hex 32)" <env> > /dev/null
+```
+
+**Answer page (CX-61, S17).** `/cx/s/<token>` is public (no sign-in, no embed; layout
+`cx_public`, branded "<brand name> · <department>"). `GET ?r=1..5` verifies the token (signature,
+expiry, survey live and native) and saves the score through `commands/surveys/answer` →
+`reviews/upsert` (source `support_desk`, external_id = ticket id, survey_id, score, the invite's
+properties and context, channel `email_link`, answered_by_email, customer email and name; no
+agency). One answer per ticket: later clicks and POSTs update it. Then the page shows the score
+selected, an optional comment (≤ 2,000 characters, enforced server-side) and **Send feedback**;
+the score buttons change the score. POST checks the authenticity token and the same signed
+token, saves, and redirects (Send → thank-you state `?thanks=1`, score → `?changed=1`). Invalid
+links get 404, expired links and closed surveys 410 (friendly pages), more than 20 requests a
+minute per session (session counter) or per invite (`cx_survey_invite.rate_*`) 429. Texts are in
+`translations/en/survey_answer.yml`. Note: the router treats `.<signature>` as a format suffix,
+so the pages read the token from the path, not `params.token`.
+
+**Hook `cx_feedback_response_saved` (CX-61)**, fired by CX, implemented by Support Desk:
+`{ survey_id, survey_name, external_id, score, comment, topics, url, answered_at }` on the first
+save and on every change (`topics: null`), and again by the consumer
+`cx_feedback_review_analysed/response_saved` once the answer is analysed, with
+`topics: [{ name, sentiment }]` (support_desk answers only). `url` is the review in CX.
 
 **Support starter topics (CX-54).** Once a native survey exists, Dictionaries and the Surveys
 list offer to add Response speed, Problem solved, Communication, Knowledge, Outcome clarity

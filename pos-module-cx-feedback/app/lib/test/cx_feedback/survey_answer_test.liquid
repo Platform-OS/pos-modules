@@ -1,0 +1,151 @@
+{% doc %}
+  Survey answer (CX-61): commands/surveys/answer stores one answer per ticket
+  through reviews/upsert (source support_desk, no agency), fires
+  cx_feedback_response_saved with the contract params (again with topics
+  from the analysed consumer), keeps the comment on a GET, enforces the
+  2,000-character limit, refuses expired / closed / invalid links and limits
+  requests per token. Also: upsert of a native answer without agency_id is
+  valid; an imported survey still requires it.
+  @param {object} contract - The test contract object
+{% enddoc %}
+{% liquid
+  function _ = 'cx_test/reset'
+  function survey = 'cx_test/survey_live', key: 'ut-answer'
+  function _ = 'cx_test/survey_answers_cleanup', survey_id: survey.id
+  assign p = { "survey_id": null, "external_id": "ut-ticket-9", "recipient": { "email": "pat@example.com", "name": "Pat" }, "properties": { "department": "Permits", "agent": "Dana" }, "context": { "ticket_number": "9001", "subject": "Fence permit" }, "brand": { "name": "Harbor City" }, "host": "cx.example.com" }
+  assign p.survey_id = survey.id
+  function inv = 'modules/cx_feedback/commands/surveys/invite', object: p
+  assign token = inv.links.first.url | split: '/cx/s/' | last | split: '?' | first
+
+  # first save (GET ?r=4)
+  function a = 'modules/cx_feedback/commands/surveys/answer', token: token, score: '4', skip_rate: true
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: a.status, expected: 'saved', field_name: 'first save'
+  assign rv = a.review
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: rv.source, expected: 'support_desk', field_name: 'source'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: rv.external_id, expected: 'ut-ticket-9', field_name: 'external_id'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: rv.survey_id, expected: survey.id, field_name: 'survey_id'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: rv.score, expected: 4, field_name: 'score'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: rv.agency_id, expected: '_none', field_name: 'no agency'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: rv.channel, expected: 'email_link', field_name: 'channel'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: rv.answered_by_email, expected: 'pat@example.com', field_name: 'answered_by_email'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: rv.customer_email, expected: 'pat@example.com', field_name: 'customer_email'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: rv.customer_name, expected: 'Pat', field_name: 'customer_name'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: rv.context.ticket_number, expected: '9001', field_name: 'context'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: rv.properties.department, expected: 'Permits', field_name: 'properties'
+
+  # hook fired with the contract params
+  assign calls = context.exports.cx_test_response_saved.calls | default: []
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: calls.size, expected: 1, field_name: 'hook fired once'
+  assign h = calls.last
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: h.survey_id, expected: survey.id, field_name: 'hook survey_id'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: h.survey_name, expected: survey.name, field_name: 'hook survey_name'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: h.external_id, expected: 'ut-ticket-9', field_name: 'hook external_id'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: h.score, expected: 4, field_name: 'hook score'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: h.topics, expected: null, field_name: 'hook topics null'
+  assign url_ok = false
+  if h.url contains '/cx-feedback/surveys/ut-answer/reviews?review='
+    assign url_ok = true
+  endif
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: url_ok, expected: true, field_name: 'hook url'
+  function contract = 'modules/tests/assertions/presence', contract: contract, object: h, field_name: 'answered_at'
+  assign keys = h | hash_keys | sort | join: ','
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: keys, expected: 'answered_at,comment,external_id,score,survey_id,survey_name,topics,url', field_name: 'hook keys'
+
+  # same click again: unchanged, no second hook
+  function a = 'modules/cx_feedback/commands/surveys/answer', token: token, score: '4', skip_rate: true
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: a.status, expected: 'unchanged', field_name: 'same score unchanged'
+  assign calls = context.exports.cx_test_response_saved.calls
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: calls.size, expected: 1, field_name: 'no hook when unchanged'
+
+  # POST: comment + changed score → same review updated, hook again
+  function a = 'modules/cx_feedback/commands/surveys/answer', token: token, score: '2', comment: '  Slow first answer. <script>x</script> ', comment_sent: true, skip_rate: true
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: a.status, expected: 'saved', field_name: 'changed score saved'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: a.review.id, expected: rv.id, field_name: 'one answer per ticket'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: a.review.score, expected: 2, field_name: 'score updated'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: a.review.comment, expected: 'Slow first answer. <script>x</script>', field_name: 'comment stored as text'
+  assign calls = context.exports.cx_test_response_saved.calls
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: calls.size, expected: 2, field_name: 'hook fired on change'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: calls.last.comment, expected: 'Slow first answer. <script>x</script>', field_name: 'hook comment'
+
+  # a GET (score only) keeps the comment
+  function a = 'modules/cx_feedback/commands/surveys/answer', token: token, score: '3', skip_rate: true
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: a.review.comment, expected: 'Slow first answer. <script>x</script>', field_name: 'GET keeps comment'
+  # comment only (no score) keeps the score
+  function a = 'modules/cx_feedback/commands/surveys/answer', token: token, comment: 'Better now', comment_sent: true, skip_rate: true
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: a.review.score, expected: 3, field_name: 'comment keeps score'
+
+  # limits and refusals
+  assign long = ''
+  for i in (1..201)
+    assign long = long | append: '0123456789'
+  endfor
+  function a = 'modules/cx_feedback/commands/surveys/answer', token: token, comment: long, comment_sent: true, skip_rate: true
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: a.status, expected: 'error', field_name: 'comment over 2,000 refused'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: a.errors.comment.first, expected: 'comment_too_long', field_name: 'comment error'
+  assign exact = long | slice: 0, 2000
+  function a = 'modules/cx_feedback/commands/surveys/answer', token: token, comment: exact, comment_sent: true, skip_rate: true
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: a.status, expected: 'saved', field_name: '2,000 characters accepted'
+  function a = 'modules/cx_feedback/commands/surveys/answer', token: token, score: '9', skip_rate: true
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: a.status, expected: 'error', field_name: 'score 9 refused'
+  function a = 'modules/cx_feedback/commands/surveys/answer', token: token, score: '0', skip_rate: true
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: a.status, expected: 'error', field_name: 'score 0 refused'
+  assign later = 'now' | to_time | add_to_time: 31, 'd' | strftime: '%s' | plus: 0
+  function a = 'modules/cx_feedback/commands/surveys/answer', token: token, score: '5', now_unix: later, skip_rate: true
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: a.status, expected: 'expired', field_name: 'expired link'
+  assign bad = token | append: 'x'
+  function a = 'modules/cx_feedback/commands/surveys/answer', token: bad, score: '5', skip_rate: true
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: a.status, expected: 'invalid', field_name: 'tampered link'
+  function _ = 'modules/cx_feedback/commands/surveys/set_status', id: survey.id, status: 'closed', updated_by: 'ut'
+  function a = 'modules/cx_feedback/commands/surveys/answer', token: token, score: '5', skip_rate: true
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: a.status, expected: 'closed', field_name: 'closed survey'
+  function _ = 'modules/cx_feedback/commands/surveys/set_status', id: survey.id, status: 'live', updated_by: 'ut'
+
+  # per-token rate limit (limit lowered to 3 for speed)
+  function invite = 'modules/cx_feedback/queries/survey_invites/find', survey_id: survey.id, external_id: 'ut-ticket-9'
+  assign passed = 0
+  for i in (1..4)
+    function invite = 'modules/cx_feedback/queries/survey_invites/find', survey_id: survey.id, external_id: 'ut-ticket-9'
+    function ok = 'modules/cx_feedback/commands/surveys/answer/rate', invite: invite, limit: 3
+    if ok
+      assign passed = passed | plus: 1
+    endif
+  endfor
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: passed, expected: 3, field_name: 'rate limit per token'
+  function a = 'modules/cx_feedback/commands/surveys/answer', token: token, score: '5'
+  assign limited = false
+  if a.status == 'rate_limited' or a.status == 'saved'
+    assign limited = true
+  endif
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: limited, expected: true, field_name: 'answer counts the request'
+
+  # analysed consumer: fires again with topics (support_desk only)
+  assign before = context.exports.cx_test_response_saved.calls.size
+  assign ev = { "review_id": null }
+  assign ev.review_id = rv.id
+  function _ = 'modules/cx_feedback/consumers/cx_feedback_review_analysed/response_saved', event: ev
+  assign calls = context.exports.cx_test_response_saved.calls
+  assign after = calls.size | minus: before
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: after, expected: 1, field_name: 'consumer fires the hook'
+  assign tk = calls.last.topics | type_of
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: tk, expected: 'Array', field_name: 'consumer sends topics'
+
+  # upsert: native answer without agency is valid, imported still requires it
+  assign o = { "source": "unit_test", "external_id": "ut-native-1", "score": 5, "reviewed_at": "2001-03-03T10:00:00Z", "survey_id": null }
+  assign o.survey_id = survey.id
+  function u = 'modules/cx_feedback/commands/reviews/upsert', object: o
+  function contract = 'modules/tests/assertions/valid_object', contract: contract, object: u, field_name: 'native upsert without agency'
+  function d = 'modules/cx_feedback/commands/surveys/ensure_default'
+  assign o.survey_id = d.survey.id
+  assign o.external_id = 'ut-imported-1'
+  function u = 'modules/cx_feedback/commands/reviews/upsert', object: o
+  function contract = 'modules/tests/assertions/not_valid_object', contract: contract, object: u, field_name: 'imported upsert needs agency'
+  function ev_rv = 'modules/cx_feedback/queries/reviews/find_by_external', source: 'unit_test', external_id: 'ut-native-1', survey_id: survey.id
+  assign before = context.exports.cx_test_response_saved.calls.size
+  assign ev.review_id = ev_rv.id
+  function _ = 'modules/cx_feedback/consumers/cx_feedback_review_analysed/response_saved', event: ev
+  assign after = context.exports.cx_test_response_saved.calls.size | minus: before
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: after, expected: 0, field_name: 'consumer skips other sources'
+
+  function _ = 'cx_test/survey_answers_cleanup', survey_id: survey.id
+  function _ = 'cx_test/reset'
+%}

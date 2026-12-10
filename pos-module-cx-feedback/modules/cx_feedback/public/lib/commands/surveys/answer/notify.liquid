@@ -1,0 +1,49 @@
+{% doc %}
+  Fires the hook cx_feedback_response_saved (CX-61, Technical PRD §2.1) for
+  one survey answer: { survey_id, survey_name, external_id, score, comment,
+  topics: [{ name, sentiment }] | null, url (the review in CX), answered_at }.
+  topics is null until the review is analysed (with_topics). Returns the
+  params sent, or null when the review does not exist.
+  @param {object} review - cx_review record (queries/reviews/find)
+  @param {string} [answered_at] - ISO time of the answer (default: now)
+  @param {boolean} [with_topics] - Add the analysed topics (the analysed consumer)
+{% enddoc %}
+{% liquid
+  if review == null
+    return null
+  endif
+  function p = 'modules/cx_feedback/queries/reviews/payload', review_id: review.id
+  if p == null
+    return null
+  endif
+  assign h = { "survey_id": null, "survey_name": null, "external_id": null, "score": null, "comment": null, "topics": null, "url": null, "answered_at": null }
+  assign h.survey_id = review.survey_id
+  assign h.survey_name = p.survey.name
+  assign h.external_id = review.external_id
+  assign h.score = review.score
+  assign h.comment = review.comment | default: nil
+  assign h.url = p.survey_url
+  assign at = answered_at | default: nil
+  if at == blank
+    assign at = 'now' | to_time | to_time: 'UTC' | strftime: '%Y-%m-%dT%H:%M:%S.000Z'
+  endif
+  assign h.answered_at = at
+  if with_topics
+    assign topics = []
+    assign seen = []
+    for t in p.topics
+      assign k = t.name | append: '|' | append: t.sentiment
+      if seen contains k
+        continue
+      endif
+      assign seen << k
+      assign row = { "name": null, "sentiment": null }
+      assign row.name = t.name
+      assign row.sentiment = t.sentiment
+      assign topics << row
+    endfor
+    assign h.topics = topics
+  endif
+  function _ = 'modules/core/commands/hook/fire', hook: 'cx_feedback_response_saved', params: h
+  return h
+%}

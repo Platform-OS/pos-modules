@@ -1,0 +1,62 @@
+---
+slug: cx/s/:token
+method: post
+layout: modules/cx_feedback/cx_public
+metadata:
+  public: signed survey link (CX-61); no sign-in, no embed
+---
+{% doc %}
+  Public survey answer page S17, POST (CX-61): a changed score (score
+  button) or the comment (Send feedback). Checks the authenticity token
+  (context.csrf_request_valid) and the same signed token, saves through
+  commands/surveys/answer and redirects: Send → ?thanks=1, a score → ?changed=1.
+  A comment over 2,000 characters renders the form again (422).
+{% enddoc %}
+{% liquid
+  function _ = 'modules/cx_feedback/helpers/security_headers'
+  # from the path: the router treats ".<signature>" as a format suffix of params.token
+  assign token = context.location.pathname | append: '' | split: '/cx/s/' | last | split: '/' | first | url_decode
+  assign action = '/cx/s/' | append: token
+  function allowed = 'modules/cx_feedback/commands/surveys/answer/session_rate'
+  unless allowed
+    response_status 429
+    assign state = 'rate'
+  endunless
+  if state == blank and context.csrf_request_valid != true
+    response_status 422
+    assign state = 'session'
+  endif
+
+  if state == blank
+    function a = 'modules/cx_feedback/commands/surveys/answer', token: token, score: context.params.score, comment: context.params.comment, comment_sent: true
+    case a.status
+      when 'saved', 'unchanged'
+        if context.params.intent == 'send'
+          assign target = action | append: '?thanks=1'
+        else
+          assign target = action | append: '?changed=1'
+        endif
+        redirect_to target, status: 303
+        break
+      when 'error'
+        response_status 422
+        assign state = 'form'
+      when 'expired'
+        response_status 410
+        assign state = 'expired'
+      when 'closed'
+        response_status 410
+        assign state = 'closed'
+      when 'rate_limited'
+        response_status 429
+        assign state = 'rate'
+      else
+        response_status 404
+        assign state = 'invalid'
+    endcase
+    if a.score == blank and a.review
+      assign a.score = a.review.score
+    endif
+  endif
+%}
+{% render 'modules/cx_feedback/survey_answer/page', state: state, survey: a.survey, invite: a.invite, score: a.score, comment: a.comment, errors: a.errors, notice: null, action: action, csrf: context.authenticity_token %}

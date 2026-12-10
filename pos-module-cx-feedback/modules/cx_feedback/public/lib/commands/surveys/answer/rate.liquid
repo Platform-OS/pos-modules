@@ -1,0 +1,29 @@
+{% doc %}
+  Per-token rate limit of the answer page (CX-61): at most 20 requests a
+  minute per invite (one invite per token's survey and ticket). Counts this
+  request. The per-session limit is kept by the pages (session counter, as
+  the notifications preview does). Returns true when the request may go on.
+  @param {object} invite - From queries/survey_invites/find
+  @param {number} [limit] - Requests a minute (default 20)
+{% enddoc %}
+{% liquid
+  if invite == null
+    return false
+  endif
+  assign max = limit | default: 20 | plus: 0
+  assign minute = 'now' | to_time | to_time: 'UTC' | strftime: '%Y%m%d%H%M'
+  assign count = 0
+  if invite.rate_minute == minute
+    assign count = invite.rate_count | plus: 0
+  endif
+  if count >= max
+    return false
+  endif
+  assign count = count | plus: 1
+  assign v = { "rate_minute": null, "rate_count": null }
+  assign v.rate_minute = minute
+  assign v.rate_count = count
+  function props = 'modules/cx_feedback/helpers/props', values: v
+  graphql _ = 'modules/cx_feedback/records/update', id: invite.id, properties: props
+  return true
+%}

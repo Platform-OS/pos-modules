@@ -1,0 +1,113 @@
+{% doc %}
+  Saves a survey answer from the public page (CX-61, Technical PRD §3.5):
+  verifies the token (helpers/survey_token/verify), the survey (live, native)
+  and the per-token rate limit, then stores the answer through
+  reviews/upsert: source support_desk, external_id = the ticket id,
+  survey_id, score, comment, properties and context of the invite, channel
+  email_link, answered_by_email, customer email and name. One answer per
+  ticket: later saves update it. Fires cx_feedback_response_saved when the
+  answer changed (analysis is queued by the upsert as for any review).
+  Returns { status: saved | unchanged | invalid | expired | closed |
+  rate_limited | error, survey, invite, review, score, comment, errors, hook }.
+  @param {string} token - The token from the URL
+  @param {string} [score] - 1..5 (blank keeps the saved score)
+  @param {string} [comment] - The comment; only used when comment_sent
+  @param {boolean} [comment_sent] - The request carries a comment (POST); a GET keeps the saved one
+  @param {number} [now_unix] - Current time, unix seconds (tests)
+  @param {boolean} [skip_rate] - Do not count the request (tests)
+{% enddoc %}
+{% liquid
+  function r = 'modules/cx_feedback/commands/surveys/answer/resolve', token: token, now_unix: now_unix
+  assign out = { "status": null, "survey": null, "invite": null, "review": null, "score": null, "comment": null, "errors": {}, "hook": null }
+  assign out.status = r.status
+  assign out.survey = r.survey
+  assign out.invite = r.invite
+  assign out.review = r.review
+  if r.status != 'ok'
+    return out
+  endif
+  unless skip_rate
+    function allowed = 'modules/cx_feedback/commands/surveys/answer/rate', invite: r.invite
+    unless allowed
+      assign out.status = 'rate_limited'
+      return out
+    endunless
+  endunless
+
+  assign c = { "errors": {}, "valid": true }
+  assign max = r.survey.scale_max | default: 5 | plus: 0
+  assign raw = score | append: '' | strip
+  if raw != blank
+    assign ok = raw | matches: '^[0-9]{1,2}$'
+    if ok
+      assign s = raw | plus: 0
+      if s < 1 or s > max
+        assign ok = false
+      endif
+    endif
+    if ok
+      assign out.score = s
+    else
+      function c = 'modules/core/helpers/register_error', contract: c, field_name: 'score', message: 'score_invalid'
+    endif
+  elsif r.review
+    assign out.score = r.review.score
+  else
+    function c = 'modules/core/helpers/register_error', contract: c, field_name: 'score', message: 'score_invalid'
+  endif
+
+  if comment_sent
+    assign crlf = '%0D%0A' | url_decode
+    assign lf = '%0A' | url_decode
+    assign text = comment | append: '' | replace: crlf, lf | strip
+    assign out.comment = text
+    if text.size > 2000
+      function c = 'modules/core/helpers/register_error', contract: c, field_name: 'comment', message: 'comment_too_long'
+    endif
+  else
+    assign out.comment = r.review.comment | default: ''
+  endif
+  if c.valid == false
+    assign out.status = 'error'
+    assign out.errors = c.errors
+    return out
+  endif
+
+  assign invite = r.invite
+  assign now_iso = 'now' | to_time | to_time: 'UTC' | strftime: '%Y-%m-%dT%H:%M:%S.000Z'
+  assign o = { "source": "support_desk", "channel": "email_link", "agency_id": "_none" }
+  assign o.survey_id = r.survey.id
+  assign o.external_id = r.verified.external_id
+  assign o.score = out.score
+  assign o.score_max = max
+  assign o.comment = out.comment
+  assign o.reviewed_at = r.review.reviewed_at | default: now_iso
+  assign o.customer_name = invite.name
+  assign o.customer_email = invite.email
+  assign o.answered_by_email = r.verified.email
+  assign o.properties = invite.properties
+  assign o.context = invite.context
+  function u = 'modules/cx_feedback/commands/reviews/upsert', object: o
+  unless u.valid
+    log u.errors, type: 'cx_feedback survey answer error'
+    assign out.status = 'error'
+    assign out.errors = { "base": ["not_saved"] }
+    return out
+  endunless
+
+  function review = 'modules/cx_feedback/queries/reviews/find', id: u.review_id
+  assign out.review = review
+  if u.changed
+    assign out.status = 'saved'
+    assign v = { "review_id": null, "answered_at": null }
+    assign v.review_id = u.review_id | append: ''
+    assign v.answered_at = now_iso
+    function props = 'modules/cx_feedback/helpers/props', values: v
+    graphql _ = 'modules/cx_feedback/records/update', id: invite.id, properties: props
+    function hook = 'modules/cx_feedback/commands/surveys/answer/notify', review: review, answered_at: now_iso
+    assign out.hook = hook
+  else
+    assign out.status = 'unchanged'
+  endif
+  return out
+%}

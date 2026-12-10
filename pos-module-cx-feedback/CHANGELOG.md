@@ -1,6 +1,18 @@
 # Changelog
 
 ## Unreleased
+- Survey answer page (CX-61): public `/cx/s/<token>` (layout `cx_public`, prototype S17): GET
+  `?r=1..5` saves the score, optional comment (≤ 2,000 server-side), change score, thank-you,
+  expired / closed / invalid pages, 429 over 20 requests a minute per session or per invite;
+  `commands/surveys/answer` (+ `resolve`, `rate`, `session_rate`, `notify`); hook
+  `cx_feedback_response_saved` on save and, with topics, from the consumer
+  `cx_feedback_review_analysed/response_saved`; `reviews/upsert` no longer requires `agency_id`
+  for native survey answers (`_none`); translations `survey_answer.yml`; ci-static rule 1 lets
+  the public pages through when they verify the token.
+- Survey invites (CX-60): constant `CX_FEEDBACK_SURVEY_SECRET` (created by `install/apply`,
+  read only by `helpers/survey_token/secret`, ci-static rule 7); signed tokens
+  `helpers/survey_token/sign|verify|mac`; table `cx_survey_invite`; `commands/surveys/invite`
+  (5 links, inline-styled email HTML and text) and the hook `support_survey_invite`.
 - Iteration 3, surveys data model (CX-47):
   - table `cx_survey`; `queries/surveys/find|all|resolve`, `commands/surveys/create|update|set_status`
     (Build/Check/Execute; unique slug key, scale fixed at 1..5), `commands/surveys/ensure_default`;

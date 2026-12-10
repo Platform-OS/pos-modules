@@ -7,6 +7,7 @@
   customer_id / customer_email (iteration 2): trimmed, the email lower-cased;
   a key missing from the object is kept as "not sent" (an existing review
   keeps its value), a blank value clears it.
+  agency_id of a native survey's answer defaults to "_none" (CX-61).
   Surveys (CX-47): survey_id / survey_key are kept for the check, which
   resolves the survey. channel (api | email_link), context ({ ticket_number,
   subject }) and answered_by_email follow the customer rule: a key missing
@@ -56,6 +57,10 @@
   if survey
     assign o.survey_id = survey.id
     assign o.survey_key = survey.key
+  endif
+  # native survey answers have no agency (CX-61): stats keys use "_none"
+  if o.agency_id == blank and survey.origin == 'native'
+    assign o.agency_id = '_none'
   endif
   assign o.channel_sent = false
   if sent_keys contains 'channel'

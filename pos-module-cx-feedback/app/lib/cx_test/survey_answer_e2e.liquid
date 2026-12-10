@@ -1,0 +1,45 @@
+{% doc %}
+  Test helper (example app, not shipped) for the Playwright answer spec
+  (CX-61). part "setup": a live native survey ut-e2e-answer with a fresh
+  invite (ticket number given) and a closed survey ut-e2e-closed with one;
+  returns { token, expired_token, closed_token } (paths /cx/s/<token>).
+  part "cleanup": removes both surveys, their invites and answers.
+  @param {string} part - setup | cleanup
+  @param {string} [ticket] - External id of the invite (setup)
+{% enddoc %}
+{% liquid
+  assign keys = 'ut-e2e-answer,ut-e2e-closed' | split: ','
+  if part == 'cleanup'
+    for k in keys
+      function s = 'modules/cx_feedback/queries/surveys/find', key: k
+      if s
+        function _ = 'cx_test/survey_answers_cleanup', survey_id: s.id
+        assign f = { "table": { "value": "modules/cx_feedback/cx_survey" }, "id": { "value": null } }
+        assign f.id.value = s.id
+        graphql _ = 'modules/cx_feedback/records/delete_all', table: 'modules/cx_feedback/cx_survey', filter: f
+      endif
+    endfor
+    return 'cleaned'
+  endif
+
+  function live = 'cx_test/survey_live', key: 'ut-e2e-answer'
+  function _ = 'cx_test/survey_answers_cleanup', survey_id: live.id
+  function closed = 'cx_test/survey_live', key: 'ut-e2e-closed'
+  function _ = 'cx_test/survey_answers_cleanup', survey_id: closed.id
+  assign ext = ticket | default: 'e2e-ticket-1'
+  assign p = { "survey_id": null, "external_id": null, "recipient": { "email": "e2e-customer@example.com", "name": "Rafael" }, "properties": { "department": "Permits Support", "agent": "Dana" }, "context": { "ticket_number": "5288", "subject": "Permit status not updating" }, "brand": { "name": "Harbor City" } }
+  assign p.survey_id = live.id
+  assign p.external_id = ext
+  function inv = 'modules/cx_feedback/commands/surveys/invite', object: p
+  assign out = { "token": null, "expired_token": null, "closed_token": null, "errors": null }
+  assign out.errors = inv.errors
+  assign out.token = inv.links.first.url | split: '/cx/s/' | last | split: '?' | first
+  assign past = 'now' | to_time | strftime: '%s' | plus: 0 | minus: 3600
+  function e = 'modules/cx_feedback/helpers/survey_token/sign', survey_id: live.id, external_id: ext, email: 'e2e-customer@example.com', expires_unix: past
+  assign out.expired_token = e.token
+  assign p.survey_id = closed.id
+  function inv2 = 'modules/cx_feedback/commands/surveys/invite', object: p
+  assign out.closed_token = inv2.links.first.url | split: '/cx/s/' | last | split: '?' | first
+  function _ = 'cx_test/survey_live', key: 'ut-e2e-closed', status: 'closed'
+  return out
+%}

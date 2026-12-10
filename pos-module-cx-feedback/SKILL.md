@@ -36,5 +36,13 @@ description: Work with the platformOS cx_feedback module — sync host reviews, 
    New survey (CX-53): `commands/surveys/new` (key from the name); CX implements the hook
    `support_survey_options` ([{id, name, status, closed}]). Starter topics (CX-54):
    `commands/topics/add_support_starter` (once).
+   Survey invites (CX-60): hook `support_survey_invite` → `commands/surveys/invite` (live native
+   surveys only; 5 links `/cx/s/<token>?r=1..5`, email `html` + `text`; invite stored in
+   `cx_survey_invite`). Tokens: `helpers/survey_token/sign|verify` (HMAC SHA-256, 30 days).
+   Answer page (CX-61): public `/cx/s/<token>` → `commands/surveys/answer` (upsert source
+   `support_desk`, one answer per ticket; native answers need no agency_id) → hook
+   `cx_feedback_response_saved` (again with topics after analysis). Rate limit 20/min per session
+   and per token.
 7. Never read or log the constant `modules/cx_feedback/ANTHROPIC_API_KEY` outside the client.
+   The survey secret `CX_FEEDBACK_SURVEY_SECRET` is read only by `helpers/survey_token/secret`.
 See README.md for the full contract.

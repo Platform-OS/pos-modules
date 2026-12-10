@@ -5,7 +5,8 @@
 #   3. module code references a module outside the allowed set;
 #   4. a page runs GraphQL directly, or a partial calls queries, commands or GraphQL;
 #   5. a partial prints html_safe on anything but JSON built in code;
-#   6. the API key constant is read outside the API templates and the config checks.
+#   6. the API key constant is read outside the API templates and the config checks;
+#   7. the survey link secret is read outside helpers/survey_token/secret.
 set -eu
 
 cd "$(dirname "$0")/.."
@@ -15,12 +16,22 @@ FAIL=0
 # 1 + 2. Pages: permission, gate, CSRF on POST.
 if [ -d "$ROOT/views/pages" ]; then
   for f in $(find "$ROOT/views/pages" -name '*.liquid'); do
-    if ! grep -q 'permission:' "$f"; then
-      echo "ci-static: $f has no metadata.permission"; FAIL=1
-    fi
-    if ! grep -q "modules/cx_feedback/helpers/require_access" "$f"; then
-      echo "ci-static: $f does not include modules/cx_feedback/helpers/require_access"; FAIL=1
-    fi
+    case "$f" in
+      "$ROOT/views/pages/cx/"*)
+        # public survey answer pages (CX-61): no sign-in; gated by the signed token
+        if ! grep -q "modules/cx_feedback/commands/surveys/answer" "$f"; then
+          echo "ci-static: public page $f does not verify the survey token"; FAIL=1
+        fi
+        ;;
+      *)
+        if ! grep -q 'permission:' "$f"; then
+          echo "ci-static: $f has no metadata.permission"; FAIL=1
+        fi
+        if ! grep -q "modules/cx_feedback/helpers/require_access" "$f"; then
+          echo "ci-static: $f does not include modules/cx_feedback/helpers/require_access"; FAIL=1
+        fi
+        ;;
+    esac
     if grep -qE '^method: post' "$f"; then
       if ! grep -qE "modules/cx_feedback/helpers/require_csrf|csrf_request_valid" "$f"; then
         echo "ci-static: $f is a POST page without a CSRF check"; FAIL=1
@@ -59,6 +70,18 @@ KEY_USE=$(grep -rlF 'ANTHROPIC_API_KEY' "$ROOT" 2>/dev/null \
   | grep -vE 'api_calls/anthropic_(messages|get)\.liquid$|lib/commands/anthropic/messages\.liquid$|lib/queries/analysis/status\.liquid$|lib/helpers/config_status\.liquid$' || true)
 if [ -n "$KEY_USE" ]; then
   echo "ci-static: the API key constant is read outside the allowed files:"; echo "$KEY_USE"; FAIL=1
+fi
+
+# 7. The survey link secret is read only by helpers/survey_token/secret (CX-60).
+SECRET_USE=$(grep -rlF 'CX_FEEDBACK_SURVEY_SECRET' "$ROOT" 2>/dev/null \
+  | grep -vE 'lib/helpers/survey_token/secret\.liquid$|lib/commands/install/apply\.liquid$|lib/commands/surveys/invite/(check|execute)\.liquid$' || true)
+if [ -n "$SECRET_USE" ]; then
+  echo "ci-static: the survey secret constant is named outside the allowed files:"; echo "$SECRET_USE"; FAIL=1
+fi
+SECRET_READ=$(grep -rlF 'constants.CX_FEEDBACK_SURVEY_SECRET' "$ROOT" 2>/dev/null \
+  | grep -vE 'lib/helpers/survey_token/secret\.liquid$' || true)
+if [ -n "$SECRET_READ" ]; then
+  echo "ci-static: the survey secret is read outside helpers/survey_token/secret:"; echo "$SECRET_READ"; FAIL=1
 fi
 
 if [ "$FAIL" -ne 0 ]; then

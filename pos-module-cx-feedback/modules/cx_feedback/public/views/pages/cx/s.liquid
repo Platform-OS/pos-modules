@@ -1,0 +1,75 @@
+---
+slug: cx/s/:token
+layout: modules/cx_feedback/cx_public
+metadata:
+  public: signed survey link (CX-61); no sign-in, no embed
+---
+{% doc %}
+  Public survey answer page S17 (CX-61, Technical PRD §3.5). GET with
+  ?r=1..5 verifies the token and saves the score (commands/surveys/answer:
+  upsert + hook cx_feedback_response_saved), then shows it selected with the
+  optional comment. Without r it shows the answer saved so far; ?thanks=1
+  the thank-you state; ?changed=1 the updated score. Invalid link 404,
+  expired or closed survey 410, more than 20 requests a minute per session
+  or per token 429.
+{% enddoc %}
+{% liquid
+  function _ = 'modules/cx_feedback/helpers/security_headers'
+  # from the path: the router treats ".<signature>" as a format suffix of params.token
+  assign token = context.location.pathname | append: '' | split: '/cx/s/' | last | split: '/' | first | url_decode
+  assign action = '/cx/s/' | append: token
+  function allowed = 'modules/cx_feedback/commands/surveys/answer/session_rate'
+  unless allowed
+    response_status 429
+    assign state = 'rate'
+  endunless
+
+  if state == blank
+    assign r = context.params.r | append: '' | strip
+    if r != blank and context.params.thanks == blank
+      function a = 'modules/cx_feedback/commands/surveys/answer', token: token, score: r
+      assign notice = 'saved'
+    else
+      function a = 'modules/cx_feedback/commands/surveys/answer/resolve', token: token
+      if a.status == 'ok'
+        function ok = 'modules/cx_feedback/commands/surveys/answer/rate', invite: a.invite
+        unless ok
+          assign a.status = 'rate_limited'
+        endunless
+        assign a.score = a.review.score
+        assign a.comment = a.review.comment
+      endif
+      assign notice = null
+      if context.params.changed == '1' and a.review
+        assign notice = 'changed'
+      endif
+    endif
+    case a.status
+      when 'saved', 'unchanged', 'ok'
+        assign state = 'form'
+        if context.params.thanks == '1' and a.review
+          assign state = 'thanks'
+        endif
+      when 'error'
+        response_status 422
+        assign state = 'form'
+        assign notice = null
+      when 'expired'
+        response_status 410
+        assign state = 'expired'
+      when 'closed'
+        response_status 410
+        assign state = 'closed'
+      when 'rate_limited'
+        response_status 429
+        assign state = 'rate'
+      else
+        response_status 404
+        assign state = 'invalid'
+    endcase
+    if a.score == blank and a.review
+      assign a.score = a.review.score
+    endif
+  endif
+%}
+{% render 'modules/cx_feedback/survey_answer/page', state: state, survey: a.survey, invite: a.invite, score: a.score, comment: a.comment, errors: a.errors, notice: notice, action: action, csrf: context.authenticity_token %}

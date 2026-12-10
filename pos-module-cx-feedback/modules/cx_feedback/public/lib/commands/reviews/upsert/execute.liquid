@@ -160,7 +160,10 @@
   if existing == nil or changes.survey_id != nil or changes.agency_id != nil or changes.agency_name != nil or changes.property_pairs != nil
     assign facet_review = { "survey_id": null, "agency_id": null, "agency_name": null, "properties": null }
     assign facet_review.survey_id = object.survey_id
-    assign facet_review.agency_id = object.agency_id
+    # "_none" (native survey answers, CX-61) is not an agency to filter by
+    if object.agency_id != '_none'
+      assign facet_review.agency_id = object.agency_id
+    endif
     assign facet_review.agency_name = object.agency_name
     assign facet_review.properties = object.filter_properties
     function _ = 'modules/cx_feedback/commands/facets/ensure', review: facet_review

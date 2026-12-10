@@ -1,0 +1,40 @@
+{% doc %}
+  Answer page lookup (CX-61): verifies the token, loads the survey, the
+  invite and the answer saved so far.
+  Returns { status: ok | invalid | expired | closed, verified (helpers/survey_token/verify),
+  survey, invite, review }. invalid: bad signature or no invite; expired:
+  past the token's expiry; closed: the survey is missing, not live or not
+  native. survey and invite are kept when known (the page shows the brand).
+  @param {string} token - The token from the URL
+  @param {number} [now_unix] - Current time, unix seconds (tests)
+{% enddoc %}
+{% liquid
+  function v = 'modules/cx_feedback/helpers/survey_token/verify', token: token, now_unix: now_unix
+  assign out = { "status": null, "verified": null, "survey": null, "invite": null, "review": null }
+  assign out.status = v.status
+  assign out.verified = v
+  if v.status == 'invalid'
+    return out
+  endif
+  function invite = 'modules/cx_feedback/queries/survey_invites/find', survey_id: v.survey_id, external_id: v.external_id
+  if invite == null
+    assign out.status = 'invalid'
+    return out
+  endif
+  assign out.invite = invite
+  # fresh read: the per-request survey memo could hold an older status
+  function survey = 'modules/cx_feedback/queries/surveys/find', id: v.survey_id
+  assign out.survey = survey
+  if v.status == 'expired'
+    return out
+  endif
+  if survey == null or survey.status != 'live' or survey.origin != 'native'
+    assign out.status = 'closed'
+    return out
+  endif
+  function review = 'modules/cx_feedback/queries/reviews/find_by_external', source: 'support_desk', external_id: v.external_id, survey_id: v.survey_id
+  if review and review.survey_id == v.survey_id
+    assign out.review = review
+  endif
+  return out
+%}

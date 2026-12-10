@@ -1,0 +1,25 @@
+---
+metadata:
+  priority: default
+  max_attempts: 3
+  delay: 0
+---
+{% doc %}
+  CX-61: after the analysis of a survey answer from Support Desk (source
+  support_desk), fires cx_feedback_response_saved again, now with topics.
+  Other reviews are skipped.
+  @param {object} event - { review_id, survey_id, day, agency_id, previous_day, previous_agency_id }
+{% enddoc %}
+{% liquid
+  function review = 'modules/cx_feedback/queries/reviews/find', id: event.review_id
+  if review == null or review.source != 'support_desk'
+    return null
+  endif
+  function invite = 'modules/cx_feedback/queries/survey_invites/find', survey_id: review.survey_id, external_id: review.external_id
+  assign at = invite.answered_at | default: nil
+  if at != blank
+    assign at = at | to_time | to_time: 'UTC' | strftime: '%Y-%m-%dT%H:%M:%S.000Z'
+  endif
+  function _ = 'modules/cx_feedback/commands/surveys/answer/notify', review: review, answered_at: at, with_topics: true
+  return null
+%}

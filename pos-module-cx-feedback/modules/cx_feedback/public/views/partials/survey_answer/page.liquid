@@ -1,0 +1,124 @@
+{% doc %}
+  Survey answer page body (CX-61, prototype S17). States: form (score
+  buttons, optional comment), thanks, expired, closed, invalid, rate (429),
+  session (expired authenticity token). Brand line = invite brand name and
+  department. All text escaped with raw_escape_string (D-09).
+  @param {string} state - form | thanks | expired | closed | invalid | rate | session
+  @param {object} [survey] - cx_survey
+  @param {object} [invite] - cx_survey_invite (brand_name, properties.department, context)
+  @param {number} [score] - Selected score
+  @param {string} [comment] - Comment saved so far (or the one sent)
+  @param {object} [errors] - { score: [key], comment: [key], base: [key] } (survey_answer translation keys)
+  @param {string} [notice] - saved | changed
+  @param {string} action - Form action (/cx/s/<token>)
+  @param {string} csrf - Authenticity token
+{% enddoc %}
+{% liquid
+  assign tp = 'modules/cx_feedback/survey_answer.'
+  assign brand_parts = []
+  if invite.brand_name != blank
+    assign brand_parts << invite.brand_name
+  endif
+  if invite.properties.department != blank
+    assign brand_parts << invite.properties.department
+  endif
+  assign brand = brand_parts | join: ' · '
+  if brand == blank
+    assign brand = tp | append: 'title' | t
+  endif
+  assign question = survey.question | default: '' | strip
+  if question == blank
+    assign question = tp | append: 'question' | t
+  endif
+  assign low = survey.label_low | default: '' | strip
+  if low == blank
+    assign low = tp | append: 'label_low' | t
+  endif
+  assign high = survey.label_high | default: '' | strip
+  if high == blank
+    assign high = tp | append: 'label_high' | t
+  endif
+  assign comment_q = survey.comment_question | default: '' | strip
+  if comment_q == blank
+    assign comment_q = tp | append: 'comment_question' | t
+  endif
+  assign ref = ''
+  if invite.context.ticket_number != blank
+    assign ref = tp | append: 'request' | t: number: invite.context.ticket_number
+  endif
+  if invite.context.subject != blank
+    if ref != ''
+      assign ref = ref | append: ' · '
+    endif
+    assign ref = ref | append: invite.context.subject
+  endif
+  assign selected = score | plus: 0
+  assign comment_error = errors.comment | first
+  assign score_error = errors.score | first
+  assign base_error = errors.base | first
+  case state
+    when 'thanks'
+      assign title = tp | append: 'thanks_title' | t
+    when 'expired', 'closed', 'invalid', 'rate', 'session'
+      assign key = state | append: '_title'
+      assign title = tp | append: key | t
+    else
+      assign title = question
+  endcase
+%}
+{% content_for 'cx_title' %}{{ title | raw_escape_string }} · {{ brand | raw_escape_string }}{% endcontent_for %}
+<div class="pos-cxa-card{% if state != 'form' %} pos-cxa-center{% endif %}" data-cxa-state="{{ state | raw_escape_string }}">
+  <p class="pos-cxa-brand">{{ brand | raw_escape_string }}</p>
+  {% case state %}
+  {% when 'form' %}
+    <h1 id="cxa-q">{{ question | raw_escape_string }}</h1>
+    {% if ref != '' %}<p class="pos-cxa-sub">{{ ref | raw_escape_string }}</p>{% endif %}
+    <form method="post" action="{{ action | raw_escape_string }}" novalidate>
+      <input type="hidden" name="authenticity_token" value="{{ csrf | raw_escape_string }}">
+      <div class="pos-cxa-scale" role="group" aria-labelledby="cxa-q cxa-group">
+        <span class="pos-cxa-sr" id="cxa-group">{{ tp | append: 'score_group' | t | raw_escape_string }}</span>
+        {% for n in (1..5) %}
+          {% liquid
+            assign name = tp | append: 'score_label' | t: score: n
+            if n == 1
+              assign name = name | append: ', ' | append: low
+            elsif n == 5
+              assign name = name | append: ', ' | append: high
+            endif
+          %}
+          <button type="submit" name="score" value="{{ n }}" aria-pressed="{% if n == selected %}true{% else %}false{% endif %}" aria-label="{{ name | raw_escape_string }}" data-cxa-score="{{ n }}">{{ n }}</button>
+        {% endfor %}
+      </div>
+      <div class="pos-cxa-scl" aria-hidden="true"><span>{{ low | raw_escape_string }}</span><span>{{ high | raw_escape_string }}</span></div>
+      <div role="status" aria-live="polite">
+        {% if notice == 'saved' and selected > 0 %}<p class="pos-cxa-saved">✓ {{ tp | append: 'saved' | t | raw_escape_string }}</p>{% endif %}
+        {% if notice == 'changed' %}<p class="pos-cxa-saved">✓ {{ tp | append: 'changed' | t | raw_escape_string }}</p>{% endif %}
+      </div>
+      {% if score_error %}<p class="pos-cxa-error" role="alert">{{ tp | append: 'score_invalid' | t | raw_escape_string }}</p>{% endif %}
+      {% if base_error %}<p class="pos-cxa-error" role="alert">{{ tp | append: 'not_saved' | t | raw_escape_string }}</p>{% endif %}
+      {% if selected > 0 %}<p class="pos-cxa-hint">{{ tp | append: 'change_hint' | t | raw_escape_string }}</p>{% endif %}
+      <label class="pos-cxa-label" for="cxa-comment">{{ comment_q | raw_escape_string }} <span>{{ tp | append: 'optional' | t | raw_escape_string }}</span></label>
+      <textarea id="cxa-comment" name="comment" maxlength="2000" rows="5" aria-describedby="cxa-comment-hint{% if comment_error %} cxa-comment-error{% endif %}"{% if comment_error %} aria-invalid="true"{% endif %}>{{ comment | raw_escape_string }}</textarea>
+      <p class="pos-cxa-hint" id="cxa-comment-hint">{{ tp | append: 'comment_count' | t | raw_escape_string }}</p>
+      {% if comment_error %}<p class="pos-cxa-error" id="cxa-comment-error" role="alert">{{ tp | append: 'comment_too_long' | t | raw_escape_string }}</p>{% endif %}
+      <button type="submit" class="pos-cxa-send" name="intent" value="send">{{ tp | append: 'send' | t | raw_escape_string }}</button>
+    </form>
+  {% when 'thanks' %}
+    {% liquid
+      assign thanks = survey.thanks_text | default: '' | strip
+      if thanks == blank
+        assign thanks = tp | append: 'thanks_text' | t
+      endif
+    %}
+    <h1>{{ tp | append: 'thanks_title' | t | raw_escape_string }}</h1>
+    <p>{{ thanks | raw_escape_string }}</p>
+    <p><a href="{{ action | raw_escape_string }}">{{ tp | append: 'change_answer' | t | raw_escape_string }}</a></p>
+  {% else %}
+    {% liquid
+      assign key = state | append: '_title'
+      assign text_key = state | append: '_text'
+    %}
+    <h1>{{ tp | append: key | t | raw_escape_string }}</h1>
+    <p>{{ tp | append: text_key | t | raw_escape_string }}</p>
+  {% endcase %}
+</div>
