@@ -1,0 +1,33 @@
+---
+slug: cx-feedback/dictionaries/starter
+method: post
+layout: ''
+metadata:
+  permission: cx_feedback.dictionary.manage
+---
+{% doc %}
+  Adds the Support starter topics once (CX-54, commands/topics/add_support_starter),
+  then redirects back (Dictionaries, or the Surveys list when back=surveys)
+  with starter=added (or none when nothing was added).
+{% enddoc %}
+{% liquid
+  # platformos-check-disable ConvertIncludeToRender, UnreachableCode
+  include 'modules/cx_feedback/helpers/require_access', permission: 'cx_feedback.dictionary.manage'
+  include 'modules/cx_feedback/helpers/require_csrf'
+  # platformos-check-enable ConvertIncludeToRender, UnreachableCode
+  assign uid = context.current_user.id | append: ''
+  function r = 'modules/cx_feedback/commands/topics/add_support_starter', added_by: uid
+  assign target = '/cx-feedback/dictionaries'
+  if context.params.back == 'surveys'
+    assign target = '/cx-feedback/surveys'
+  endif
+  if r.added > 0
+    assign target = target | append: '?starter=added'
+  else
+    assign target = target | append: '?starter=none'
+  endif
+  if context.params.embed == '1'
+    assign target = target | append: '&embed=1'
+  endif
+  redirect_to target
+%}

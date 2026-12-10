@@ -1,0 +1,69 @@
+{% doc %}
+  Support starter topics (CX-54): offered once a native survey exists and the
+  topics were never added; commands/topics/add_support_starter adds the six
+  topics once (a second call adds nothing, an existing name is skipped).
+  Restores the dictionary and the setting afterwards.
+  @param {object} contract - The test contract object
+{% enddoc %}
+{% liquid
+  function _ = 'cx_test/reset'
+  function settings = 'modules/cx_feedback/helpers/settings'
+  assign prev = settings.support_starter_topics
+  function active = 'modules/cx_feedback/queries/topics/all_active'
+  assign before_ids = active | map: 'id'
+
+  # never added + a native survey → offered
+  function _ = 'modules/cx_feedback/commands/settings/set', key: 'support_starter_topics', value: null
+  assign p = { "survey": { "name": "UT Starter Survey", "question": "Q" }, "intent": "publish" }
+  function r = 'modules/cx_feedback/commands/surveys/new', params: p, created_by: 'ut'
+  function offer = 'modules/cx_feedback/queries/topics/support_starter_offer'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: offer, expected: true, field_name: 'offered'
+
+  # an existing name is skipped (case-insensitive)
+  assign had_friendly = false
+  for t in active
+    if t.name_key == 'friendliness'
+      assign had_friendly = true
+    endif
+  endfor
+  unless had_friendly
+    assign ft = { "name": "FRIENDLINESS", "description": "ut", "examples": [] }
+    function _ = 'modules/cx_feedback/commands/topics/create', object: ft
+  endunless
+
+  function a1 = 'modules/cx_feedback/commands/topics/add_support_starter', added_by: 'ut'
+  function active = 'modules/cx_feedback/queries/topics/all_active'
+  assign names = active | map: 'name_key'
+  assign wanted = 'response speed,problem solved,communication,knowledge,outcome clarity,friendliness' | split: ','
+  assign missing = 0
+  for w in wanted
+    unless names contains w
+      assign missing = missing | plus: 1
+    endunless
+  endfor
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: missing, expected: 0, field_name: 'all six present'
+  assign total = a1.added | plus: a1.skipped
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: total, expected: 6, field_name: 'added + skipped'
+  assign skipped_some = false
+  if a1.skipped > 0
+    assign skipped_some = true
+  endif
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: skipped_some, expected: true, field_name: 'existing name skipped'
+
+  # once only
+  function a2 = 'modules/cx_feedback/commands/topics/add_support_starter', added_by: 'ut'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: a2.already, expected: true, field_name: 'second call refused'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: a2.added, expected: 0, field_name: 'second call adds nothing'
+  function offer = 'modules/cx_feedback/queries/topics/support_starter_offer'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: offer, expected: false, field_name: 'no longer offered'
+
+  # restore: delete the topics this test added, put the setting back
+  function active = 'modules/cx_feedback/queries/topics/all_active'
+  for t in active
+    unless before_ids contains t.id
+      function _ = 'modules/cx_feedback/commands/topics/delete', id: t.id
+    endunless
+  endfor
+  function _ = 'modules/cx_feedback/commands/settings/set', key: 'support_starter_topics', value: prev
+  function _ = 'cx_test/reset'
+%}

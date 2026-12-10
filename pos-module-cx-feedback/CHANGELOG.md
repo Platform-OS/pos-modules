@@ -13,6 +13,9 @@
   - idempotent migration `commands/migrations/surveys_v1` (module migration
     `20261209120000_surveys_v1` and `install/apply`): default survey `inspection_reviews`, reviews
     assigned in batches of 500, stats recounted per batch of days.
+- Support starter topics (CX-54): Dictionaries "Used by" line; offer (Dictionaries and
+  Surveys list) to add the six Support topics once, `commands/topics/add_support_starter`,
+  POST `/cx-feedback/dictionaries/starter`, setting `support_starter_topics`.
 - New survey (CX-53): `/cx-feedback/surveys/new` form + POST, `commands/surveys/new`,
   `helpers/survey_key` (unique key from the name), `queries/surveys/new_defaults`, live
   email preview, Publish / Save draft; hook `support_survey_options`

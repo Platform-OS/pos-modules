@@ -23,7 +23,7 @@ metadata:
   if context.params.embed == '1'
     assign embed = true
   endif
-  # CX-53: notice after New survey
+  # CX-53: notice after New survey; CX-54: Support starter topics offer
   assign notice = null
   if context.params.created != blank
     function created = 'modules/cx_feedback/queries/surveys/find', key: context.params.created
@@ -33,6 +33,12 @@ metadata:
       assign notice = 'modules/cx_feedback/survey_new.published' | t
     endif
   endif
+  if context.params.starter == 'added'
+    assign notice = 'modules/cx_feedback/dictionaries.starter_added' | t
+  elsif context.params.starter == 'none'
+    assign notice = 'modules/cx_feedback/dictionaries.starter_none' | t
+  endif
+  function offer = 'modules/cx_feedback/queries/topics/support_starter_offer'
   assign new_url = '/cx-feedback/surveys/new'
   if embed
     assign new_url = new_url | append: '?embed=1'
@@ -48,6 +54,7 @@ metadata:
 </div>
 {% render 'modules/cx_feedback/ui/banner', banner: banner %}
 {% if notice %}<p class="pos-cx-notice" role="status">{{ notice | raw_escape_string }}</p>{% endif %}
+{% if offer %}{% render 'modules/cx_feedback/dictionary/starter_offer', csrf: context.authenticity_token, back: 'surveys', embed: embed %}{% endif %}
 {% if surveys.size == 0 %}
   <section class="pos-cx-card pos-cx-empty-state" aria-labelledby="cx-surveys-empty">
     <h2 id="cx-surveys-empty">No surveys yet</h2>

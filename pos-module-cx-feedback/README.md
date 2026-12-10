@@ -320,7 +320,8 @@ otherwise redirect to `/cx-feedback/dictionaries?retry=queued`).
 | `/cx-feedback/surveys/:survey_key/analytics` | `cx_feedback.analytics.view` | average score, review count and topic sentiment over time (the former Trends tab) |
 | `/cx-feedback/surveys/:survey_key/drivers` | `cx_feedback.analytics.view` | top topics, problematic / praised areas, from `cx_stat_day` rows |
 | `/cx-feedback/reviews/values.json?survey=<key>` | `cx_feedback.reviews.view` | type-ahead for agency / property options |
-| `/cx-feedback/dictionaries` (+ POST `/dictionary/topics`, CSRF) | `cx_feedback.dictionary.manage` | topics, status strip |
+| `/cx-feedback/dictionaries` (+ POST `/dictionary/topics`, CSRF) | `cx_feedback.dictionary.manage` | topics, status strip, Used by line, Support starter offer |
+| POST `/cx-feedback/dictionaries/starter` (CSRF) | `cx_feedback.dictionary.manage` | adds the Support starter topics once (CX-54) |
 | POST `/cx-feedback/analysis/retry` (CSRF) | `cx_feedback.analysis.retry` | Retry failed |
 
 Survey pages (CX-51) share the header partial `surveys/header`: breadcrumb (Surveys › name),
@@ -351,6 +352,12 @@ live, **Save draft** as a draft. The preview shows the email's question and scal
 returns `[{ id, name, status, closed }]`: live native surveys, and closed ones with
 `closed: true` so Support Desk can warn a department still using one. Drafts and imported
 surveys are never listed; with none it returns nil (no result).
+
+**Support starter topics (CX-54).** Once a native survey exists, Dictionaries and the Surveys
+list offer to add Response speed, Problem solved, Communication, Knowledge, Outcome clarity
+and Friendliness (`commands/topics/add_support_starter`). It runs once (setting
+`support_starter_topics` records when and by whom); names already in the dictionary are
+skipped. Dictionaries also shows "Used by: <surveys>" (every survey that is not a draft).
 
 **Survey settings (CX-52).** `commands/surveys/settings` (Build/Check/Execute over
 `surveys/update` and `surveys/set_status`): name and description; native surveys also edit

@@ -17,6 +17,25 @@ metadata:
   function banner = 'modules/cx_feedback/helpers/config_status'
   function status = 'modules/cx_feedback/queries/analysis/status'
   function topics = 'modules/cx_feedback/queries/topics/all_active'
+  # CX-54: the surveys analysed with this dictionary, and the Support starter topics offer
+  function surveys = 'modules/cx_feedback/queries/surveys/all'
+  assign used_by = []
+  for s in surveys
+    if s.status != 'draft'
+      assign used_by << s.name
+    endif
+  endfor
+  function offer = 'modules/cx_feedback/queries/topics/support_starter_offer'
+  assign embed = false
+  if context.params.embed == '1'
+    assign embed = true
+  endif
+  assign starter_msg = null
+  if context.params.starter == 'added'
+    assign starter_msg = 'modules/cx_feedback/dictionaries.starter_added' | t
+  elsif context.params.starter == 'none'
+    assign starter_msg = 'modules/cx_feedback/dictionaries.starter_none' | t
+  endif
   assign app_title = settings.app_title | default: 'CX Feedback'
   assign queued = false
   if context.params.retry == 'queued'
@@ -33,8 +52,11 @@ metadata:
 {% if topics.size > 100 %}
   <p class="pos-cx-notice" role="status">Large dictionaries cost more and can reduce accuracy.</p>
 {% endif %}
+{% if starter_msg %}<p class="pos-cx-notice" role="status">{{ starter_msg | raw_escape_string }}</p>{% endif %}
+{% if offer %}{% render 'modules/cx_feedback/dictionary/starter_offer', csrf: context.authenticity_token, back: 'dictionaries', embed: embed %}{% endif %}
 {% if saved %}<p class="pos-cx-notice" role="status">{{ saved | raw_escape_string }}</p>{% endif %}
 <section class="pos-cx-card" aria-label="Topics">
+  <p class="pos-cx-usedby" data-cx-used-by>Used by: {% if used_by.size > 0 %}{{ used_by | join: ', ' | raw_escape_string }}{% else %}no survey yet{% endif %}</p>
   <div class="pos-cx-dtool">
     <label class="pos-cx-sr" for="cx-dict-search">Search topics by name</label>
     <input class="pos-cx-input pos-cx-input--search" type="search" id="cx-dict-search" placeholder="Search topics…" autocomplete="off" data-cx-dict-search>
