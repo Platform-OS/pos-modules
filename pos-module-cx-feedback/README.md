@@ -313,6 +313,8 @@ otherwise redirect to `/cx-feedback/dictionaries?retry=queued`).
 
 | Path | Permission | |
 |---|---|---|
+| `/cx-feedback/surveys` | `cx_feedback.reviews.view` | Surveys list (CX-50): one card per survey, header button "+ New survey" |
+| `/cx-feedback/surveys/new` | `cx_feedback.surveys.manage` | placeholder until CX-53 |
 | `/cx-feedback/surveys/:survey_key/reviews` | `cx_feedback.reviews.view` | filters, search, cards, infinite scroll (`/cx-feedback/reviews/items?survey=<key>`) |
 | `/cx-feedback/surveys/:survey_key/analytics` | `cx_feedback.analytics.view` | average score, review count and topic sentiment over time (the former Trends tab) |
 | `/cx-feedback/surveys/:survey_key/drivers` | `cx_feedback.analytics.view` | top topics, problematic / praised areas, from `cx_stat_day` rows |
@@ -324,8 +326,17 @@ Survey pages show a breadcrumb (Surveys › name) and the tabs Reviews / Analyti
 tabs keep the date and agency filters. An unknown survey key is a 404. The module bar (full
 mode) has Surveys and Dictionaries.
 
+**Surveys list.** `queries/surveys/all, totals: true` adds `totals` per survey
+(`queries/surveys/totals`, from the `cx_stat_day` rows): `reviews`, `avg_score` (all time, the
+same numbers as the survey's Reviews page with range "all"), `change_30d` (average of the last
+30 days minus the 30 days before, one decimal; null when either is empty), `last_answer_at`,
+and two hook points: `rules_count` (0 until CX-59) and `departments` (`[]` until CX-62). A card
+shows origin label, name, description, average, count, change, scale, rules, departments and
+the last answer; Draft surveys show a Draft label and no numbers. The card is one link to the
+survey's Reviews page (keyboard: Tab + Enter).
+
 **Redirects (301, query string kept, including `review=` and `embed=1`)** to the default survey
-(`settings.default_survey_id`): `/cx-feedback` and `/cx-feedback/reviews` → `…/surveys/<key>/reviews`;
+(`settings.default_survey_id`): `/cx-feedback/reviews` → `…/surveys/<key>/reviews`; `/cx-feedback` → `/cx-feedback/surveys`;
 `/cx-feedback/analytics` and `/analytics/drivers` → `…/drivers`; `/analytics/trends` → `…/analytics`;
 `/cx-feedback/dictionary` → `/cx-feedback/dictionaries`. Old notification links keep working.
 

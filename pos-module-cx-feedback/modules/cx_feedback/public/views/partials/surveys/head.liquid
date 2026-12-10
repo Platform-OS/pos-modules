@@ -15,7 +15,7 @@
   if query != blank
     assign suffix = '?' | append: query
   endif
-  assign list_url = '/cx-feedback/' | append: 'surveys'
+  assign list_url = '/cx-feedback/surveys'
   if embed
     assign list_url = list_url | append: '?embed=1'
   endif
@@ -23,11 +23,7 @@
 %}
 <nav class="pos-cx-crumb" aria-label="Breadcrumb"><a href="{{ list_url | raw_escape_string }}">Surveys</a> <span aria-hidden="true">›</span> <span aria-current="page">{{ survey.name | raw_escape_string }}</span></nav>
 <h1 class="pos-cx-title pos-cx-title--survey">{{ survey.name | raw_escape_string }}</h1>
-{% if banner == 'not_configured' %}
-  <p class="pos-cx-banner" role="status">Topic analysis is not configured. Reviews are stored and will be analysed once an Anthropic API key is set.</p>
-{% elsif banner == 'disabled' %}
-  <p class="pos-cx-banner" role="status">Topic analysis is turned off. New reviews are stored but not analysed.</p>
-{% endif %}
+{% render 'modules/cx_feedback/ui/banner', banner: banner %}
 <div id="pos-cx-tabs" data-cx-swap>
   <nav class="pos-cx-tabs" aria-label="Survey views">
     {% for t in tabs %}

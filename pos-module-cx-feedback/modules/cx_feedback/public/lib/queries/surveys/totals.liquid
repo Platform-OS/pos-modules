@@ -1,0 +1,45 @@
+{% doc %}
+  Totals of one survey for the Surveys list card (CX-50), from the stat rows
+  (cx_stat_day "_all" rows; the same numbers as the survey's Reviews page with
+  range "all"): review count, average score, 30-day change (average of the
+  last 30 days minus the 30 days before, one decimal; null when either period
+  has no reviews) and the newest review time.
+  Returns { reviews, avg_score, change_30d, last_30_reviews, last_answer_at,
+  rules_count, departments }.
+  rules_count (ticket rules, CX-59) and departments (Support departments using
+  the survey, CX-62) are hook points: 0 / [] until those tickets fill them.
+  @param {object} survey - cx_survey (queries/surveys/find)
+{% enddoc %}
+{% liquid
+  assign out = { "reviews": 0, "avg_score": null, "change_30d": null, "last_30_reviews": 0, "last_answer_at": null, "rules_count": 0, "departments": [] }
+  if survey == blank or survey.id == blank
+    return out
+  endif
+  function settings = 'modules/cx_feedback/helpers/settings'
+  assign tz = settings.timezone | default: 'UTC'
+  assign today = 'now' | to_time: tz | strftime: '%Y-%m-%d'
+  assign d29 = today | to_time: tz | add_to_time: -29, 'days' | strftime: '%Y-%m-%d'
+  assign d30 = today | to_time: tz | add_to_time: -30, 'days' | strftime: '%Y-%m-%d'
+  assign d59 = today | to_time: tz | add_to_time: -59, 'days' | strftime: '%Y-%m-%d'
+
+  function all = 'modules/cx_feedback/queries/stats/range', from: '2000-01-01', to: today, survey_id: survey.id
+  assign out.reviews = all.totals.reviews | default: 0
+  assign out.avg_score = all.totals.avg_score
+
+  function last = 'modules/cx_feedback/queries/stats/range', from: d29, to: today, survey_id: survey.id
+  function prev = 'modules/cx_feedback/queries/stats/range', from: d59, to: d30, survey_id: survey.id
+  assign out.last_30_reviews = last.totals.reviews | default: 0
+  if last.totals.avg_score != blank and prev.totals.avg_score != blank
+    assign a = last.totals.avg_score | round: 1
+    assign b = prev.totals.avg_score | round: 1
+    assign out.change_30d = a | minus: b | round: 1
+  endif
+
+  if out.reviews > 0
+    assign f = { "range": "all", "scores": [], "agencies": [], "topics": [], "sentiments": [], "props": {}, "q": "", "survey_id": null }
+    assign f.survey_id = survey.id
+    function one = 'modules/cx_feedback/queries/reviews/search', filters: f, per_page: 1
+    assign out.last_answer_at = one.results.first.reviewed_at
+  endif
+  return out
+%}

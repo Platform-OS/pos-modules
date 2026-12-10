@@ -13,6 +13,9 @@
   - idempotent migration `commands/migrations/surveys_v1` (module migration
     `20261209120000_surveys_v1` and `install/apply`): default survey `inspection_reviews`, reviews
     assigned in batches of 500, stats recounted per batch of days.
+- Surveys list (CX-50): page `/cx-feedback/surveys` (cards with totals from the stat rows, 30-day
+  change, last answer, Draft label, empty state, "+ New survey" → placeholder `/surveys/new`);
+  `queries/surveys/totals`, `surveys/all` `totals: true`; `/cx-feedback` now opens the list.
 - Navigation (CX-49, module part): survey pages `/cx-feedback/surveys/:survey_key/reviews|analytics|drivers`
   (breadcrumb, survey tabs; unknown key = 404) and `/cx-feedback/dictionaries`; 301s from
   `/cx-feedback`, `/reviews`, `/analytics/*` and `/dictionary`, keeping the query string

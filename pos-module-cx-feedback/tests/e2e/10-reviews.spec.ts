@@ -101,7 +101,7 @@ test.describe('reviews access', () => {
     expect(res?.status()).toBe(404);
   });
   test('anonymous gets 404 on every page', async ({ request }) => {
-    for (const p of ['/cx-feedback/reviews', '/cx-feedback/reviews/items', '/cx-feedback/analytics/drivers', '/cx-feedback/analytics/trends', '/cx-feedback/dictionary', '/cx-feedback/reviews/values.json?kind=agency', '/cx-feedback', '/cx-feedback/dictionaries', '/cx-feedback/surveys/inspection_reviews/reviews', '/cx-feedback/surveys/inspection_reviews/analytics', '/cx-feedback/surveys/inspection_reviews/drivers']) {
+    for (const p of ['/cx-feedback/reviews', '/cx-feedback/reviews/items', '/cx-feedback/analytics/drivers', '/cx-feedback/analytics/trends', '/cx-feedback/dictionary', '/cx-feedback/reviews/values.json?kind=agency', '/cx-feedback', '/cx-feedback/dictionaries', '/cx-feedback/surveys/inspection_reviews/reviews', '/cx-feedback/surveys/inspection_reviews/analytics', '/cx-feedback/surveys/inspection_reviews/drivers', '/cx-feedback/surveys', '/cx-feedback/surveys/new']) {
       expect((await request.get(p)).status(), p).toBe(404);
     }
   });

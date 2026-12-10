@@ -4,7 +4,7 @@
     part 'reset'  – deletes the e2e reviews (source "e2e") and their mention rows
     part 1..9     – upserts 5 reviews each through the host contract (import mode,
                     so nothing is sent to the AI) and stores a fixed analysis
-    part 'finish' – recounts the stats of the e2e days and leaves import mode
+    part 'finish' – recounts the stats of the last 15 days and leaves import mode
   Agencies e2e-a "E2E Alpha Agency" and e2e-b "E2E Beta Agency", the last 8 days.
   Review 1 carries an XSS payload, review 2 is pending, review 3 failed,
   review 4 has no comment; the rest are analysed with 1–3 topics.
@@ -24,7 +24,9 @@
   endif
 
   if part == 'finish'
-    for back in (0..7)
+    # days 8..14 too: reset deleted the reviews of earlier runs, whose oldest day has
+    # since left the 8-day window (otherwise their stat rows stay stale)
+    for back in (0..14)
       assign minus = 0 | minus: back
       assign day = 'now' | to_time: tz | add_to_time: minus, 'd' | strftime: '%Y-%m-%d'
       function _ = 'modules/cx_feedback/commands/stats/recount_key', day: day, agency_id: 'e2e-a'

@@ -12,7 +12,9 @@ test.describe('navigation', () => {
       ['/cx-feedback/analytics/drivers?range=7d', `${S}/drivers?range=7d`],
       ['/cx-feedback/analytics/trends?group=week&embed=1', `${S}/analytics?group=week&embed=1`],
       ['/cx-feedback/analytics', `${S}/drivers`],
-      ['/cx-feedback', `${S}/reviews`],
+      ['/cx-feedback', '/cx-feedback/surveys'],
+      ['/cx-feedback?embed=1', '/cx-feedback/surveys?embed=1'],
+      ['/cx-feedback?review=7', `${S}/reviews?review=7`],
       ['/cx-feedback/dictionary?embed=1', '/cx-feedback/dictionaries?embed=1'],
     ];
     for (const [from, to] of cases) {

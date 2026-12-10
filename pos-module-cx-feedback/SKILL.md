@@ -28,5 +28,6 @@ description: Work with the platformOS cx_feedback module — sync host reviews, 
    survey. Payload has `survey`, `survey_url`; trigger param `base` builds the survey URL.
    Pages (CX-49): `/cx-feedback/surveys/:survey_key/reviews|analytics|drivers`, `/cx-feedback/dictionaries`;
    old URLs 301 there with the query kept. Route param is `survey_key` (never `slug`/`action`).
+   Surveys list `/cx-feedback/surveys` (CX-50): `queries/surveys/all, totals: true` (`queries/surveys/totals`).
 7. Never read or log the constant `modules/cx_feedback/ANTHROPIC_API_KEY` outside the client.
 See README.md for the full contract.

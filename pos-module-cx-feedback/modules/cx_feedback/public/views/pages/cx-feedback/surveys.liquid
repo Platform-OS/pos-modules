@@ -1,0 +1,51 @@
+---
+slug: cx-feedback/surveys
+layout: modules/cx_feedback/cx
+metadata:
+  permission: cx_feedback.reviews.view
+---
+{% doc %}
+  Surveys list (CX-50, prototype S1): the CX home, one card per survey with
+  its totals from the stat rows (queries/surveys/all, totals: true). Header
+  button "+ New survey" (no placeholder card). Empty state when there is no
+  survey yet.
+{% enddoc %}
+{% liquid
+  # platformos-check-disable ConvertIncludeToRender, UnreachableCode
+  include 'modules/cx_feedback/helpers/require_access', permission: 'cx_feedback.reviews.view'
+  # platformos-check-enable ConvertIncludeToRender, UnreachableCode
+
+  function settings = 'modules/cx_feedback/helpers/settings'
+  function banner = 'modules/cx_feedback/helpers/config_status'
+  function surveys = 'modules/cx_feedback/queries/surveys/all', totals: true
+  assign tz = settings.timezone | default: 'UTC'
+  assign embed = false
+  if context.params.embed == '1'
+    assign embed = true
+  endif
+  assign new_url = '/cx-feedback/surveys/new'
+  if embed
+    assign new_url = new_url | append: '?embed=1'
+  endif
+%}
+{% content_for 'cx_title' %}Surveys{% endcontent_for %}
+<div class="pos-cx-headrow">
+  <div>
+    <h1 class="pos-cx-title pos-cx-title--survey">Surveys</h1>
+    <p class="pos-cx-lead">Choose a survey to see its reviews, analytics and drivers.</p>
+  </div>
+  <a class="pos-cx-btn pos-cx-btn--primary" href="{{ new_url | raw_escape_string }}">+ New survey</a>
+</div>
+{% render 'modules/cx_feedback/ui/banner', banner: banner %}
+{% if surveys.size == 0 %}
+  <section class="pos-cx-card pos-cx-empty-state" aria-labelledby="cx-surveys-empty">
+    <h2 id="cx-surveys-empty">No surveys yet</h2>
+    <p>Create a survey to start collecting feedback, or connect an import so existing reviews appear here.</p>
+  </section>
+{% else %}
+  <ul class="pos-cx-sgrid" aria-label="Surveys">
+    {% for s in surveys %}
+      <li>{% render 'modules/cx_feedback/surveys/card', survey: s, tz: tz, embed: embed %}</li>
+    {% endfor %}
+  </ul>
+{% endif %}

@@ -5,12 +5,22 @@ metadata:
   permission: cx_feedback.reviews.view
 ---
 {% doc %}
-  Module entry (CX-49): 301 to the default survey's Reviews page, keeping the query string.
+  Module entry (CX-49, CX-50): 301 to the Surveys list, keeping the query
+  string; with review=<id> (old notification links) to the default survey's
+  Reviews page instead.
 {% enddoc %}
 {% liquid
   # platformos-check-disable ConvertIncludeToRender, UnreachableCode
   include 'modules/cx_feedback/helpers/require_access', permission: 'cx_feedback.reviews.view'
   # platformos-check-enable ConvertIncludeToRender, UnreachableCode
-  function target = 'modules/cx_feedback/helpers/survey_redirect', tab: 'reviews', params: context.params
+  if context.params.review != blank
+    function target = 'modules/cx_feedback/helpers/survey_redirect', tab: 'reviews', params: context.params
+  else
+    function qs = 'modules/cx_feedback/helpers/request_query', params: context.params
+    assign target = '/cx-feedback/surveys'
+    if qs != blank
+      assign target = target | append: '?' | append: qs
+    endif
+  endif
   redirect_to target, status: 301
 %}

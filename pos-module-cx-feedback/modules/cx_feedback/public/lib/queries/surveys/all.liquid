@@ -1,6 +1,9 @@
 {% doc %}
   Every survey, ordered by position then id (at most 200; a handful is
-  expected). Totals and 30-day change come with the Surveys list (CX-51).
+  expected). With `totals: true` each survey gains `totals` (queries/surveys/totals:
+  reviews, avg_score, change_30d, last_answer_at, rules_count, departments) for the
+  Surveys list (CX-50).
+  @param {boolean} [totals] - Add totals from the stat rows
   @param {string} [status] - Only surveys with this status (draft | live | closed)
   @param {string} [source] - Only imported surveys with this host source
 {% enddoc %}
@@ -23,6 +26,10 @@
   for s in list
     if s.fields == blank
       assign s.fields = []
+    endif
+    if totals
+      function t = 'modules/cx_feedback/queries/surveys/totals', survey: s
+      assign s.totals = t
     endif
   endfor
   return list

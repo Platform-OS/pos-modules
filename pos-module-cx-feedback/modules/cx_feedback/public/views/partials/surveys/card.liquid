@@ -1,0 +1,99 @@
+{% doc %}
+  One card on the Surveys list (CX-50, prototype S1). The whole card is one
+  link to the survey's Reviews page, so keyboard and screen-reader users reach
+  and open it with Tab + Enter. Draft surveys show a Draft label and no numbers.
+  @param {object} survey - queries/surveys/all with totals
+  @param {string} tz - Settings time zone
+  @param {boolean} [embed] - Keep embed=1 on the link
+{% enddoc %}
+{% liquid
+  assign t = survey.totals
+  assign href = '/cx-feedback/surveys/' | append: survey.key | append: '/reviews'
+  if embed
+    assign href = href | append: '?embed=1'
+  endif
+  assign noun = 'reviews'
+  assign last_word = 'Last review'
+  if survey.origin == 'native'
+    assign noun = 'responses'
+    assign last_word = 'Last response'
+  endif
+  if t.reviews == 1
+    assign noun = noun | remove_last: 's'
+  endif
+
+  if survey.origin == 'imported'
+    assign src = survey.source | default: '' | replace: '_', ' ' | upcase
+    if survey.source == 'accela_mp'
+      assign src = 'Accela MP'
+    endif
+    assign pill = 'Imported'
+    if src != blank
+      assign pill = pill | append: ' · ' | append: src
+    endif
+    assign pill_class = 'pos-cx-pill--imported'
+  else
+    assign pill = 'Native'
+    assign pill_class = 'pos-cx-pill--native'
+  endif
+
+  assign avg = '–'
+  assign avg_class = ''
+  if t.avg_score != blank
+    assign avg = t.avg_score | round: 1
+    if t.avg_score >= 4
+      assign avg_class = 'pos-cx-pos'
+    elsif t.avg_score < 3
+      assign avg_class = 'pos-cx-neg'
+    endif
+  endif
+  assign change = '–'
+  assign change_class = ''
+  if t.change_30d != nil
+    if t.change_30d > 0
+      assign change = t.change_30d | prepend: '+'
+      assign change_class = 'pos-cx-pos'
+    elsif t.change_30d < 0
+      assign change = t.change_30d | abs | prepend: '−'
+      assign change_class = 'pos-cx-neg'
+    else
+      assign change = '0.0'
+    endif
+  endif
+
+  assign last = null
+  if t.last_answer_at != blank
+    assign day = t.last_answer_at | to_time: tz | strftime: '%Y-%m-%d'
+    assign today = 'now' | to_time: tz | strftime: '%Y-%m-%d'
+    assign yesterday = 'now' | to_time: tz | add_to_time: -1, 'days' | strftime: '%Y-%m-%d'
+    if day == today
+      assign last = 'today'
+    elsif day == yesterday
+      assign last = 'yesterday'
+    else
+      assign last = t.last_answer_at | to_time: tz | strftime: '%b %-d, %Y'
+    endif
+  endif
+  assign scale = survey.scale_min | default: 1 | append: '–' | append: survey.scale_max | default: '1–5'
+%}
+<a class="pos-cx-card pos-cx-scard" href="{{ href | raw_escape_string }}" data-cx-survey-card="{{ survey.key | raw_escape_string }}">
+  <span class="pos-cx-pill {{ pill_class }}">{{ pill | raw_escape_string }}</span>
+  {% if survey.status == 'draft' %}<span class="pos-cx-pill pos-cx-pill--draft">Draft</span>{% elsif survey.status == 'closed' %}<span class="pos-cx-pill pos-cx-pill--draft">Closed</span>{% endif %}
+  <h2 class="pos-cx-scard-name">{{ survey.name | raw_escape_string }}</h2>
+  {% if survey.description != blank %}<p class="pos-cx-scard-desc">{{ survey.description | raw_escape_string }}</p>{% endif %}
+  {% if survey.status == 'draft' %}
+    <p class="pos-cx-scard-draft">Not published yet. Numbers appear once it collects answers.</p>
+  {% else %}
+    <dl class="pos-cx-scard-kpis">
+      <div><dt>avg score</dt><dd class="{{ avg_class }}" data-cx-card-kpi="avg">{{ avg | raw_escape_string }}</dd></div>
+      <div><dt>{{ noun | raw_escape_string }}</dt><dd data-cx-card-kpi="reviews">{{ t.reviews | default: 0 | raw_escape_string }}</dd></div>
+      <div><dt>vs previous 30 days</dt><dd class="{{ change_class }}" data-cx-card-kpi="change">{{ change | raw_escape_string }}</dd></div>
+    </dl>
+  {% endif %}
+  <ul class="pos-cx-scard-foot">
+    <li>Scale {{ scale | raw_escape_string }}</li>
+    {% if t.rules_count > 0 %}<li>{{ t.rules_count | raw_escape_string }} ticket {% if t.rules_count == 1 %}rule{% else %}rules{% endif %}</li>{% endif %}
+    {% if t.departments.size > 0 %}<li>Used by {{ t.departments.size | raw_escape_string }} {% if t.departments.size == 1 %}department{% else %}departments{% endif %}</li>{% endif %}
+    {% if survey.status != 'draft' %}<li>{% if last %}{{ last_word | raw_escape_string }} {{ last | raw_escape_string }}{% else %}No answers yet{% endif %}</li>{% endif %}
+  </ul>
+</a>
