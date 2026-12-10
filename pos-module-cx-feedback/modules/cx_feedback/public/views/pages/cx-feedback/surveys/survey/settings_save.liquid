@@ -1,0 +1,53 @@
+---
+slug: cx-feedback/surveys/:survey_key/settings
+method: post
+layout: modules/cx_feedback/cx
+metadata:
+  permission: cx_feedback.surveys.manage
+---
+{% doc %}
+  Saves the Survey settings (CX-52): CSRF, commands/surveys/settings; on
+  success redirects to the settings page with saved=1 (embed kept), else
+  renders the form again with the errors (422).
+{% enddoc %}
+{% liquid
+  # platformos-check-disable ConvertIncludeToRender, UnreachableCode
+  include 'modules/cx_feedback/helpers/require_access', permission: 'cx_feedback.surveys.manage'
+  include 'modules/cx_feedback/helpers/require_csrf'
+  # platformos-check-enable ConvertIncludeToRender, UnreachableCode
+
+  function survey = 'modules/cx_feedback/queries/surveys/from_params', params: context.params
+  unless survey
+    response_status 404
+    render 'modules/cx_feedback/not_found'
+    break
+  endunless
+  assign embed = false
+  if context.params.embed == '1'
+    assign embed = true
+  endif
+  assign action = '/cx-feedback/surveys/' | append: survey.key | append: '/settings'
+  assign uid = context.current_user.id | append: ''
+  function r = 'modules/cx_feedback/commands/surveys/settings', survey: survey, params: context.params, updated_by: uid
+  if r.valid
+    assign target = action | append: '?saved=1'
+    if embed
+      assign target = target | append: '&embed=1'
+    endif
+    redirect_to target
+    break
+  endif
+  response_status 422
+  # show what was posted
+  assign shown = survey | hash_merge: r.update
+  assign shown.status = r.status
+  function totals = 'modules/cx_feedback/queries/surveys/totals', survey: survey
+  function support = 'modules/cx_feedback/queries/support/ticket_options'
+  assign has_support = false
+  if support
+    assign has_support = true
+  endif
+%}
+{% content_for 'cx_title' %}{{ survey.name | raw_escape_string }} · Survey settings{% endcontent_for %}
+{% render 'modules/cx_feedback/surveys/header', survey: survey, totals: totals, tab: 'settings', embed: embed %}
+{% render 'modules/cx_feedback/surveys/settings_form', survey: shown, action: action, csrf: context.authenticity_token, errors: r.errors, support: has_support, embed: embed %}

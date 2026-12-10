@@ -1,0 +1,41 @@
+---
+slug: cx-feedback/surveys/:survey_key/settings
+layout: modules/cx_feedback/cx
+metadata:
+  permission: cx_feedback.surveys.manage
+---
+{% doc %}
+  Survey settings (CX-52, prototype S5): details, fields, status and the
+  ticket rules slot (Support Desk installed). Saved by the POST page of the
+  same URL. Unknown survey key = 404.
+{% enddoc %}
+{% liquid
+  # platformos-check-disable ConvertIncludeToRender, UnreachableCode
+  include 'modules/cx_feedback/helpers/require_access', permission: 'cx_feedback.surveys.manage'
+  # platformos-check-enable ConvertIncludeToRender, UnreachableCode
+
+  function survey = 'modules/cx_feedback/queries/surveys/from_params', params: context.params
+  unless survey
+    response_status 404
+    render 'modules/cx_feedback/not_found'
+    break
+  endunless
+  function totals = 'modules/cx_feedback/queries/surveys/totals', survey: survey
+  function support = 'modules/cx_feedback/queries/support/ticket_options'
+  assign embed = false
+  if context.params.embed == '1'
+    assign embed = true
+  endif
+  assign action = '/cx-feedback/surveys/' | append: survey.key | append: '/settings'
+  assign notice = null
+  if context.params.saved == '1'
+    assign notice = 'modules/cx_feedback/survey_settings.saved' | t
+  endif
+  assign has_support = false
+  if support
+    assign has_support = true
+  endif
+%}
+{% content_for 'cx_title' %}{{ survey.name | raw_escape_string }} · Survey settings{% endcontent_for %}
+{% render 'modules/cx_feedback/surveys/header', survey: survey, totals: totals, tab: 'settings', embed: embed %}
+{% render 'modules/cx_feedback/surveys/settings_form', survey: survey, action: action, csrf: context.authenticity_token, support: has_support, embed: embed, notice: notice %}

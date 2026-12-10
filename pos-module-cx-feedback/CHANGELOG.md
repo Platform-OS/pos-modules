@@ -13,6 +13,11 @@
   - idempotent migration `commands/migrations/surveys_v1` (module migration
     `20261209120000_surveys_v1` and `install/apply`): default survey `inspection_reviews`, reviews
     assigned in batches of 500, stats recounted per batch of days.
+- Survey settings (CX-52): page `/cx-feedback/surveys/:survey_key/settings` (+ POST with CSRF),
+  `commands/surveys/settings` (B/C/E over surveys/update and set_status), field labels and
+  "Use as filter", status with close warning, ticket rules slot behind
+  `queries/support/ticket_options` (hook cx_feedback_ticket_options); partial `ui/text_field`;
+  translations for the settings messages; e2e seed restores the support survey each run.
 - Survey pages (CX-51): header partial `surveys/header` (origin label, totals line, Survey
   settings gear, tabs keeping survey-field filters); survey filter fields as filter groups on
   Reviews, Analytics and Drivers, Agency only for imported surveys; native cards show the first

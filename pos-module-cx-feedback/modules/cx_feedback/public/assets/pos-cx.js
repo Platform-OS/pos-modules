@@ -455,6 +455,23 @@
     }
   });
 
+  /* ---------- survey forms: close warning (CX-52), live preview (CX-53) ---------- */
+  doc.addEventListener('change', function (e) {
+    var t = e.target;
+    if (t.hasAttribute && t.hasAttribute('data-cx-status')) {
+      var w = $('[data-cx-close-warning]');
+      if (w) w.hidden = t.value !== 'closed';
+    }
+  });
+  doc.addEventListener('input', function (e) {
+    var t = e.target;
+    var key = t.getAttribute && t.getAttribute('data-cx-preview');
+    if (!key) return;
+    $$('[data-cx-preview-out="' + key + '"]').forEach(function (o) {
+      o.textContent = t.value || o.getAttribute('data-cx-default') || '';
+    });
+  });
+
   function init() {
     watchMore();
     initDictionary();

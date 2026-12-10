@@ -315,6 +315,7 @@ otherwise redirect to `/cx-feedback/dictionaries?retry=queued`).
 |---|---|---|
 | `/cx-feedback/surveys` | `cx_feedback.reviews.view` | Surveys list (CX-50): one card per survey, header button "+ New survey" |
 | `/cx-feedback/surveys/new` | `cx_feedback.surveys.manage` | placeholder until CX-53 |
+| `/cx-feedback/surveys/:survey_key/settings` (+ POST, CSRF) | `cx_feedback.surveys.manage` | Survey settings (CX-52): details, fields, status, ticket rules slot |
 | `/cx-feedback/surveys/:survey_key/reviews` | `cx_feedback.reviews.view` | filters, search, cards, infinite scroll (`/cx-feedback/reviews/items?survey=<key>`) |
 | `/cx-feedback/surveys/:survey_key/analytics` | `cx_feedback.analytics.view` | average score, review count and topic sentiment over time (the former Trends tab) |
 | `/cx-feedback/surveys/:survey_key/drivers` | `cx_feedback.analytics.view` | top topics, problematic / praised areas, from `cx_stat_day` rows |
@@ -338,6 +339,16 @@ has Surveys and Dictionaries.
 - **By agent** (Analytics, surveys with a field `agent`): `queries/analytics/by_field` — per
   agent responses, average, 1–5 split and negative mentions; sortable column headers
   (`aria-sort`); clicking a row (or the name) filters the page by that agent.
+
+**Survey settings (CX-52).** `commands/surveys/settings` (Build/Check/Execute over
+`surveys/update` and `surveys/set_status`): name and description; native surveys also edit
+their question texts (question, low/high labels, comment question, thank-you text); origin
+and scale (1–5) are read-only. Fields: one row per stored field, key read-only, label
+(required, ≤ 80) and "Use as filter"; keys cannot be added or renamed here. Status Draft /
+Live / Closed; Closed shows a warning that Support departments sending the survey will warn.
+A native survey needs a rating question to be live. The **Ticket rules** section renders only
+when Support Desk answers the hook `cx_feedback_ticket_options` (`queries/support/ticket_options`);
+CX-59 fills it. Messages are in `translations/en/en.yml`.
 
 **Surveys list.** `queries/surveys/all, totals: true` adds `totals` per survey
 (`queries/surveys/totals`, from the `cx_stat_day` rows): `reviews`, `avg_score` (all time, the

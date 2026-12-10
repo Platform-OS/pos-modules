@@ -27,11 +27,14 @@
 
   if part == 'support'
     function sv = 'modules/cx_feedback/queries/surveys/find', key: 'e2e-support'
-    unless sv
-      assign so = { "key": "e2e-support", "name": "E2E Support feedback", "description": "Customers rate us after a ticket is closed", "origin": "native", "status": "live", "question": "How did we do on your request?", "label_low": "Very poor", "label_high": "Excellent", "fields": [{ "key": "department", "label": "Department", "filter": true }, { "key": "agent", "label": "Agent", "filter": true }, { "key": "category", "label": "Category", "filter": true }, { "key": "priority", "label": "Priority", "filter": true }, { "key": "sla_met", "label": "SLA met", "filter": true }] }
+    assign so = { "key": "e2e-support", "name": "E2E Support feedback", "description": "Customers rate us after a ticket is closed", "origin": "native", "status": "live", "question": "How did we do on your request?", "label_low": "Very poor", "label_high": "Excellent", "fields": [{ "key": "department", "label": "Department", "filter": true }, { "key": "agent", "label": "Agent", "filter": true }, { "key": "category", "label": "Category", "filter": true }, { "key": "priority", "label": "Priority", "filter": true }, { "key": "sla_met", "label": "SLA met", "filter": true }] }
+    if sv
+      # restore what the settings tests change (name, fields, status)
+      function rs = 'modules/cx_feedback/commands/surveys/update', id: sv.id, object: so
+    else
       function rs = 'modules/cx_feedback/commands/surveys/create', object: so
-      assign sv = rs.survey
-    endunless
+    endif
+    assign sv = rs.survey
     function topics = 'modules/cx_feedback/queries/topics/all_active'
     assign agents = 'E2E Agnes,E2E Tom,E2E Mia' | split: ','
     assign depts = 'E2E Permits,E2E Accela' | split: ','

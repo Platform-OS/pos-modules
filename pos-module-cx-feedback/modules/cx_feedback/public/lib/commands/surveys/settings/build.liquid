@@ -1,0 +1,71 @@
+{% doc %}
+  Survey settings form → { id, origin, update: { name, description, [texts], fields, updated_by },
+  status, old_status }. Field rows are matched to the stored fields by key:
+  unknown keys are ignored and every stored field is kept (its label and
+  filter flag may change). A missing "filter" checkbox means false.
+  @param {object} survey - The stored survey
+  @param {object} params - Form params (see commands/surveys/settings)
+  @param {string} [updated_by] - User id
+{% enddoc %}
+{% liquid
+  assign o = { "valid": false, "id": null, "origin": null, "status": null, "old_status": null, "update": {}, "survey": null }
+  assign o.survey = survey
+  assign o.id = survey.id
+  assign o.origin = survey.origin
+  assign o.old_status = survey.status
+  assign sp = params.survey
+  assign kind = sp | type_of
+  unless kind contains 'Hash'
+    assign sp = {}
+  endunless
+  assign u = {}
+  assign names = 'name,description' | split: ','
+  if survey.origin == 'native'
+    assign names = 'name,description,question,label_low,label_high,comment_question,thanks_text' | split: ','
+  endif
+  for n in names
+    assign v = sp[n] | append: '' | strip
+    assign u[n] = v
+  endfor
+  assign st = sp.status | append: '' | strip | downcase
+  assign o.status = st | default: survey.status
+
+  # fields: the stored keys, with the posted label and filter flag
+  assign posted = {}
+  assign fp = params.fields
+  assign fk = fp | type_of
+  if fk contains 'Hash'
+    for pair in fp
+      assign row = pair[1]
+      assign rk = row | type_of
+      if rk contains 'Hash'
+        assign key = row.key | append: '' | strip
+        if key != blank
+          assign posted[key] = row
+        endif
+      endif
+    endfor
+  endif
+  assign fields = []
+  for fld in survey.fields
+    assign nf = { "key": null, "label": null, "filter": true }
+    assign nf.key = fld.key
+    assign nf.label = fld.label
+    assign nf.filter = fld.filter
+    assign row = posted[fld.key]
+    if row
+      assign nf.label = row.label | append: '' | strip
+      assign fv = row.filter | append: ''
+      if fv == '1' or fv == 'true' or fv == 'on'
+        assign nf.filter = true
+      else
+        assign nf.filter = false
+      endif
+    endif
+    assign fields << nf
+  endfor
+  assign u.fields = fields
+  assign u.updated_by = updated_by | append: ''
+  assign o.update = u
+  return o
+%}
