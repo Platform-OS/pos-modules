@@ -5,18 +5,24 @@
   @param {string} kind - agency | prop
   @param {string} [key] - Property key (kind prop)
   @param {object} values - Values to look up (≤ 100)
+  @param {string} [survey_id] - cx_survey id (blank = the default survey)
 {% enddoc %}
 {% liquid
   assign out = {}
   if values == blank or values.size == 0
     return out
   endif
+  assign sid = survey_id | append: ''
+  if sid == blank
+    function settings = 'modules/cx_feedback/helpers/settings'
+    assign sid = settings.default_survey_id | append: ''
+  endif
   assign uids = []
   for v in values limit: 100
     if kind == 'agency'
-      assign uid = 'agency|' | append: v
+      assign uid = sid | append: '|agency|' | append: v
     else
-      assign uid = 'prop|' | append: key | append: '|' | append: v
+      assign uid = sid | append: '|prop|' | append: key | append: '|' | append: v
     endif
     assign uids << uid
   endfor

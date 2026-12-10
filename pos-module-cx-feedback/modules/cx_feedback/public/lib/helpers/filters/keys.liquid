@@ -1,11 +1,49 @@
 {% doc %}
-  The list keys of the shared review filter (iteration 2 contract §1), in
-  display order: { list, prop, label, option }. `prop` is the property key in
-  cx_review.property_pairs ("<prop>=<value>"); agency_ids filters the
-  agency_id field instead (prop null). `option` is the key in
-  queries/filters/options.
+  The list keys of the shared review filter, in display order:
+  { list, prop, label, option, generic }.
+  Without a survey: the six iteration 2 keys (agency_ids, inspection_types,
+  inspector_ids, client_companies, quadrants, permits).
+  With a survey (CX-48): Agency for imported surveys, then each survey field
+  marked as a filter. The five iteration 2 property keys keep their list
+  names (inspection_type → inspection_types, …) so saved filters stay
+  valid; any other field is `generic`: its values live in
+  filter.props[<key>]. `prop` is the property key in cx_review.property_pairs
+  ("<prop>=<value>"); agency_ids filters the agency_id field (prop null).
+  `option` is the key in queries/filters/options.
+  @param {object} [survey] - A survey (queries/surveys/find)
 {% enddoc %}
 {% liquid
-  assign keys = [{ "list": "agency_ids", "prop": null, "label": "Agency", "option": "agencies" }, { "list": "inspection_types", "prop": "inspection_type", "label": "Inspection type", "option": "inspection_types" }, { "list": "inspector_ids", "prop": "inspector", "label": "Inspector", "option": "inspectors" }, { "list": "client_companies", "prop": "client_company", "label": "Client company", "option": "client_companies" }, { "list": "quadrants", "prop": "quadrant", "label": "Quadrant", "option": "quadrants" }, { "list": "permits", "prop": "permit", "label": "Permit", "option": "permits" }]
+  assign legacy = [{ "list": "agency_ids", "prop": null, "label": "Agency", "option": "agencies", "generic": false }, { "list": "inspection_types", "prop": "inspection_type", "label": "Inspection type", "option": "inspection_types", "generic": false }, { "list": "inspector_ids", "prop": "inspector", "label": "Inspector", "option": "inspectors", "generic": false }, { "list": "client_companies", "prop": "client_company", "label": "Client company", "option": "client_companies", "generic": false }, { "list": "quadrants", "prop": "quadrant", "label": "Quadrant", "option": "quadrants", "generic": false }, { "list": "permits", "prop": "permit", "label": "Permit", "option": "permits", "generic": false }]
+  if survey == blank
+    return legacy
+  endif
+  assign by_prop = {}
+  for k in legacy
+    if k.prop != null
+      assign by_prop[k.prop] = k
+    endif
+  endfor
+  assign keys = []
+  if survey.origin == 'imported'
+    assign keys << legacy[0]
+  endif
+  function fields = 'modules/cx_feedback/helpers/survey_fields', survey: survey
+  for fld in fields
+    if fld.filter == false
+      continue
+    endif
+    assign known = by_prop[fld.key]
+    if known
+      assign k = known | hash_merge: {}
+      assign k.label = fld.label | default: known.label
+    else
+      assign k = { "list": null, "prop": null, "label": null, "option": null, "generic": true }
+      assign k.list = fld.key
+      assign k.prop = fld.key
+      assign k.option = fld.key
+      assign k.label = fld.label | default: fld.key
+    endif
+    assign keys << k
+  endfor
   return keys
 %}

@@ -15,8 +15,26 @@
   graphql _ = 'modules/cx_feedback/records/delete_all', table: 'modules/cx_feedback/cx_review_topic', filter: f
   assign f = { "table": { "value": "modules/cx_feedback/cx_facet" }, "properties": [{ "name": "uid", "value_in": ["agency|ut-f", "prop|inspection_type|UT Plumbing", "prop|permit|UT-B26"] }] }
   graphql _ = 'modules/cx_feedback/records/delete_all', table: 'modules/cx_feedback/cx_facet', filter: f
-  assign f = { "table": { "value": "modules/cx_feedback/cx_survey" }, "properties": [{ "name": "key", "starts_with": "ut-" }] }
-  graphql _ = 'modules/cx_feedback/records/delete_all', table: 'modules/cx_feedback/cx_survey', filter: f
+  # per-survey facet rows of unit-test values (CX-48)
+  assign f = { "table": { "value": "modules/cx_feedback/cx_facet" }, "properties": [{ "name": "facet_value", "value_in": ["ut-f", "UT Plumbing", "UT-B26", "ut1", "ut2"] }] }
+  graphql _ = 'modules/cx_feedback/records/delete_all', table: 'modules/cx_feedback/cx_facet', filter: f
+  # unit-test surveys and their filter values
+  function surveys = 'modules/cx_feedback/queries/surveys/all'
+  assign ut_ids = []
+  for s in surveys
+    assign head = s.key | slice: 0, 3
+    if head == 'ut-'
+      assign ut_ids << s.id
+    endif
+  endfor
+  if ut_ids.size > 0
+    assign f = { "table": { "value": "modules/cx_feedback/cx_facet" }, "properties": [{ "name": "survey_id", "value_in": null }] }
+    assign f.properties[0].value_in = ut_ids
+    graphql _ = 'modules/cx_feedback/records/delete_all', table: 'modules/cx_feedback/cx_facet', filter: f
+    assign f = { "table": { "value": "modules/cx_feedback/cx_survey" }, "id": { "value_in": null } }
+    assign f.id.value_in = ut_ids
+    graphql _ = 'modules/cx_feedback/records/delete_all', table: 'modules/cx_feedback/cx_survey', filter: f
+  endif
   assign f = { "table": { "value": "modules/cx_feedback/cx_review" }, "properties": [{ "name": "source", "value_in": ["ut_src", "ut_legacy"] }] }
   graphql _ = 'modules/cx_feedback/records/delete_all', table: 'modules/cx_feedback/cx_review', filter: f
   assign mode = true

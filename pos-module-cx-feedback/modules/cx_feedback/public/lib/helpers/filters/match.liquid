@@ -5,9 +5,13 @@
   when the review has that topic with the row's sentiment (blank = any);
   match all needs every row, any needs one. Topic rows never match a review
   whose analysis did not succeed (analysis_status other than analysed).
-  An empty filter matches every review; a null payload matches nothing.
+  An empty filter matches every review of its survey; a null payload matches
+  nothing. Survey (CX-48): the filter's survey_id (none = the default
+  survey) must equal the payload's survey (survey.id or survey_id; a payload
+  without a survey, from before CX-47, is not checked). props lists match
+  payload.properties[<key>].
   @param filter - JSON string or hash (helpers/filters/normalise)
-  @param {object} payload - { score, agency_id, properties: {...}, topics: [{ id, sentiment }], analysis_status }
+  @param {object} payload - { survey: { id }, score, agency_id, properties: {...}, topics: [{ id, sentiment }], analysis_status }
 {% enddoc %}
 {% liquid
   if payload == blank
@@ -15,6 +19,18 @@
   endif
   function n = 'modules/cx_feedback/helpers/filters/normalise', filter: filter
   assign f = n.filter
+
+  assign have_survey = payload.survey.id | default: payload.survey_id | append: ''
+  if have_survey != blank
+    assign want_survey = f.survey_id | append: ''
+    if want_survey == blank
+      function settings = 'modules/cx_feedback/helpers/settings'
+      assign want_survey = settings.default_survey_id | append: ''
+    endif
+    if want_survey != blank and want_survey != have_survey
+      return false
+    endif
+  endif
 
   if f.scores.size > 0
     assign score = payload.score | append: ''
@@ -40,6 +56,16 @@
       assign have = payload.properties[k.prop] | append: ''
     endif
     unless wanted contains have
+      return false
+    endunless
+  endfor
+
+  for pair in f.props
+    if pair[1].size == 0
+      continue
+    endif
+    assign have = payload.properties[pair[0]] | append: ''
+    unless pair[1] contains have
       return false
     endunless
   endfor

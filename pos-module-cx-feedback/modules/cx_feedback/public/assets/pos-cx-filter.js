@@ -21,8 +21,32 @@
     });
   }
 
+  // the field filters of the selected survey (CX-48); the other groups are hidden and disabled
+  function activeFields(root) {
+    return all(root, '[data-cxf-survey-group]').filter(function (g) { return !g.hidden; });
+  }
+
+  function surveyClause(root) {
+    var sel = root.querySelector('select[data-cxf-survey]');
+    if (!sel || sel.selectedIndex < 0) return null;
+    var opt = sel.options[sel.selectedIndex];
+    return opt.getAttribute('data-cxf-default') === '1' ? null : 'survey is ' + opt.text.trim();
+  }
+
+  function switchSurvey(root) {
+    var sel = root.querySelector('[data-cxf-survey]');
+    if (!sel) return;
+    all(root, '[data-cxf-survey-group]').forEach(function (g) {
+      var on = g.getAttribute('data-cxf-survey-group') === sel.value;
+      g.hidden = !on;
+      all(g, 'input[type=checkbox]').forEach(function (cb) { cb.disabled = !on; });
+    });
+  }
+
   function sentence(root) {
     var clauses = [];
+    var sc = surveyClause(root);
+    if (sc) clauses.push(sc);
     var scores = all(root, '[data-cxf-score]:checked').map(function (cb) { return parseInt(cb.value, 10); })
       .sort(function (a, b) { return a - b; });
     if (scores.length) clauses.push('score is ' + scores.join(' or '));
@@ -37,9 +61,11 @@
       });
       clauses.push('(' + parts.join(matchAll ? ' AND ' : ' OR ') + ')');
     }
-    all(root, '[data-cxf-ms]').forEach(function (ms) {
-      var chosen = msChosen(ms);
-      if (chosen.length) clauses.push(lower(ms.getAttribute('data-cxf-label')) + ' is ' + chosen.join(' or '));
+    activeFields(root).forEach(function (g) {
+      all(g, '[data-cxf-ms]').forEach(function (ms) {
+        var chosen = msChosen(ms);
+        if (chosen.length) clauses.push(lower(ms.getAttribute('data-cxf-label')) + ' is ' + chosen.join(' or '));
+      });
     });
     return clauses.join(' AND ');
   }
@@ -62,12 +88,11 @@
       var out = ms.querySelector('[data-cxf-ms-summary]');
       if (out) out.textContent = text;
     });
-    var more = root.querySelector('[data-cxf-more]');
-    if (more) {
+    all(root, '[data-cxf-more]').forEach(function (more) {
       var n = all(more, '[data-cxf-ms]').filter(function (ms) { return msChosen(ms).length > 0; }).length;
       var count = more.querySelector('[data-cxf-more-count]');
       if (count) count.textContent = String(n);
-    }
+    });
     var add = root.querySelector('[data-cxf-add]');
     var tpl = root.querySelector('[data-cxf-row-template]');
     if (add && tpl) {
@@ -132,7 +157,10 @@
   function init(root) {
     if (!root || root.getAttribute('data-cxf-ready') === '1') return;
     root.setAttribute('data-cxf-ready', '1');
-    root.addEventListener('change', function () { update(root); });
+    root.addEventListener('change', function (e) {
+      if (e.target.hasAttribute && e.target.hasAttribute('data-cxf-survey')) switchSurvey(root);
+      update(root);
+    });
     root.addEventListener('input', function (e) {
       if (e.target.hasAttribute('data-cxf-ms-search')) search(e.target.closest('[data-cxf-ms]'), e.target);
     });

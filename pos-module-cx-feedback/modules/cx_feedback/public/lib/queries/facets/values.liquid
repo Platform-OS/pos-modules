@@ -7,6 +7,7 @@
   @param {string} [key] - Property key (kind prop)
   @param {string} [q] - Only labels containing this text (case-insensitive)
   @param {number} [limit] - Default 200, max 500
+  @param {string} [survey_id] - cx_survey id (blank = the default survey); values never mix surveys
 {% enddoc %}
 {% liquid
   assign limit = limit | default: 200 | at_most: 500 | at_least: 1
@@ -14,8 +15,14 @@
   if kind != 'agency' and kind != 'prop'
     return out
   endif
-  assign f = { "table": { "value": "modules/cx_feedback/cx_facet" }, "properties": [{ "name": "kind", "value": null }] }
+  assign sid = survey_id | append: ''
+  if sid == blank
+    function settings = 'modules/cx_feedback/helpers/settings'
+    assign sid = settings.default_survey_id | append: ''
+  endif
+  assign f = { "table": { "value": "modules/cx_feedback/cx_facet" }, "properties": [{ "name": "kind", "value": null }, { "name": "survey_id", "value": null }] }
   assign f.properties[0].value = kind
+  assign f.properties[1].value = sid
   if kind == 'prop'
     assign keys = []
     assign keys << key

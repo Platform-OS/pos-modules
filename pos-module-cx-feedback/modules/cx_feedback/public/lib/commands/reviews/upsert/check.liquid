@@ -67,25 +67,13 @@
     function c = 'modules/core/helpers/register_error', contract: c, field_name: 'customer_id', message: 'must be at most 100 characters'
   endif
 
-  # survey
-  assign explicit = false
-  if object.survey_id != blank or object.survey_key != blank
-    assign explicit = true
-  endif
-  function survey = 'modules/cx_feedback/queries/surveys/resolve', survey_id: object.survey_id, survey_key: object.survey_key, source: object.source
-  if survey == null and explicit == false
-    function d = 'modules/cx_feedback/commands/surveys/ensure_default'
-    assign survey = d.survey
-  endif
-  if survey == null
-    if explicit
+  # survey (resolved by build)
+  if object.survey == null
+    if object.survey_explicit
       function c = 'modules/core/helpers/register_error', contract: c, field_name: 'survey', message: 'not found'
     else
       function c = 'modules/core/helpers/register_error', contract: c, field_name: 'survey', message: 'is required'
     endif
-  else
-    assign object.survey_id = survey.id
-    assign object.survey_key = survey.key
   endif
 
   if object.channel_sent

@@ -5,13 +5,25 @@
   (topic_sentiments "<topic_id>:<sentiment>", topic_ids), which only an
   analysed review has: match all → array_contains (every row), match any →
   array_overlaps (one row; an `or` when rows with and without a sentiment
-  are mixed). Empty lists add no condition (D-03).
+  are mixed). Empty lists add no condition (D-03). Always one survey
+  (CX-48): filter.survey_id, else the default survey; props lists use
+  property_pairs like the iteration 2 property keys.
   @param {object} filter - Output of helpers/filters/normalise (.filter)
   @param {number} [days] - Only reviews from the last N days (null: no limit)
   @param {boolean} [with_customer] - Only reviews with a customer_id
 {% enddoc %}
 {% liquid
   assign f = { "table": { "value": "modules/cx_feedback/cx_review" }, "properties": [] }
+  assign sid = filter.survey_id | append: ''
+  if sid == blank
+    function settings = 'modules/cx_feedback/helpers/settings'
+    assign sid = settings.default_survey_id | append: ''
+  endif
+  if sid != blank
+    assign c = { "name": "survey_id", "value": null }
+    assign c.value = sid
+    assign f.properties << c
+  endif
   if with_customer
     assign c = { "name": "customer_id", "exists": true }
     assign f.properties << c
@@ -53,6 +65,20 @@
       assign c = { "name": "property_pairs", "array_overlaps": null }
       assign c.array_overlaps = kvs
     endif
+    assign f.properties << c
+  endfor
+
+  for pair in filter.props
+    if pair[1].size == 0
+      continue
+    endif
+    assign kvs = []
+    for v in pair[1]
+      assign kv = pair[0] | append: '=' | append: v
+      assign kvs << kv
+    endfor
+    assign c = { "name": "property_pairs", "array_overlaps": null }
+    assign c.array_overlaps = kvs
     assign f.properties << c
   endfor
 

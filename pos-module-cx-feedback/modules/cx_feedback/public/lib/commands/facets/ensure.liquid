@@ -1,15 +1,25 @@
 {% doc %}
   Keeps the list of filter values (agencies and property values) that the
-  Reviews page offers: creates the missing cx_facet rows for one review and
-  updates an agency label that changed. One read; writes only what is new.
+  Reviews page and the shared filter offer, per survey (CX-48): creates the
+  missing cx_facet rows for one review and updates an agency label that
+  changed. One read; writes only what is new. uid
+  "<survey_id>|agency|<id>" or "<survey_id>|prop|<key>|<value>".
   Called by reviews/upsert (CX-13) and facets/rebuild.
-  @param {object} review - { agency_id, agency_name, properties: { key: value } }
+  @param {object} review - { survey_id, agency_id, agency_name, properties: { key: value } } (blank survey_id = the default survey)
 {% enddoc %}
 {% liquid
   assign wanted = {}
+  assign sid = review.survey_id | append: ''
+  if sid == blank
+    function settings = 'modules/cx_feedback/helpers/settings'
+    assign sid = settings.default_survey_id | append: ''
+  endif
+  if sid == blank
+    return 0
+  endif
   assign agency_id = review.agency_id | append: '' | strip
   if agency_id != blank
-    assign uid = 'agency|' | append: agency_id
+    assign uid = sid | append: '|agency|' | append: agency_id
     assign label = review.agency_name | append: '' | strip | default: agency_id
     assign row = { "kind": "agency", "key": "agency", "value": null, "label": null }
     assign row.value = agency_id
@@ -21,7 +31,7 @@
     for pair in review.properties
       assign v = pair[1] | append: '' | strip
       if v != blank
-        assign uid = 'prop|' | append: pair[0] | append: '|' | append: v
+        assign uid = sid | append: '|prop|' | append: pair[0] | append: '|' | append: v
         assign row = { "kind": "prop", "key": null, "value": null, "label": null }
         assign row.key = pair[0]
         assign row.value = v
@@ -49,7 +59,8 @@
     assign row = pair[1]
     assign have = found[pair[0]]
     if have == nil
-      assign v = { "uid": null, "kind": null, "key": null, "facet_value": null, "value_key": null, "label": null }
+      assign v = { "survey_id": null, "uid": null, "kind": null, "key": null, "facet_value": null, "value_key": null, "label": null }
+      assign v.survey_id = sid
       assign v.uid = pair[0]
       assign v.kind = row.kind
       assign v.key = row.key

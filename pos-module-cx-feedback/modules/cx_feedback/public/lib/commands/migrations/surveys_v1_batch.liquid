@@ -4,7 +4,7 @@
   on the reviews (2 bulk calls; a retry picks the same reviews up again),
   and recounts the stats of their days (stats/recount_range, every survey,
   runs of at most 10 days). With `chain` it queues the next batch; the batch
-  that finds nothing marks settings.surveys_v1 done.
+  that finds nothing marks settings.surveys_v1 done and queues facets/rebuild.
   Returns { assigned, ranges }.
   @param {string} survey_id - Survey to assign
   @param {number} [batch_size] - Default 500
@@ -34,6 +34,8 @@
     assign st.survey_id = sid
     assign st.finished_at = 'now' | to_time | to_time: 'UTC' | strftime: '%Y-%m-%dT%H:%M:%SZ'
     function _ = 'modules/cx_feedback/commands/settings/set', key: 'surveys_v1', value: st
+    # filter values are kept per survey (CX-48): rebuild them once every review has one
+    background _f = 'modules/cx_feedback/commands/facets/rebuild', priority: 'low', max_attempts: 3
     return out
   endif
 

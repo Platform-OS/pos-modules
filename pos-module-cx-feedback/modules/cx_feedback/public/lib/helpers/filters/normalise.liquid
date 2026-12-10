@@ -4,8 +4,11 @@
   existence check). Accepts the JSON string a setup stores, a hash, or the
   form params (`<prefix>[...]`, indexed rows as a hash). Unknown keys are
   dropped. Returns { filter, errors } where filter is
-  { scores: [int], topics: { match: all|any, rows: [{ topic_id, sentiment }] },
-    agency_ids, inspection_types, inspector_ids, client_companies, quadrants, permits }
+  { survey_id, scores: [int], topics: { match: all|any, rows: [{ topic_id, sentiment }] },
+    agency_ids, inspection_types, inspector_ids, client_companies, quadrants, permits,
+    props: { <field key>: [values] } }
+  survey_id (CX-48) is the survey the filter belongs to (null: the default
+  survey); props holds the survey's other filter fields (helpers/filters/keys).
   and errors is { field: [messages] } (empty when valid). Invalid values are
   left out of filter, lists are cut at 200 values and rows at 10.
   @param filter - JSON string, hash or null
@@ -32,7 +35,43 @@
     assign raw = {}
   endunless
 
-  assign out = { "scores": [], "topics": { "match": "any", "rows": [] }, "agency_ids": [], "inspection_types": [], "inspector_ids": [], "client_companies": [], "quadrants": [], "permits": [] }
+  assign out = { "survey_id": null, "props": {}, "scores": [], "topics": { "match": "any", "rows": [] }, "agency_ids": [], "inspection_types": [], "inspector_ids": [], "client_companies": [], "quadrants": [], "permits": [] }
+
+  assign sk = raw.survey_id | type_of
+  if sk == 'String' or sk == 'Integer'
+    assign sv = raw.survey_id | append: '' | strip
+    if sv != blank
+      assign sv_ok = sv | matches: '^[0-9]{1,20}$'
+      if sv_ok
+        assign out.survey_id = sv
+      else
+        assign errors.survey_id = ["is not a survey"]
+      endif
+    endif
+  endif
+
+  assign pk = raw.props | type_of
+  if pk contains 'Hash'
+    for pair in raw.props
+      assign key_ok = pair[0] | matches: '^[a-z][a-z0-9_]{0,39}$'
+      unless key_ok
+        assign errors.props = ["field keys use a-z, 0-9 and _"]
+        continue
+      endunless
+      if out.props.size >= 30
+        assign errors.props = ["at most 30 fields"]
+        break
+      endif
+      function plist = 'modules/cx_feedback/helpers/filters/list', value: pair[1]
+      if plist.size > 200
+        assign errors.props = ["at most 200 values"]
+        assign plist = plist | slice: 0, 200
+      endif
+      if plist.size > 0
+        assign out.props[pair[0]] = plist
+      endif
+    endfor
+  endif
 
   function list = 'modules/cx_feedback/helpers/filters/list', value: raw.scores
   assign bad_score = false

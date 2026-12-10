@@ -8,7 +8,7 @@ metadata:
 {% doc %}
   Type-ahead for the Agency and Properties filters (CX-13) when there are
   more values than the page lists: { values: [{ value, label }], more }.
-  ?kind=agency|prop&key=<property key>&q=<text>
+  ?kind=agency|prop&key=<property key>&q=<text>&survey=<survey key> (default survey when absent)
 {% enddoc %}
 {% liquid
   # platformos-check-disable ConvertIncludeToRender, UnreachableCode
@@ -19,7 +19,13 @@ metadata:
   function key = 'modules/cx_feedback/helpers/param_string', value: context.params.key
   function q = 'modules/cx_feedback/helpers/param_string', value: context.params.q
   assign q = q | slice: 0, 100
-  function res = 'modules/cx_feedback/queries/facets/values', kind: kind, key: key, q: q, limit: 50
+  function survey_key = 'modules/cx_feedback/helpers/param_string', value: context.params.survey
+  assign survey_id = null
+  if survey_key != blank
+    function survey = 'modules/cx_feedback/queries/surveys/find', key: survey_key
+    assign survey_id = survey.id | default: 'none'
+  endif
+  function res = 'modules/cx_feedback/queries/facets/values', kind: kind, key: key, q: q, limit: 50, survey_id: survey_id
   assign out = { "values": null, "more": false }
   assign out.values = res.values
   assign out.more = res.more

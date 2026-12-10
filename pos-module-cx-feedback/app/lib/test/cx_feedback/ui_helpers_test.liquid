@@ -56,7 +56,13 @@
   function contract = 'modules/tests/assertions/equal', contract: contract, given: vals.values.size, expected: 0, field_name: 'blank property key refused'
   function vals = 'modules/cx_feedback/queries/facets/values', kind: 'bogus'
   function contract = 'modules/tests/assertions/equal', contract: contract, given: vals.values.size, expected: 0, field_name: 'unknown kind refused'
-  assign uids = 'agency|ut-ag1,prop|ut_ward|6,prop|ut_type|New building' | split: ','
+  function fsid = 'cx_test/survey_id'
+  assign uid_list = 'agency|ut-ag1,prop|ut_ward|6,prop|ut_type|New building' | split: ','
+  assign uids = []
+  for u in uid_list
+    assign su = fsid | append: '|' | append: u
+    assign uids << su
+  endfor
   assign df = { "table": { "value": "modules/cx_feedback/cx_facet" }, "properties": [{ "name": "uid", "value_in": null }] }
   assign df.properties[0].value_in = uids
   graphql _ = 'modules/cx_feedback/records/delete_all', table: 'modules/cx_feedback/cx_facet', filter: df

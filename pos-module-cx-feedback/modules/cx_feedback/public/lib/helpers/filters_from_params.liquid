@@ -3,7 +3,7 @@
   validated; arrays/hashes where strings are expected become blank.
     range=7d|30d|90d|year|12m|all (default 30d; year = this calendar year) or from=YYYY-MM-DD&to=YYYY-MM-DD
     score[]=1..5   agency[]=<id>   topic[]=<topic id>
-    sentiment[]=positive|neutral|negative   prop[<key>][]=<value>   q=<text>
+    sentiment[]=positive|neutral|negative   prop[<key>][]=<value> (the survey's filter fields)   q=<text>
     cursor=<reviewed_at ISO>|<id>   review=<cx_review id> (one review, any date: notification links)
   Returns { range, from, to, scores, agencies, topics, sentiments, props, q, cursor, review_id, survey_id }.
   survey_id (CX-47) is the given survey, else the default survey
@@ -88,7 +88,15 @@
     endif
   endfor
 
-  assign keys = settings.property_keys | map: 'key'
+  # property filters: the survey's filter fields (CX-48)
+  function survey = 'modules/cx_feedback/queries/surveys/current', survey_id: out.survey_id
+  function fields = 'modules/cx_feedback/helpers/survey_fields', survey: survey
+  assign keys = []
+  for fld in fields
+    if fld.filter != false
+      assign keys << fld.key
+    endif
+  endfor
   assign kind = params.prop | type_of
   if kind contains 'Hash'
     for pair in params.prop

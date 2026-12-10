@@ -1,19 +1,34 @@
 {% doc %}
-  Options of the shared review filter form (CX-25): active topics in
-  dictionary order, agencies and the distinct values of the five filter
-  property keys, each sorted by label (case-insensitive). Read from the
-  cx_facet rows kept by reviews/upsert and facets/rebuild (3 queries),
-  memoised per request.
-  Returns { topics: [{ id, name }], agencies: [{ id, name }], inspection_types: [],
-  inspectors: [], client_companies: [], quadrants: [], permits: [], more: { <key>: true } }.
+  Options of the shared review filter form (CX-25, per survey since CX-48):
+  active topics in dictionary order, and the survey's agencies and filter
+  field values, each sorted by label (case-insensitive), read from the
+  cx_facet rows of that survey (2 queries). Memoised per request and survey.
+  Returns { survey_id, survey: { id, key, name } | null, keys (helpers/filters/keys of
+  the survey), topics: [{ id, name }], agencies: [{ id, name }],
+  inspection_types: [], inspectors: [], client_companies: [], quadrants: [],
+  permits: [], props: { <field key>: [values] }, more: { <key>: true },
+  surveys: [{ id, key, name, status, is_default }], by_survey }.
   `more` names a list cut at 2,000 values (never silently: the form says so).
+  Without survey_id (how the notifications module calls it) the lists are
+  the default survey's and `by_survey` holds the same shape for every
+  survey ({ "<id>": options }), so the form can switch surveys in place.
+  @param {string} [survey_id] - cx_survey id (blank = the default survey, plus by_survey)
 {% enddoc %}
 {% liquid
-  assign cached = context.exports.cx_feedback_filter_options.value
-  if cached != blank
-    return cached
+  assign memo_key = survey_id | append: '' | default: '_default'
+  assign memo = context.exports.cx_feedback_filter_options.value | default: {}
+  if memo[memo_key] != blank
+    return memo[memo_key]
   endif
-  assign out = { "topics": [], "agencies": [], "inspection_types": [], "inspectors": [], "client_companies": [], "quadrants": [], "permits": [], "more": {} }
+  function survey = 'modules/cx_feedback/queries/surveys/current', survey_id: survey_id
+  assign out = { "survey_id": null, "survey": null, "keys": [], "topics": [], "agencies": [], "inspection_types": [], "inspectors": [], "client_companies": [], "quadrants": [], "permits": [], "props": {}, "more": {}, "surveys": [], "by_survey": null }
+  if survey
+    assign out.survey_id = survey.id
+    assign out.survey = { "id": null, "key": null, "name": null }
+    assign out.survey.id = survey.id
+    assign out.survey.key = survey.key
+    assign out.survey.name = survey.name
+  endif
 
   function topics = 'modules/cx_feedback/queries/topics/all_active'
   for t in topics
@@ -23,7 +38,15 @@
     assign out.topics << o
   endfor
 
-  assign f = { "table": { "value": "modules/cx_feedback/cx_facet" }, "properties": [{ "name": "kind", "value": "agency" }] }
+  function keys = 'modules/cx_feedback/helpers/filters/keys', survey: survey
+  if survey == null
+    function keys = 'modules/cx_feedback/helpers/filters/keys'
+  endif
+  assign out.keys = keys
+  assign sid = out.survey_id | default: 'none'
+
+  assign f = { "table": { "value": "modules/cx_feedback/cx_facet" }, "properties": [{ "name": "kind", "value": "agency" }, { "name": "survey_id", "value": null }] }
+  assign f.properties[1].value = sid
   graphql r = 'modules/cx_feedback/facets/search', filter: f, per_page: 2000, page: 1
   for row in r.records.results
     assign o = { "id": null, "name": null }
@@ -35,40 +58,96 @@
     assign out.more.agencies = true
   endif
 
-  function keys = 'modules/cx_feedback/helpers/filters/keys'
+  # the survey's filter fields and the five iteration 2 keys (saved filters keep working)
+  function legacy = 'modules/cx_feedback/helpers/filters/keys'
   assign prop_keys = []
   assign option_of = {}
-  for k in keys
+  assign generic = {}
+  for k in legacy
     if k.prop != null
       assign prop_keys << k.prop
       assign option_of[k.prop] = k.option
     endif
   endfor
-  # one read for all five keys; when there are more than 5,000 rows, one read per key
-  assign f = { "table": { "value": "modules/cx_feedback/cx_facet" }, "properties": [{ "name": "kind", "value": "prop" }, { "name": "key", "value_in": null }] }
+  for k in keys
+    if k.generic
+      unless prop_keys contains k.prop
+        assign prop_keys << k.prop
+      endunless
+      assign generic[k.prop] = true
+      assign out.props[k.prop] = []
+    endif
+  endfor
+  assign f = { "table": { "value": "modules/cx_feedback/cx_facet" }, "properties": [{ "name": "kind", "value": "prop" }, { "name": "key", "value_in": null }, { "name": "survey_id", "value": null }] }
   assign f.properties[1].value_in = prop_keys
+  assign f.properties[2].value = sid
   graphql r = 'modules/cx_feedback/facets/search', filter: f, per_page: 5000, page: 1
   if r.records.total_entries <= 5000
     for row in r.records.results
-      assign opt = option_of[row.key]
-      assign out[opt] << row.value
+      if generic[row.key]
+        assign lst = out.props[row.key]
+      else
+        assign opt = option_of[row.key]
+        assign lst = out[opt]
+      endif
+      assign lst << row.value
     endfor
   else
     for pk in prop_keys
-      assign opt = option_of[pk]
-      assign fk = { "table": { "value": "modules/cx_feedback/cx_facet" }, "properties": [{ "name": "kind", "value": "prop" }, { "name": "key", "value": null }] }
+      assign fk = { "table": { "value": "modules/cx_feedback/cx_facet" }, "properties": [{ "name": "kind", "value": "prop" }, { "name": "key", "value": null }, { "name": "survey_id", "value": null }] }
       assign fk.properties[1].value = pk
+      assign fk.properties[2].value = sid
       # platformos-check-disable NestedGraphQLQuery
       graphql rk = 'modules/cx_feedback/facets/search', filter: fk, per_page: 2000, page: 1
       # platformos-check-enable NestedGraphQLQuery
-      assign out[opt] = rk.records.results | map: 'value'
+      assign vals = rk.records.results | map: 'value'
+      if generic[pk]
+        assign out.props[pk] = vals
+        assign mk = pk
+      else
+        assign opt = option_of[pk]
+        assign out[opt] = vals
+        assign mk = opt
+      endif
       if rk.records.total_entries > 2000
-        assign out.more[opt] = true
+        assign out.more[mk] = true
       endif
     endfor
   endif
 
-  assign value = out
+  function settings = 'modules/cx_feedback/helpers/settings'
+  function all = 'modules/cx_feedback/queries/surveys/all'
+  for s in all
+    assign o = { "id": null, "key": null, "name": null, "status": null, "is_default": false }
+    assign o.id = s.id
+    assign o.key = s.key
+    assign o.name = s.name
+    assign o.status = s.status
+    if s.id == settings.default_survey_id
+      assign o.is_default = true
+    endif
+    assign out.surveys << o
+  endfor
+
+  if survey_id == blank
+    assign out.by_survey = {}
+    for s in all limit: 20
+      if s.id == out.survey_id
+        continue
+      endif
+      function one = 'modules/cx_feedback/queries/filters/options', survey_id: s.id
+      assign out.by_survey[s.id] = one
+    endfor
+    if out.survey_id != blank
+      assign self = out | hash_merge: {}
+      assign self.by_survey = null
+      assign out.by_survey[out.survey_id] = self
+    endif
+  endif
+
+  assign memo = context.exports.cx_feedback_filter_options.value | default: {}
+  assign value = memo | hash_merge: {}
+  assign value[memo_key] = out
   export value, namespace: 'cx_feedback_filter_options'
   return out
 %}

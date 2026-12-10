@@ -1,8 +1,8 @@
 {% doc %}
   Normalises the host review and computes the derived fields:
   comment_hash (sha256 of the trimmed comment), search_text, properties
-  (only configured keys, in configured order; all keys when none are
-  configured), property_pairs ("key=value"), reviewed_at (UTC ISO) and
+  (only the survey's fields, in field order, CX-48; settings.property_keys
+  when the survey has none; all keys when neither is configured), property_pairs ("key=value"), reviewed_at (UTC ISO) and
   review_day (in the settings time zone).
   customer_id / customer_email (iteration 2): trimmed, the email lower-cased;
   a key missing from the object is kept as "not sent" (an existing review
@@ -41,6 +41,22 @@
 
   assign o.survey_id = object.survey_id | append: '' | strip
   assign o.survey_key = object.survey_key | append: '' | strip | downcase
+  # survey: survey_id, else survey_key, else the imported survey with this
+  # source, else the default survey (created when missing); check reports a miss
+  assign o.survey_explicit = false
+  if o.survey_id != blank or o.survey_key != blank
+    assign o.survey_explicit = true
+  endif
+  function survey = 'modules/cx_feedback/queries/surveys/resolve', survey_id: o.survey_id, survey_key: o.survey_key, source: o.source
+  if survey == null and o.survey_explicit == false
+    function d = 'modules/cx_feedback/commands/surveys/ensure_default'
+    assign survey = d.survey
+  endif
+  assign o.survey = survey
+  if survey
+    assign o.survey_id = survey.id
+    assign o.survey_key = survey.key
+  endif
   assign o.channel_sent = false
   if sent_keys contains 'channel'
     assign o.channel_sent = true
@@ -89,8 +105,9 @@
   assign raw_props = object.properties
   assign kind = raw_props | type_of
   if kind contains 'Hash'
-    if settings.property_keys.size > 0
-      for pk in settings.property_keys
+    function fields = 'modules/cx_feedback/helpers/survey_fields', survey: survey
+    if fields.size > 0
+      for pk in fields
         assign pv = raw_props[pk.key] | append: '' | strip
         if pv != blank
           assign props[pk.key] = pv

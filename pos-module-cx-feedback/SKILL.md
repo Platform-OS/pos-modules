@@ -22,5 +22,9 @@ description: Work with the platformOS cx_feedback module — sync host reviews, 
    survey. Stats keys are `<survey_id>|<day>|<agency>|<topic>`; `stats/range`, `filters_from_params`
    and Drivers take `survey_id` (blank = `settings.default_survey_id`). Migration:
    `commands/migrations/surveys_v1` (idempotent; runs on deploy and in install).
+   Survey fields (`cx_survey.fields`, via `helpers/survey_fields`) replace `settings.property_keys`.
+   The shared filter JSON carries `survey_id` (blank = default survey) and `props` {field: [values]};
+   `queries/filters/options` takes `survey_id` (without it: default + `by_survey`). Facets are per
+   survey. Payload has `survey`, `survey_url`; trigger param `base` builds the survey URL.
 7. Never read or log the constant `modules/cx_feedback/ANTHROPIC_API_KEY` outside the client.
 See README.md for the full contract.

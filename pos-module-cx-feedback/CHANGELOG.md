@@ -13,6 +13,15 @@
   - idempotent migration `commands/migrations/surveys_v1` (module migration
     `20261209120000_surveys_v1` and `install/apply`): default survey `inspection_reviews`, reviews
     assigned in batches of 500, stats recounted per batch of days.
+- Survey fields and survey-scoped shared filter (CX-48):
+  - `cx_survey.fields` replaces `settings.property_keys` (fallback kept, `helpers/survey_fields`);
+    upsert keeps only the survey's field keys; `queries/surveys/current` (memoised);
+  - filter JSON + `survey_id` and `props` (generic survey fields); no `survey_id` = default survey;
+    `match`, `sentence`, `options` (+ `by_survey`), `people`, `check`, `filters_from_params`,
+    `facets/values|labels` are survey-scoped; the form partial has a survey select;
+  - `cx_facet` + `survey_id`, uids prefixed by survey; migration `20261210090000_facets_by_survey`;
+  - payload + `survey {id,key,name}`, `survey_url`; trigger param `base` →
+    `<base>/cx-feedback/surveys/<key>/reviews?review=<id>` (`link` still honoured).
 - Iteration 2 (CX-24 – CX-29), notifications and recipient lists:
   - reviewer on reviews: `customer_id`, `customer_email` (upsert, copied onto mention rows),
     `notified_at`; `commands/reviews/backfill_customers`;

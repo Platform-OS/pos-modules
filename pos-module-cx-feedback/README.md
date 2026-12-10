@@ -71,7 +71,11 @@ pos-cli exec liquid <env> "{% liquid function r = 'modules/cx_feedback/commands/
    replaces the old stat rows without a survey.
 
 Progress: `settings.surveys_v1` = `{ status: running | done, survey_id, assigned, finished_at }`.
-`settings.property_keys` stays readable as a fallback for one release.
+`settings.property_keys` stays readable as a fallback for one release (`helpers/survey_fields`).
+CX-48: survey fields drive the review property list, the filter form and `filters_from_params`;
+filter options (`cx_facet`, which gained `survey_id`; uid `<survey_id>|agency|<id>` /
+`<survey_id>|prop|<key>|<value>`) are per survey. Module migration
+`20261210090000_facets_by_survey` rebuilds them once `surveys_v1` is done.
 
 ## Host contract
 
@@ -206,8 +210,14 @@ files are data-only front matter; nothing in `cx_feedback` depends on the notifi
 ```json
 { "scores": [1, 2],
   "topics": { "match": "any", "rows": [{ "topic_id": "123", "sentiment": "negative" }, { "topic_id": "456", "sentiment": "" }] },
-  "agency_ids": [], "inspection_types": [], "inspector_ids": [], "client_companies": [], "quadrants": [], "permits": [] }
+  "agency_ids": [], "inspection_types": [], "inspector_ids": [], "client_companies": [], "quadrants": [], "permits": [],
+  "survey_id": "102281", "props": { "department": ["Billing"] } }
 ```
+`survey_id` scopes the filter to one survey (CX-48). A stored filter without `survey_id` means the
+default survey; `check` writes the default id in. `props` holds values of the survey's other
+filter fields (`cx_survey.fields` with `filter != false`); keys must be such fields (else
+`errors.props`), and match `property_pairs` `<key>=<value>`. A payload whose survey differs from
+the filter's survey never matches.
 Keys combine with AND, values within a list with OR; empty = no restriction. A topic row matches
 a review with that topic and sentiment (blank = any); `all` needs every row, `any` one.
 Topic rows never match a review whose analysis did not succeed. Reviews without `customer_id`
@@ -220,7 +230,7 @@ Property lists match `property_pairs` `inspection_type=`, `inspector=` (inspecto
 | Metadata | Call | Returns |
 |---|---|---|
 | `form` | `render 'modules/cx_feedback/filters/review_filter', prefix:, filter:, options:` (+ optional `no_topics`, `no_topics_text`, `reads_as` (false hides), `reads_as_lead`, `reads_as_empty`, `errors`, `id`) | inputs `<prefix>[scores][]`, `<prefix>[topics][match]`, `<prefix>[topics][rows][N][topic_id\|sentiment]`, `<prefix>[agency_ids][]`, … ; own CSS/JS (`pos-cx-filter.*`), event `cx:filter-change` |
-| `options` | `function o = 'modules/cx_feedback/queries/filters/options'` | `{ topics:[{id,name}], agencies:[{id,name}], inspection_types:[], inspectors:[], client_companies:[], quadrants:[], permits:[], more:{} }` |
+| `options` | `function o = 'modules/cx_feedback/queries/filters/options'` (optional `survey_id`) | `{ survey_id, survey:{id,key,name}, keys:[…], topics:[{id,name}], agencies:[{id,name}], inspection_types:[], inspectors:[], client_companies:[], quadrants:[], permits:[], props:{key:[…]}, more:{}, surveys:[{id,key,name,status,is_default}], by_survey:{<id>: options} }` — without `survey_id`: the default survey plus `by_survey` for every survey (the form switches surveys client-side) |
 | `match` | `function ok = 'modules/cx_feedback/helpers/filters/match', filter:, payload:` | true / false |
 | `people` | `function p = 'modules/cx_feedback/queries/filters/people', filter:, days:, page:, per_page:` (optional `max_reviews`, default 20,000) | `{ results:[{user_id,email,name,meta:{agency,reviews,last}}], total_people, total_reviews, page, total_pages, per_page, complete }` |
 | `sentence` | `function s = 'modules/cx_feedback/helpers/filters/sentence', filter:, options:` | e.g. `score is 1 or 2 AND (Punctuality is negative OR Communication is mentioned)`; `''` when empty |
@@ -237,10 +247,14 @@ Files: `lib/notifications/triggers/cx_review_analysed.liquid` (params `review_id
 `host`; `filter_provider: cx_reviews`; recipients `dob_admins`, `cx_agency_managers` — resolvers
 the host provides; empty `default_rules`), `lib/notifications/templates/cx_review_analysed/en.liquid`,
 `lib/notifications/groups/cx_feedback.liquid` (label CX Feedback, roles admin, position 0).
+Optional param `base` (path prefix of the host's module pages, e.g. `/app/backoffice`) makes
+`url` the survey-aware link `<base>/cx-feedback/surveys/<key>/reviews?review=<id>`; a `link`
+param still wins (`link + id`). Variables add `survey_url`, `survey.id`, `survey.key`, `survey.name`.
 The payload is `queries/reviews/payload` (review_id, score, comment, quote, day, customer
 {id,name,email}, agency {id,name}, agency_id, inspector, project, properties {…}, topics
 [{id,name,sentiment}], negative_topics, positive_topics, negative_topics_text,
-positive_topics_text, analysis_status, url → `/cx-feedback/reviews?review=<id>`).
+positive_topics_text, analysis_status, survey {id,key,name}, survey_url,
+url → `<base>/cx-feedback/surveys/<key>/reviews?review=<id>`).
 
 Host consumers of `cx_feedback_review_analysed` and `cx_feedback_review_analysis_failed`:
 

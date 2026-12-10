@@ -10,6 +10,7 @@
   @param {object} options - [{ value, label }]
   @param {object} [selected] - Selected values (strings)
   @param {boolean} [more] - The option list was cut (type-ahead note)
+  @param {boolean} [disabled] - Checkboxes disabled (another survey's group, not posted)
 {% enddoc %}
 {% liquid
   assign selected = selected | default: []
@@ -36,11 +37,11 @@
     <div class="pos-cxf-ms-list" id="{{ id | raw_escape_string }}-list" role="group" aria-labelledby="{{ id | raw_escape_string }}-label">
       {%- for v in selected -%}
         {%- assign l = label_of[v] | default: v -%}
-        <label class="pos-cxf-check" data-cxf-text="{{ l | downcase | raw_escape_string }}"><input type="checkbox" name="{{ name | raw_escape_string }}" value="{{ v | raw_escape_string }}" checked> <span>{{ l | raw_escape_string }}</span></label>
+        <label class="pos-cxf-check" data-cxf-text="{{ l | downcase | raw_escape_string }}"><input type="checkbox" name="{{ name | raw_escape_string }}" value="{{ v | raw_escape_string }}" checked{% if disabled %} disabled{% endif %}> <span>{{ l | raw_escape_string }}</span></label>
       {%- endfor -%}
       {%- for o in options -%}
         {%- if selected contains o.value -%}{%- continue -%}{%- endif -%}
-        <label class="pos-cxf-check" data-cxf-text="{{ o.label | downcase | raw_escape_string }}"><input type="checkbox" name="{{ name | raw_escape_string }}" value="{{ o.value | raw_escape_string }}"> <span>{{ o.label | raw_escape_string }}</span></label>
+        <label class="pos-cxf-check" data-cxf-text="{{ o.label | downcase | raw_escape_string }}"><input type="checkbox" name="{{ name | raw_escape_string }}" value="{{ o.value | raw_escape_string }}"{% if disabled %} disabled{% endif %}> <span>{{ o.label | raw_escape_string }}</span></label>
       {%- endfor -%}
       <p class="pos-cxf-note" data-cxf-ms-empty{% if options.size > 0 or selected.size > 0 %} hidden{% endif %}>No values yet</p>
       <p class="pos-cxf-note" data-cxf-ms-nomatch hidden>No matches</p>

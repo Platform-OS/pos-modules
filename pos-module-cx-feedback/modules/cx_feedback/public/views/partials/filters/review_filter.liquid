@@ -8,6 +8,12 @@
   `<prefix>[inspection_types][]`, `<prefix>[inspector_ids][]`,
   `<prefix>[client_companies][]`, `<prefix>[quadrants][]`, `<prefix>[permits][]`;
   pass params[<prefix>] to modules/cx_feedback/commands/filters/check.
+  Survey (CX-48): `<prefix>[survey_id]` (a select when there are several
+  surveys, else hidden) and one group of field filters per survey (the
+  survey's filter fields; other fields post `<prefix>[props][<key>][]`).
+  Only the selected survey's group is shown and enabled (the others are
+  hidden and disabled, so they are not posted). A filter without survey_id
+  shows the default survey.
   Loads its own CSS and vanilla JS (assets pos-cx-filter.css / .js, no build);
   without JS it is a plain list of checkboxes and selects. The browser
   "Reads as" text mirrors helpers/filters/sentence (the server text is the
@@ -36,6 +42,40 @@
   endif
   assign empty_text = reads_as_empty | default: 'Any review.'
 
+  # surveys: the selected one (filter's, else the default) and every survey's options
+  assign selected_survey = f.survey_id | default: options.survey_id | append: ''
+  assign surveys = options.surveys | default: []
+  assign groups = []
+  if options.by_survey != blank
+    for s in surveys
+      assign so = options.by_survey[s.id]
+      if so != blank
+        assign g = { "id": null, "name": null, "options": null, "is_default": false }
+        assign g.id = s.id | append: ''
+        assign g.name = s.name
+        assign g.is_default = s.is_default
+        assign g.options = so
+        assign groups << g
+      endif
+    endfor
+  endif
+  if groups.size == 0
+    assign g = { "id": null, "name": null, "options": null, "is_default": true }
+    assign g.id = options.survey_id | append: ''
+    assign g.name = options.survey.name
+    assign g.options = options
+    assign groups << g
+  endif
+  assign known_group = false
+  for g in groups
+    if g.id == selected_survey
+      assign known_group = true
+    endif
+  endfor
+  unless known_group
+    assign selected_survey = groups.first.id
+  endunless
+
   assign topic_opts = options.topics | default: []
   assign topic_ids = []
   for t in topic_opts
@@ -55,40 +95,64 @@
     endif
   endif
 
-  function keys = 'modules/cx_feedback/helpers/filters/keys'
-  assign blocks = []
-  for k in keys
-    assign opts = []
-    if k.prop == null
-      for a in options.agencies
-        assign o = { "value": null, "label": null }
-        assign o.value = a.id | append: ''
-        assign o.label = a.name | default: a.id
-        assign opts << o
-      endfor
-    else
-      for v in options[k.option]
-        assign o = { "value": null, "label": null }
-        assign o.value = v | append: ''
-        assign o.label = v | append: ''
-        assign opts << o
-      endfor
-    endif
-    assign b = { "key": null, "label": null, "options": null, "selected": null, "more": false }
-    assign b.key = k.list
-    assign b.label = k.label
-    assign b.options = opts
-    assign b.selected = f[k.list]
-    if options.more[k.option]
-      assign b.more = true
-    endif
-    assign blocks << b
-  endfor
-  assign more_set = 0
-  for b in blocks offset: 2
-    if b.selected.size > 0
-      assign more_set = more_set | plus: 1
-    endif
+  # one set of field blocks per survey group: { key, name, label, options, selected, more }
+  for g in groups
+    assign so = g.options
+    assign keys = so.keys | default: []
+    assign blocks = []
+    for k in keys
+      assign opts = []
+      if k.prop == null
+        for a in so.agencies
+          assign o = { "value": null, "label": null }
+          assign o.value = a.id | append: ''
+          assign o.label = a.name | default: a.id
+          assign opts << o
+        endfor
+      elsif k.generic
+        for v in so.props[k.prop]
+          assign o = { "value": null, "label": null }
+          assign o.value = v | append: ''
+          assign o.label = v | append: ''
+          assign opts << o
+        endfor
+      else
+        for v in so[k.option]
+          assign o = { "value": null, "label": null }
+          assign o.value = v | append: ''
+          assign o.label = v | append: ''
+          assign opts << o
+        endfor
+      endif
+      assign b = { "key": null, "name": null, "label": null, "options": null, "selected": [], "more": false }
+      assign b.key = g.id | append: '-' | append: k.list
+      if k.generic
+        assign b.name = prefix | append: '[props][' | append: k.prop | append: '][]'
+      else
+        assign b.name = prefix | append: '[' | append: k.list | append: '][]'
+      endif
+      assign b.label = k.label
+      assign b.options = opts
+      if g.id == selected_survey
+        if k.generic
+          assign b.selected = f.props[k.prop] | default: []
+        else
+          assign b.selected = f[k.list]
+        endif
+      endif
+      if so.more[k.option]
+        assign b.more = true
+      endif
+      assign blocks << b
+    endfor
+    assign more_set = 0
+    for b in blocks offset: 2
+      if b.selected.size > 0
+        assign more_set = more_set | plus: 1
+      endif
+    endfor
+    assign g.blocks = blocks
+    assign g.more_set = more_set
   endfor
   assign rows = f.topics.rows
   assign sentiments = 'negative,neutral,positive' | split: ','
@@ -100,6 +164,19 @@
       <p>Please fix the filters:</p>
       <ul>{% for e in errors %}<li>{{ e[0] | replace: '_', ' ' | raw_escape_string }} {{ e[1] | join: ', ' | raw_escape_string }}</li>{% endfor %}</ul>
     </div>
+  {%- endif -%}
+
+  {%- if groups.size > 1 -%}
+    <div class="pos-cxf-group pos-cxf-group--plain">
+      <label class="pos-cxf-legend" for="{{ base | raw_escape_string }}-survey">Survey</label>
+      <select class="pos-cxf-select" id="{{ base | raw_escape_string }}-survey" name="{{ prefix | raw_escape_string }}[survey_id]" data-cxf-survey>
+        {%- for g in groups -%}
+          <option value="{{ g.id | raw_escape_string }}"{% if g.id == selected_survey %} selected{% endif %} data-cxf-default="{% if g.is_default %}1{% else %}0{% endif %}">{{ g.name | raw_escape_string }}</option>
+        {%- endfor -%}
+      </select>
+    </div>
+  {%- else -%}
+    <input type="hidden" name="{{ prefix | raw_escape_string }}[survey_id]" value="{{ selected_survey | raw_escape_string }}" data-cxf-survey data-cxf-default="1">
   {%- endif -%}
 
   <fieldset class="pos-cxf-group pos-cxf-group--plain">
@@ -158,22 +235,27 @@
     {%- endif -%}
   </fieldset>
 
-  {%- for b in blocks limit: 2 -%}
-    {%- assign name = prefix | append: '[' | append: b.key | append: '][]' -%}
-    {%- assign ms_id = base | append: '-' | append: b.key -%}
-    {% render 'modules/cx_feedback/filters/multi', id: ms_id, name: name, label: b.label, options: b.options, selected: b.selected, more: b.more %}
-  {%- endfor -%}
-
-  <details class="pos-cxf-more" data-cxf-more{% if more_set > 0 %} open{% endif %}>
-    <summary class="pos-cxf-more-summary"><span>More filters (<span data-cxf-more-count>{{ more_set }}</span> set)</span></summary>
-    <div class="pos-cxf-more-body">
-      {%- for b in blocks offset: 2 -%}
-        {%- assign name = prefix | append: '[' | append: b.key | append: '][]' -%}
+  {%- for g in groups -%}
+    {%- assign off = false -%}
+    {%- if g.id != selected_survey -%}{%- assign off = true -%}{%- endif -%}
+    <div class="pos-cxf-fields" data-cxf-survey-group="{{ g.id | raw_escape_string }}"{% if off %} hidden{% endif %}>
+      {%- for b in g.blocks limit: 2 -%}
         {%- assign ms_id = base | append: '-' | append: b.key -%}
-        {% render 'modules/cx_feedback/filters/multi', id: ms_id, name: name, label: b.label, options: b.options, selected: b.selected, more: b.more %}
+        {% render 'modules/cx_feedback/filters/multi', id: ms_id, name: b.name, label: b.label, options: b.options, selected: b.selected, more: b.more, disabled: off %}
       {%- endfor -%}
+      {%- if g.blocks.size > 2 -%}
+        <details class="pos-cxf-more" data-cxf-more{% if g.more_set > 0 %} open{% endif %}>
+          <summary class="pos-cxf-more-summary"><span>More filters (<span data-cxf-more-count>{{ g.more_set }}</span> set)</span></summary>
+          <div class="pos-cxf-more-body">
+            {%- for b in g.blocks offset: 2 -%}
+              {%- assign ms_id = base | append: '-' | append: b.key -%}
+              {% render 'modules/cx_feedback/filters/multi', id: ms_id, name: b.name, label: b.label, options: b.options, selected: b.selected, more: b.more, disabled: off %}
+            {%- endfor -%}
+          </div>
+        </details>
+      {%- endif -%}
     </div>
-  </details>
+  {%- endfor -%}
 
   {%- if show_reads -%}
     <p class="pos-cxf-reads"><strong>Reads as:</strong> <span aria-live="polite" data-cxf-sentence data-cxf-lead="{{ reads_as_lead | raw_escape_string }}" data-cxf-empty="{{ empty_text | raw_escape_string }}">{{ reads | raw_escape_string }}</span></p>

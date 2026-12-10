@@ -3,7 +3,9 @@
   e.g. the params of the review_filter form before a notification setup or
   recipient list stores it. Rules: scores 1–5; at most 10 topic rows, each
   with a topic that exists (active or deleted) and a sentiment that is blank,
-  positive, neutral or negative; match all|any; at most 200 values per list.
+  positive, neutral or negative; match all|any; at most 200 values per list;
+  survey_id an existing survey (none = the default survey, which is then
+  written into the object) and props only that survey's filter fields (CX-48).
   Returns { valid, errors, object } — object is the normalised filter (store
   it with `| json`); errors is { field: [messages] }.
   @param object - The filter: JSON string, hash or form params
@@ -12,6 +14,28 @@
   function n = 'modules/cx_feedback/helpers/filters/normalise', filter: object
   assign errors = n.errors
   assign filter = n.filter
+
+  # survey (CX-48): none = the default survey, stored explicitly from now on
+  function survey = 'modules/cx_feedback/queries/surveys/current', survey_id: filter.survey_id
+  if survey == null
+    if filter.survey_id != blank
+      assign errors.survey_id = ["does not exist"]
+    endif
+  else
+    assign filter.survey_id = survey.id
+    function keys = 'modules/cx_feedback/helpers/filters/keys', survey: survey
+    assign field_keys = []
+    for k in keys
+      if k.generic
+        assign field_keys << k.prop
+      endif
+    endfor
+    for pair in filter.props
+      unless field_keys contains pair[0]
+        assign errors.props = ["contains a field that is not a filter of this survey"]
+      endunless
+    endfor
+  endif
   if filter.topics.rows.size > 0
     function topics = 'modules/cx_feedback/queries/topics/all'
     assign known = topics | map: 'id'

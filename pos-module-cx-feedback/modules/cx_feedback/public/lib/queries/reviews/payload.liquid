@@ -9,10 +9,17 @@
   positive_topics [names], negative_topics_text / positive_topics_text (names
   joined with ", " for texts: the notification texts only substitute paths),
   analysis_status (analysed | failed | pending | no_text),
-  url (absolute when a host is known: /cx-feedback/reviews?review=<id>) }.
+  url, survey_url, survey { id, key, name } }.
+  CX-48: properties carries every property of the review (the five
+  iteration 2 keys always present, null when missing); survey_url is
+  <base>/cx-feedback/surveys/<survey key>/reviews?review=<id> (absolute when a
+  host is known); url is the same unless `link` is given (iteration 2:
+  link + id; the old /cx-feedback/reviews?review= path redirects to the
+  survey page).
   @param {string} review_id - cx_review id
   @param {string} [host] - Host name for the link, e.g. app.example.com (default: the current request's)
-  @param {string} [link] - Path the review id is appended to, when the host shows reviews elsewhere (default: /cx-feedback/reviews?review=)
+  @param {string} [link] - Path the review id is appended to (iteration 2); url then uses it
+  @param {string} [base] - Path prefix before /cx-feedback, e.g. /app/backoffice (CX-48)
 {% enddoc %}
 {% liquid
   function review = 'modules/cx_feedback/queries/reviews/find', id: review_id
@@ -25,8 +32,14 @@
   function by_review = 'modules/cx_feedback/queries/reviews/mentions', review_ids: ids
   assign mentions = by_review[rid] | default: []
 
-  assign p = { "review_id": null, "score": null, "comment": null, "quote": null, "day": null, "customer": { "id": null, "name": null, "email": null }, "agency": { "id": null, "name": null }, "agency_id": null, "inspector": null, "project": null, "properties": { "inspection_type": null, "inspector": null, "client_company": null, "quadrant": null, "permit": null }, "topics": [], "negative_topics": [], "positive_topics": [], "negative_topics_text": "", "positive_topics_text": "", "analysis_status": null, "url": null, "stars_html": "", "topics_html": "" }
+  assign p = { "review_id": null, "score": null, "comment": null, "quote": null, "day": null, "customer": { "id": null, "name": null, "email": null }, "agency": { "id": null, "name": null }, "agency_id": null, "inspector": null, "project": null, "properties": { "inspection_type": null, "inspector": null, "client_company": null, "quadrant": null, "permit": null }, "topics": [], "negative_topics": [], "positive_topics": [], "negative_topics_text": "", "positive_topics_text": "", "analysis_status": null, "url": null, "survey_url": null, "survey": { "id": null, "key": null, "name": null }, "stars_html": "", "topics_html": "" }
   assign p.review_id = rid
+  function survey = 'modules/cx_feedback/queries/surveys/current', survey_id: review.survey_id
+  if survey
+    assign p.survey.id = survey.id
+    assign p.survey.key = survey.key
+    assign p.survey.name = survey.name
+  endif
   assign p.score = review.score
   assign p.comment = review.comment
   assign p.quote = review.comment | append: '' | truncate: 200, '…'
@@ -42,10 +55,8 @@
   for kv in review.property_pairs
     assign parts = kv | split: '='
     assign k = parts | first
-    if p.properties[k] != nil or k == 'inspection_type' or k == 'inspector' or k == 'client_company' or k == 'quadrant' or k == 'permit'
-      assign v = kv | remove_first: k | remove_first: '='
-      assign p.properties[k] = v
-    endif
+    assign v = kv | remove_first: k | remove_first: '='
+    assign p.properties[k] = v
   endfor
   assign p.analysis_status = review.analysis_status
   if review.analysis_status == 'analysed'
@@ -110,17 +121,22 @@
   assign p.negative_topics_text = p.negative_topics | join: ', '
   assign p.positive_topics_text = p.positive_topics | join: ', '
 
-  assign prefix = link | default: '/cx-feedback/reviews?review=' | append: ''
-  assign path = prefix | append: rid
+  assign skey = p.survey.key | default: 'inspection_reviews'
+  assign survey_path = base | append: '' | append: '/cx-feedback/surveys/' | append: skey | append: '/reviews?review=' | append: rid
+  assign path = survey_path
+  if link != blank
+    assign path = link | append: rid
+  endif
   assign h = host | default: context.location.host | append: ''
+  assign origin = ''
   if h != blank
     if h contains '://'
-      assign p.url = h | append: path
+      assign origin = h
     else
-      assign p.url = 'https://' | append: h | append: path
+      assign origin = 'https://' | append: h
     endif
-  else
-    assign p.url = path
   endif
+  assign p.url = origin | append: path
+  assign p.survey_url = origin | append: survey_path
   return p
 %}
