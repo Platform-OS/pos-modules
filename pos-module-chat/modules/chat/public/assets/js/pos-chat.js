@@ -632,10 +632,36 @@ window.pos.modules.chat = function(userSettings = {}){
   // ------------------------------------------------------------------------
   module.settings.setMessageTime = (timeEl, date, show) => {
     timeEl.dateTime = date.toISOString();
-    // a shown one is formatted by common-styling's time module - right away, as the element may
-    // be on the page already, or once it's added to the page (or the module has started)
+    // a shown one is formatted by common-styling's time module, relative to now like the
+    // sidebar's ("5 minutes ago"), with the full date on hover - right away, as the element may
+    // be on the page already, or once it's added to the page (or the module has started).
+    // Only the shown ones keep pos-time, so the module's refresh of "5 minutes ago" skips the rest
     timeEl.classList.toggle('pos-time', show);
-    timeEl.textContent = (show && window.pos.modules.active.time) ? window.pos.modules.active.time.format(date) : '';
+    timeEl.dataset.format = 'relative';
+
+    if(!show){
+      timeEl.textContent = '';
+      timeEl.removeAttribute('title');
+      return;
+    }
+
+    if(window.pos.modules.active.time){
+      window.pos.modules.active.time.update(timeEl);
+    } else if(!timeEl.textContent){
+      // until the module formats it - a timestamp that was hidden has no text of its own
+      timeEl.textContent = date.toLocaleString();
+    }
+  };
+
+
+  // purpose:		marks a message whose author isn't the one of the message before it (or that has
+  //				    none) - in a group its avatar is shown then, even when its time isn't (it follows
+  //				    the time otherwise, see pos-chat-inbox.css); the server marks the ones it renders
+  //				    in a list (messages.liquid), this keeps it right where messages are put in between
+  // arguments:	the message's <li> (dom node), the message right before it (dom node/null)
+  // ------------------------------------------------------------------------
+  module.settings.setNewAuthor = (li, previousLi) => {
+    li.classList.toggle('pos-chat-message-new-author', !previousLi || previousLi.dataset.autorId !== li.dataset.autorId);
   };
 
 
@@ -967,6 +993,8 @@ window.pos.modules.chat = function(userSettings = {}){
     const previousLi = insertBeforeLi ? insertBeforeLi.previousElementSibling : module.settings.messagesList.lastElementChild;
     const timeEl = li.querySelector(module.settings.messageDateSelector);
     module.settings.setMessageTime(timeEl, messageDate, module.settings.shouldShowTime(messageDate, module.settings.dateOf(previousLi)));
+    // and its avatar (in a group) the same way, or when someone else wrote the one before
+    module.settings.setNewAuthor(li, previousLi);
 
     if(insertBeforeLi){
       module.settings.messagesList.insertBefore(li, insertBeforeLi);
@@ -979,6 +1007,7 @@ window.pos.modules.chat = function(userSettings = {}){
       if(nextDate){
         module.settings.setMessageTime(nextTimeEl, nextDate, module.settings.shouldShowTime(nextDate, messageDate));
       }
+      module.settings.setNewAuthor(insertBeforeLi, li);
     } else {
       // append the message to the chat
       module.settings.messagesList.append(li);
@@ -1048,6 +1077,9 @@ window.pos.modules.chat = function(userSettings = {}){
       const oldFirstDate = module.settings.dateOf(oldFirstLi);
       if(oldFirstDate && previousDate){
         module.settings.setMessageTime(oldFirstLi.querySelector(module.settings.messageDateSelector), oldFirstDate, module.settings.shouldShowTime(oldFirstDate, previousDate));
+      }
+      if(oldFirstLi && html.lastElementChild){
+        module.settings.setNewAuthor(oldFirstLi, html.lastElementChild);
       }
 
       // put the messages on top
@@ -1707,14 +1739,13 @@ window.pos.modules.chat = function(userSettings = {}){
     picker.selected.push({ uuid, name });
 
     // shown right away, while the page with them loads - like the server renders the people picked
-    // (partials/picker), with a copy of the search result's avatar (both are common-styling's `lg`)
+    // (partials/picker): the name, and a copy of the search result's avatar in the stack (both are
+    // common-styling's `lg`)
     const person = picker.personTemplate.content.firstElementChild.cloneNode(true);
     person.dataset.uuid = uuid;
     person.querySelector('.pos-chat-picker-person-name').textContent = name;
     if(avatar){
-      person.prepend(avatar.cloneNode(true));
-
-      // and in the avatars stacked on mobile (at most 4)
+      // the avatars stacked before the names (at most 7)
       let stack = picker.root.querySelector('.pos-chat-conversation-header-avatars');
       if(!stack){
         stack = document.createElement('span');
@@ -1722,7 +1753,7 @@ window.pos.modules.chat = function(userSettings = {}){
         stack.setAttribute('aria-hidden', 'true');
         picker.selectedList.before(stack);
       }
-      if(stack.querySelectorAll('.pos-avatar').length < 4){
+      if(stack.querySelectorAll('.pos-avatar').length < 7){
         stack.append(avatar.cloneNode(true));
       }
     }

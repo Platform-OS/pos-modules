@@ -30,7 +30,17 @@ layout: ''
   # newest first from the query
   assign list = messages.results | reverse
   assign has_next_page = messages.has_next_page | default: false
+
+  # a group's messages show their authors' avatars, like the inbox's (partials/messages looks
+  # the authors up) - only checked when there's anything to show
+  assign is_group = false
+  if list.size > 0
+    function conversation = 'modules/chat/queries/conversations/find_member', id: conversation_id, participant_id: current_profile.id
+    if conversation.kind == 'group'
+      assign is_group = true
+    endif
+  endif
 %}
 <ul data-has-next-page="{{ has_next_page }}">
-  {% render 'modules/chat/messages', messages: list, current_profile: current_profile %}
+  {% render 'modules/chat/messages', messages: list, current_profile: current_profile, group: is_group, participants: null %}
 </ul>

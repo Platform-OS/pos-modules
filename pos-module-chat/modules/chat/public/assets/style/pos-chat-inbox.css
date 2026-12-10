@@ -521,9 +521,9 @@
       vertical-align: middle;
     }
 
-/* on mobile the people's avatars (at most 4 in the picker, 7 in a group) are stacked before the
-   names instead, like a group's sidebar card (.pos-chat-conversationCard-avatars), so the list takes
-   less room - an open group's always (.pos-chat-conversation-header-group, below) */
+/* on mobile the people's avatars (at most 7) are stacked before the names instead, like a group's
+   sidebar card (.pos-chat-conversationCard-avatars), so the list takes less room - an open group's
+   and the picker's always (below) */
 .pos-chat-conversation-header-avatars {
   --pos-chat-avatar-size: 28px;
   --pos-chat-avatar-step: 12px;
@@ -574,24 +574,29 @@
       }
   }
 
-  /* an open group shows its avatars (at most 7) stacked before the names on every screen, at the
-     size of a single avatar in the header - not shrunk with their number like the sidebar card's */
-  .pos-chat-conversation-header-group .pos-chat-conversation-header-avatars {
+  /* an open group and the picker show the avatars (at most 7) stacked before the names on every
+     screen, at the size of a single avatar in the header - not shrunk with their number like the
+     sidebar card's */
+  .pos-chat-conversation-header-group .pos-chat-conversation-header-avatars,
+  .pos-chat-picker .pos-chat-conversation-header-avatars {
     display: flex;
   }
 
   @media (min-width: 769px) {
-    .pos-chat-conversation-header-group .pos-chat-conversation-header-avatars {
+    .pos-chat-conversation-header-group .pos-chat-conversation-header-avatars,
+    .pos-chat-picker .pos-chat-conversation-header-avatars {
       --pos-chat-avatar-size: 48px;
       --pos-chat-avatar-step: 20px;
     }
 
     /* the names separated by commas */
-    .pos-chat-conversation-header-group .pos-chat-conversation-header-people {
+    .pos-chat-conversation-header-group .pos-chat-conversation-header-people,
+    .pos-chat-picker .pos-chat-conversation-header-people {
       gap: 0;
     }
 
-      .pos-chat-conversation-header-group .pos-chat-conversation-header-person:not(:last-child)::after {
+      .pos-chat-conversation-header-group .pos-chat-conversation-header-person:not(:last-child)::after,
+      .pos-chat-picker .pos-chat-conversation-header-person:not(:last-child)::after {
         content: ",\00a0";
       }
   }
@@ -607,8 +612,8 @@
   position: relative;
 }
 
-/* the people picked, shown like a group's header (each one's avatar before their name), then
-   the + button that opens the search for more */
+/* the people picked, shown like a group's header (their avatars stacked, at most 7, then their
+   names - each one taken off by its x), then the + button that opens the search for more */
 .pos-chat-picker-people {
   min-width: 0;
   display: flex;
@@ -630,9 +635,15 @@
     margin-block: -.5rem;
   }
 
+  /* as tall as a button, so the hover background reads like one */
   .pos-chat-picker-person {
+    height: var(--pos-height-button);
     position: relative;
   }
+
+    .pos-chat-picker-person-name {
+      padding-inline: 4px;
+    }
 
   /* taking a person off: the round button in the corner, like the one of an attached file
      (.pos-chat-uploader-list-item-remove, which it shares the looks with) - shown on hover and
@@ -804,9 +815,92 @@
   align-items: end;
 }
 
-.pos-chat-message:not(:first-child) time {
-  margin-block-start: .5em;
+/* in a group, each message has its author's avatar beside it - on the left of an incoming
+   message (and its date), on the right of an authored one - as tall as a one-line bubble (a line
+   of the bubble's text and its padding) and level with the top of the first bubble. A grid of
+   two columns, the avatar in its own one, in the row of the first bubble: the second when the
+   date is shown above it, the first when it's hidden. No wrapper, so the message's own markup
+   stays as in a conversation between two; the side follows pos-chat-message-authored, which
+   pos-chat.js adds to a live message, as its HTML is the same for everyone */
+.pos-chat-message-with-avatar {
+  --pos-chat-message-avatar-size: calc(1lh + var(--pos-padding-cell));
+
+  display: grid;
+  grid-template-columns: var(--pos-chat-message-avatar-size) minmax(0, 1fr);
+  column-gap: calc(var(--pos-gap-card-elements) / 1.5);
+  row-gap: .2em;
+  justify-items: start;
 }
+
+  .pos-chat-message-with-avatar > :not(.pos-chat-message-avatar) {
+    grid-column: 2;
+  }
+
+  .pos-chat-message-with-avatar.pos-chat-message-authored {
+    grid-template-columns: minmax(0, 1fr) var(--pos-chat-message-avatar-size);
+    justify-items: end;
+  }
+
+    .pos-chat-message-with-avatar.pos-chat-message-authored > :not(.pos-chat-message-avatar) {
+      grid-column: 1;
+    }
+
+  .pos-chat-message-avatar {
+    width: var(--pos-chat-message-avatar-size);
+    height: var(--pos-chat-message-avatar-size);
+    grid-column: 1;
+    grid-row: 1;
+    align-self: start;
+    display: flex;
+  }
+
+    /* the line with the name (and the date) is shown above the first bubble - with the date, or
+       when the author changes (pos-chat-message-new-author) */
+    .pos-chat-message-new-author .pos-chat-message-avatar,
+    .pos-chat-message-with-avatar:has(time:not(:empty)) .pos-chat-message-avatar {
+      grid-row: 2;
+    }
+
+    /* shown like the date - once for messages sent one after another - and when the author
+       changes; hidden, it keeps its room, so the bubbles stay in line */
+    .pos-chat-message-with-avatar:not(.pos-chat-message-new-author):not(:has(time:not(:empty))) .pos-chat-message-avatar {
+      visibility: hidden;
+    }
+
+  /* the author's name above the bubbles, aligned with them (the grid's justify-items), the date
+     after it when shown: "Jane Doe, 1 minute ago" - or the name alone when only the author changed */
+  .pos-chat-message-header {
+    font-size: .9rem;
+    color: var(--pos-color-content-text-supplementary);
+  }
+
+    .pos-chat-message-header time {
+      font-size: inherit;
+    }
+
+      .pos-chat-message-header:has(time:not(:empty)) .pos-chat-message-author::after {
+        content: ", ";
+      }
+
+    /* the same author and no date - nothing to say, like the avatar */
+    .pos-chat-message-with-avatar:not(.pos-chat-message-new-author):not(:has(time:not(:empty))) .pos-chat-message-header {
+      display: none;
+    }
+
+    .pos-chat-message-authored .pos-chat-message-avatar {
+      grid-column: 2;
+    }
+
+    .pos-chat-message-avatar .pos-avatar {
+      width: 100%;
+      height: 100%;
+    }
+
+      .pos-chat-message-avatar .pos-avatar img {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+      }
 
 .pos-chat-message time {
   font-size: .9rem;

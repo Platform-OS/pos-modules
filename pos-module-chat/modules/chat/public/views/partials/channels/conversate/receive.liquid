@@ -104,8 +104,14 @@
         # formatted in the browser. Sent right away in this request (not in a background
         # job) to keep the live view as fast as the rebroadcast was.
         assign rendered = { "id": message.id, "autor_id": current_profile.id, "message": context.params.message, "created_at": message.created_at, "media": attachments }
+        # in a group, the sender's avatar - placed by the side pos-chat.js gives the message
+        assign author = null
+        if conversation.kind == 'group'
+          function author_name = 'modules/chat/helpers/profile_name', profile: current_profile
+          assign author = { "name": author_name, "image_src": current_profile.avatar.photo.versions.sm }
+        endif
         capture html
-          render 'modules/chat/message', message: rendered, authored: false, show_time: true, timezone: null
+          render 'modules/chat/message', message: rendered, authored: false, show_time: true, timezone: null, author: author, new_author: false
         endcapture
         # the sidebar card's text, the same as the server renders it - the inbox with this
         # conversation open updates its card with it instead of reloading the list

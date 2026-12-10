@@ -2,6 +2,15 @@
 
 All notable changes to this project will be documented in this file. Dates are displayed in UTC.
 
+## v3.2.0
+
+* Fix: the people found by the search (in the sidebar and the picker's + button) have their avatars, like in the conversations list and the header. `queries/participants/search` returns the people found as `queries/participants/profiles` does - from the user module's `modules/user/profiles/search` GraphQL, the one a host overwrites to add fields like an avatar - instead of from the chat's own search GraphQL, which only filters now.
+* Feature: in a group conversation, each message shows its author's avatar - on the left of an incoming message, on the right of your own - as tall as a one-line bubble and level with the top of the first bubble. Like the date, it's shown once for messages sent one after another (within 7 minutes), and again whenever the author changes (`pos-chat-message-new-author`); a hidden one keeps its room, so the bubbles stay in line. Above the bubbles, aligned with them, the author's name is shown the same way - followed by the time when that's shown ("Jane Doe, 1 minute ago"), alone when only the author changed. `modules/chat/message` takes an optional `author` ({ name, image_src }), `modules/chat/messages` takes `group` and `participants` (the authors not among them are looked up in one query); a conversation between two people is rendered as before.
+* Change: a message's time is shown relative to now, like the sidebar's - "now", "5 minutes ago", up to "2 days ago", then the full date - with the full date on hover (common-styling's `time` with `format: 'relative'`, refreshed every 30 seconds).
+* Change: the "New conversation" picker stacks the avatars of the people picked before their names (at most 7, at full size), like a group's header, on every screen - each person no longer has an avatar of their own next to their name.
+* Fix: the "New conversation" picker separates the names of the people picked with commas on every screen, like a started group's header - on wide screens they had none.
+* Change: in the "New conversation" picker, the hover background of a person picked is as tall as a button (`--pos-height-button`), and their name has a little room on each side.
+
 ## v3.1.0
 
 * Feature: group conversations. `POST /api/chat/groups` starts one (`participant_uuids`), `POST /api/chat/groups/participants` adds people to one (anyone in it can, they see its whole history), `DELETE /api/chat/groups/participants` leaves one. Starting one requires the new `chat.groups.create` permission, so nothing changes until you grant it. A group has no name or admins, at most 50 people (the `CHAT_GROUP_MAX_PARTICIPANTS` constant), and its people have to pass `commands/conversations/find_or_create/check` like anyone a conversation is started with. See the README, Group conversations.

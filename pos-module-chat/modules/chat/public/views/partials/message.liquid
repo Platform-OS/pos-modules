@@ -3,6 +3,11 @@
   @param {boolean} [show_time] - if the timestamp should be visible or not
   @param {object} message - text message to be shown
   @param {string} [timezone] - timezone of the time shown until the browser formats it
+  @param {object} [author] - in a group: who sent it, { name, image_src } - shown as their avatar
+    beside the message (on the left of an incoming one, on the right of an authored one - the
+    side comes from pos-chat-message-authored, so a live message's HTML is the same for everyone)
+  @param {boolean} [new_author] - with author: someone else wrote the message before it (or there's
+    none) - its avatar is shown even when its time isn't (the avatar follows the time otherwise)
 {% enddoc %}
 
 
@@ -31,16 +36,38 @@
   data-autor-id: a live message is broadcast to both participants as the same HTML, rendered
   without pos-chat-message-authored - pos-chat.js adds the class for the author
 {% endcomment %}
-<li class="pos-chat-message {% if authored %} pos-chat-message-authored {% endif %}"{% if message.id %} data-id="{{ message.id }}"{% endif %}{% if message.autor_id %} data-autor-id="{{ message.autor_id }}"{% endif %}>
+<li class="pos-chat-message {% if authored %} pos-chat-message-authored {% endif %}{% if author %} pos-chat-message-with-avatar {% if new_author %} pos-chat-message-new-author {% endif %}{% endif %}"{% if message.id %} data-id="{{ message.id }}"{% endif %}{% if message.autor_id %} data-autor-id="{{ message.autor_id }}"{% endif %}>
 
   {% comment %}
-    formatted in the browser by common-styling - a hidden timestamp isn't, it stays empty
-    and only keeps the date pos-chat.js orders and groups the messages by
+    formatted in the browser by common-styling, relative to now like the sidebar's ("5 minutes
+    ago", the full date after 2 days), with the full date on hover - a hidden timestamp isn't,
+    it stays empty and only keeps the date pos-chat.js orders and groups the messages by
   {% endcomment %}
-  {% if display_time and message.created_at %}
-    {% render 'modules/common-styling/time', date: message.created_at, timezone: timezone %}
+  {% comment %} captured as HTML - printed with print, as {{ }} would escape it {% endcomment %}
+  {% capture time_tag %}
+    {% if display_time and message.created_at %}
+      {% render 'modules/common-styling/time', date: message.created_at, format: 'relative', timezone: timezone %}
+    {% else %}
+      <time{% if message.created_at %} datetime="{{ message.created_at }}"{% endif %}></time>
+    {% endif %}
+  {% endcapture %}
+
+  {% if author %}
+    {% comment %} decorative - the name is said by the line above the bubbles {% endcomment %}
+    <span class="pos-chat-message-avatar" aria-hidden="true" title="{{ author.name }}">
+      {% render 'modules/common-styling/user/avatar', size: 'md', name: author.name, image_src: author.image_src, class: null %}
+    </span>
+    {% comment %}
+      In a group, the author's name above the bubbles, with the time after it when that's shown -
+      "Jane Doe, 1 minute ago" (the comma is the CSS's, only while the time has a text). Shown like
+      the avatar: with the time, or when the author changes (see pos-chat-inbox.css)
+    {% endcomment %}
+    <div class="pos-chat-message-header">
+      <span class="pos-chat-message-author">{{ author.name }}</span>
+      {% print time_tag | strip %}
+    </div>
   {% else %}
-    <time{% if message.created_at %} datetime="{{ message.created_at }}"{% endif %}></time>
+    {% print time_tag | strip %}
   {% endif %}
 
   {% if message.media.size > 0 %}

@@ -4,6 +4,11 @@
   so the search can't be used to find out whether an email address is registered or
   whose it is.
 
+  The people found come as queries/participants/profiles returns them - from the user module's
+  GraphQL, which a host overwrites to add fields like an avatar - so they look the same as in
+  the sidebar and the conversation's header. The search's own GraphQL only filters (by name and
+  role) and keeps the order. Returns { results, total_entries }.
+
   @param {string} [query] - a part of the name, all the people when blank
   @param {string} [not_id] - a profile id to leave out, usually the current user's
   @param {number} [limit] - how many to return (default: 7, at most 50)
@@ -25,5 +30,22 @@
 
   graphql r = 'modules/chat/profiles/search', query: query, not_ids: not_ids, roles: roles, limit: limit
 
-  return r.profiles
+  # the people found, with the host's fields (an avatar) - one query for all of them, in the
+  # search's order
+  assign ids = r.profiles.results | map: 'id'
+  function found = 'modules/chat/queries/participants/profiles', ids: ids
+  assign by_id = {}
+  for profile in found
+    assign by_id[profile.id] = profile
+  endfor
+  assign results = []
+  for id in ids
+    if by_id[id]
+      assign results << by_id[id]
+    endif
+  endfor
+
+  assign profiles = { "results": results, "total_entries": r.profiles.total_entries }
+
+  return profiles
 %}
