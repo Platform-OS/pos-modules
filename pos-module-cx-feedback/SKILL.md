@@ -44,6 +44,14 @@ description: Work with the platformOS cx_feedback module — sync host reviews, 
    `support_desk`, one answer per ticket; native answers need no agency_id) → hook
    `cx_feedback_response_saved` (again with topics after analysis). Rate limit 20/min per session
    and per token.
+   Support Desk (CX-55..59, README "Support Desk integration"): `helpers/integrations/support`
+   (hook cx_feedback_ticket_options, memoised; null = no ticket UI, no rule evaluation). Seven
+   hooks are the contract between the modules. `commands/tickets/create_for_review` (one link per
+   review, `cx_review_ticket`), `review_tickets/for_reviews` (one query per page), filter
+   `ticket=yes|no`; CX implements `support_ticket_link_changed` and `support_contact_feedback`.
+   Ticket rules: `cx_ticket_rule`, `rules/save|delete|set_enabled|reorder`, editor
+   `/cx-feedback/surveys/:survey_key/rules/:rule_id` (`new`), evaluation
+   `commands/tickets/evaluate_rules` (first enabled match, ≤ 7 days, background `rule_job`).
 7. Never read or log the constant `modules/cx_feedback/ANTHROPIC_API_KEY` outside the client.
    The survey secret `CX_FEEDBACK_SURVEY_SECRET` is read only by `helpers/survey_token/secret`.
 See README.md for the full contract.

@@ -1,0 +1,42 @@
+{% doc %}
+  Stores a ticket's new number, status and URL on its review link (CX-57),
+  from the hook support_ticket_link_changed. Finds the link by cx_review_id
+  (the review) and checks that the ticket id matches; also updates a second
+  link left by a rare double write. Unknown reviews and tickets change
+  nothing. Returns { valid, errors, count }.
+  @param {object} link - { ticket_id, number, status_label, status_category, cx_review_id, url }
+{% enddoc %}
+{% liquid
+  assign out = { "valid": false, "errors": {}, "count": 0 }
+  assign rid = link.cx_review_id | append: '' | strip
+  assign tid = link.ticket_id | append: '' | strip
+  assign values = []
+  assign values << rid
+  assign values << tid
+  function ok = 'modules/cx_feedback/helpers/require_filter', values: values
+  unless ok
+    assign out.errors.base = ["cx_review_id and ticket_id are required"]
+    return out
+  endunless
+  assign f = { "table": { "value": "modules/cx_feedback/cx_review_ticket" }, "properties": [{ "name": "review_id", "value": null }, { "name": "ticket_id", "value": null }] }
+  assign f.properties[0].value = rid
+  assign f.properties[1].value = tid
+  graphql r = 'modules/cx_feedback/review_tickets/search', filter: f, per_page: 10
+  for row in r.records.results
+    assign v = { "ticket_number": null, "status_label": null, "status_category": null }
+    assign v.ticket_number = link.number | default: row.ticket_number | append: ''
+    assign v.status_label = link.status_label | default: row.status_label | append: ''
+    assign v.status_category = link.status_category | default: row.status_category | append: '' | downcase
+    if link.url != blank
+      assign v.url = link.url | append: ''
+    endif
+    function props = 'modules/cx_feedback/helpers/props', values: v
+    # one row, two after a rare double write
+    # platformos-check-disable NestedGraphQLQuery
+    graphql u = 'modules/cx_feedback/records/update', id: row.id, properties: props
+    # platformos-check-enable NestedGraphQLQuery
+    assign out.count = out.count | plus: 1
+  endfor
+  assign out.valid = true
+  return out
+%}

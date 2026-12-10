@@ -184,6 +184,7 @@ Message Batches API (50% price, polled every 5 minutes). Progress: `settings.bac
 | `import_mode` | `false` | Set by import_started / import_finished |
 | `backfill`, `nightly`, `stats_heartbeat` | – | Job state |
 | `default_survey_id` | – | The survey pages and stats read when none is given (CX-47) |
+| `app_url` | – | Optional origin + path prefix of the CX pages (e.g. `https://host/app/backoffice`) for review links sent to Support Desk from background jobs (CX-57) |
 | `surveys_v1` | – | Surveys migration state |
 
 The API key is the constant `modules/cx_feedback/ANTHROPIC_API_KEY`, never a setting.
@@ -193,9 +194,9 @@ The API key is the constant `modules/cx_feedback/ANTHROPIC_API_KEY`, never a set
 | Event | Payload | Consumer |
 |---|---|---|
 | `cx_feedback_review_pending` | review_id | analysis (`commands/analysis/run`) |
-| `cx_feedback_review_analysed` | review_id, survey_id, day, agency_id, previous_day, previous_agency_id | stats recount (30 s, coalesced) |
+| `cx_feedback_review_analysed` | review_id, survey_id, day, agency_id, previous_day, previous_agency_id | stats recount (30 s, coalesced); ticket rules (CX-59, only with Support Desk) |
 | `cx_feedback_review_removed` | review_id, survey_id, day, agency_id | stats recount |
-| `cx_feedback_review_analysis_failed` | review_id, day, agency_id | – (host: notifications). Once, when a review is finally marked `failed` |
+| `cx_feedback_review_analysis_failed` | review_id, day, agency_id | ticket rules (CX-59; topic conditions don't match). Host: notifications. Once, when a review is finally marked `failed` |
 
 Hosts may add their own consumers (`lib/consumers/<event>/<name>.liquid`).
 Note: `cx_feedback_review_analysed` / `_analysis_failed` are also published for reviews analysed
@@ -414,14 +415,15 @@ and scale (1–5) are read-only. Fields: one row per stored field, key read-only
 (required, ≤ 80) and "Use as filter"; keys cannot be added or renamed here. Status Draft /
 Live / Closed; Closed shows a warning that Support departments sending the survey will warn.
 A native survey needs a rating question to be live. The **Ticket rules** section renders only
-when Support Desk answers the hook `cx_feedback_ticket_options` (`queries/support/ticket_options`);
-CX-59 fills it. Messages are in `translations/en/en.yml`.
+when Support Desk answers the hook `cx_feedback_ticket_options` (`helpers/integrations/support`);
+see "Support Desk integration" below. Messages are in `translations/en/en.yml`.
 
 **Surveys list.** `queries/surveys/all, totals: true` adds `totals` per survey
 (`queries/surveys/totals`, from the `cx_stat_day` rows): `reviews`, `avg_score` (all time, the
 same numbers as the survey's Reviews page with range "all"), `change_30d` (average of the last
 30 days minus the 30 days before, one decimal; null when either is empty), `last_answer_at`,
-and two hook points: `rules_count` (0 until CX-59) and `departments` (`[]` until CX-62). A card
+`rules_count` (the survey's ticket rules; 0 without Support Desk) and the hook point
+`departments` (`[]` until CX-62). A card
 shows origin label, name, description, average, count, change, scale, rules, departments and
 the last answer; Draft surveys show a Draft label and no numbers. The card is one link to the
 survey's Reviews page (keyboard: Tab + Enter).
@@ -440,6 +442,75 @@ send `X-Frame-Options: SAMEORIGIN`. Output is escaped in both host output modes 
 
 **Filter options** come from `cx_facet` rows, kept up to date on every upsert and rebuilt after
 an import (`commands/facets/rebuild`, queued by `import_finished`).
+
+## Support Desk integration (iteration 3, CX-55 – CX-59)
+
+CX and Support Desk (`pos-module-support`) never list each other in `pos-module.json`; each
+installs alone and they talk only through core hooks (`modules/core/commands/hook/fire`). An
+empty hook result means the other module is not installed. The hook names are the contract:
+
+| Hook | Fired by → implemented by | Params → result |
+|---|---|---|
+| `cx_feedback_ticket_options` | CX → Support | none → `{ departments: [{id, name}], priorities: ["p0".."p3"], categories: [{key, label}], default_department_id }` (active records) |
+| `cx_feedback_ticket_create` | CX → Support | `{ review, survey, department_id, priority, category, rule: {id, name} \| null, actor: {type, id, name} }` → `{ valid, ticket_id, number, status_label, status_category, url, errors }`; an existing ticket for the review is answered again |
+| `support_ticket_link_changed` | Support → CX | `{ ticket_id, number, status_label, status_category, cx_review_id, url }` → none |
+| `support_survey_options` | Support → CX | none → `[{ id, name, status, closed }]` (live native surveys; closed flagged) |
+| `support_survey_invite` | Support → CX | `{ survey_id, external_id, recipient, properties, context, brand }` → `{ valid, links, html, text, expires_at }` |
+| `cx_feedback_response_saved` | CX → Support | `{ survey_id, survey_name, external_id, score, comment, topics \| null, url, answered_at }` → none |
+| `support_contact_feedback` | Support → CX | `{ email }` → `{ average, count, last_at }` across every survey, or none |
+
+`review` in `cx_feedback_ticket_create` is `{ id, score, score_max, comment, topics: [{name,
+sentiment}], customer: {name, email}, agency (name), inspector, project_number, properties,
+url, day }`; `survey` is `{ id, key, name }`. The review `url` is absolute when the setting
+`app_url` (e.g. `https://host/app/backoffice`) is set, else it uses the request host.
+
+**Options (CX-55).** `helpers/integrations/support` fires `cx_feedback_ticket_options` once per
+request (memoised; `queries/support/ticket_options` delegates to it). It returns null without
+Support Desk, and then nothing ticket-related renders or runs: no Create ticket button, badge,
+Ticket filter, dialog or Ticket rules section; rule editor pages answer 404; rules are not
+evaluated. `hook_support_ticket_link_changed` updates the review's link
+(`commands/tickets/update_link`, matched by review and ticket id). `hook_support_contact_feedback`
+answers `queries/contacts/feedback` (reviews whose `customer_email` is the address, any survey)
+only for a user CX lets in (`hook_cx_feedback_can_access`); nil otherwise or when there are none.
+
+**Review → ticket (CX-57).** Table `cx_review_ticket` (review_id, survey_id, ticket_id,
+ticket_number, status_label, status_category, rule_id, rule_name, url, created_by).
+`commands/tickets/create_for_review` (Build/Check/Execute): checks Support's department /
+priority / category, returns an existing link (`existing: true`) instead of creating a second
+ticket, fires `cx_feedback_ticket_create`, checks again right before the write and stores the
+link (`created_by` = user id, or `rule`). Two users racing end with one link; if both Support
+calls ran, Support answers the same ticket (it dedupes by review id); a rare double row is read
+earliest-first. Reviews cards read the links with `review_tickets/for_reviews` (one query per
+page): badge "Ticket #N · <status>" (+ "· rule “name”"), green for status category
+`solved`/`closed`, linking to the ticket (`target=_top`). Without a link: **Create ticket**
+opens the dialog (Department default `default_department_id`, Priority default P1, Category,
+Customer "Internal: no email to the customer", subject and tags preview), posted to
+`POST /cx-feedback/surveys/:survey_key/tickets` (CSRF; `respond=json` or a redirect back). The
+dialog needs JavaScript (`assets/pos-cx-tickets.js`). Filter **Ticket**: `ticket=yes|no`
+(`helpers/review_filter` via `review_tickets/review_ids`).
+
+**Ticket rules (CX-59).** Table `cx_ticket_rule` (survey_id, name, name_key, position, enabled,
+filter JSON = the shared filter with `survey_id`, filter_sentence, department_id, priority,
+category_key, created_by, updated_by). Commands `rules/save` (B/C/E; name required and unique in
+the survey, case and spaces ignored), `rules/delete`, `rules/set_enabled`, `rules/reorder` (`id`
++ `up|down`, or `ids`). Survey settings lists the rules in run order with the "Reads as" line,
+target, an Enabled switch, move up/down and Edit (`tickets/rules_list`; the switch and move
+buttons post per-rule forms, no JS needed). Editor `/cx-feedback/surveys/:survey_key/rules/new`
+and `/rules/:rule_id` (`queries/rules/editor`, POST same URL with `op=save|delete|enable|disable|up|down`):
+the shared filter, "Would have matched N reviews in the last 30 days" (`queries/rules/match_count`,
+live through `GET …/rule-count`), department / priority / category, name, Enabled, Delete with
+confirmation. Evaluation (`commands/tickets/evaluate_rules`, consumers `ticket_rules` of
+`cx_feedback_review_analysed` and `cx_feedback_review_analysis_failed`): skipped without Support
+Desk, when the review has a link, is older than 7 days (imports) or the rule was saved after the
+review was analysed; the first enabled rule by position whose filter matches
+(`helpers/filters/match`; after a failed analysis topic rows never match) queues
+`commands/tickets/rule_job` (background, max 3 attempts). A failure logs
+`cx_feedback rule_ticket_failed` with the errors and is not retried.
+
+**Testing without Support Desk.** The example app has stand-ins
+`app/lib/hooks/hook_cx_feedback_ticket_options|_create.liquid` that answer only when a test turns
+them on (`cx_test/tickets_support` in unit tests, cookie `cx_fake_support=1` in
+`tests/e2e/95-tickets.spec.ts`), so the rest of the suite sees an instance without Support.
 
 ## Development
 

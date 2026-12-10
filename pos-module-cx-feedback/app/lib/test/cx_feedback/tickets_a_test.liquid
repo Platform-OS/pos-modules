@@ -1,0 +1,91 @@
+{% doc %}
+  Support integration hooks (CX-55): with no Support Desk the options are
+  null, no ticket UI renders and ticket commands refuse; with the stand-in
+  the options come through (memoised); support_contact_feedback and
+  support_ticket_link_changed answer as the contract says.
+  @param {object} contract - The test contract object
+{% enddoc %}
+{% liquid
+  function sv = 'cx_test/tickets_setup', support: false
+
+  # --- no Support Desk: null, nothing renders, commands refuse
+  function opt = 'modules/cx_feedback/helpers/integrations/support'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: opt, expected: null, field_name: 'no Support: options null'
+  function rv = 'cx_test/tk_review', external_id: 'tka1', score: 1
+  assign params = { "survey_key": "ut-tk", "range": "7d" }
+  function filters = 'modules/cx_feedback/helpers/filters_from_params', params: params, survey_id: sv.id
+  function view = 'modules/cx_feedback/queries/reviews/view', filters: filters, params: params
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: view.tickets, expected: false, field_name: 'no Support: no ticket UI'
+  capture html
+    render 'modules/cx_feedback/reviews/results', summary: view.summary, page: view.page, filter_text: view.filter_text, property_keys: view.property_keys, meta_fields: view.meta_fields, next_url: null, no_reviews_at_all: false, no_topics: false, clear_all: '', dictionary_url: '', tickets: view.tickets
+    render 'modules/cx_feedback/reviews/filters', filters: filters, score_counts: view.score_counts, topic_items: view.topic_items, agency: view.agency, prop_blocks: view.prop_blocks, clear: view.clear, embed: false, tickets: view.tickets
+  endcapture
+  assign has_card = false
+  if html contains 'data-cx-card'
+    assign has_card = true
+  endif
+  function contract = 'modules/tests/assertions/true', contract: contract, value: has_card, object: null, field_name: 'the card renders'
+  assign leak = false
+  if html contains 'data-cx-ticket' or html contains 'name="ticket"'
+    assign leak = true
+  endif
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: leak, expected: false, field_name: 'no Support: no Create ticket, badge or Ticket filter'
+  function r = 'modules/cx_feedback/commands/tickets/create_for_review', review_id: rv.id
+  function contract = 'modules/tests/assertions/not_valid_object', contract: contract, object: r, field_name: 'no Support: create refused'
+  function totals = 'modules/cx_feedback/queries/surveys/totals', survey: sv
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: totals.rules_count, expected: 0, field_name: 'no Support: rules_count 0'
+  function ev = 'modules/cx_feedback/commands/tickets/evaluate_rules', review_id: rv.id, sync: true
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: ev.skipped, expected: 'no_support', field_name: 'no Support: rules not evaluated'
+
+  # --- the stand-in answers: options, memoised
+  function _ = 'cx_test/tickets_support', on: true
+  function opt = 'modules/cx_feedback/helpers/integrations/support'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: opt.default_department_id, expected: 'fake-tp', field_name: 'options default department'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: opt.departments.size, expected: 2, field_name: 'options departments'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: context.exports.cx_feedback_support.decided, expected: true, field_name: 'options memoised'
+  function same = 'modules/cx_feedback/queries/support/ticket_options'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: same.default_department_id, expected: 'fake-tp', field_name: 'queries/support/ticket_options delegates'
+  capture html
+    render 'modules/cx_feedback/reviews/filters', filters: filters, score_counts: view.score_counts, topic_items: view.topic_items, agency: view.agency, prop_blocks: view.prop_blocks, clear: view.clear, embed: false, tickets: true
+  endcapture
+  assign has_filter = false
+  if html contains 'name="ticket"'
+    assign has_filter = true
+  endif
+  function contract = 'modules/tests/assertions/true', contract: contract, value: has_filter, object: null, field_name: 'Support: Ticket filter renders'
+
+  # --- support_contact_feedback: average, count, last_at across surveys; CX access required
+  function _ = 'cx_test/tk_review', external_id: 'tka2', score: 2, email: 'Feedback.Person@example.com'
+  function _ = 'cx_test/tk_review', external_id: 'tka3', score: 5, email: 'feedback.person@example.com', days_ago: 1
+  function fb = 'modules/cx_feedback/queries/contacts/feedback', email: 'FEEDBACK.person@example.com'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: fb.count, expected: 2, field_name: 'contact feedback count'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: fb.average, expected: 3.5, field_name: 'contact feedback average'
+  function contract = 'modules/tests/assertions/presence', contract: contract, object: fb, field_name: 'last_at'
+  function fb = 'modules/cx_feedback/queries/contacts/feedback', email: 'nobody-here@example.com'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: fb, expected: null, field_name: 'contact feedback: none = null'
+  function fb = 'modules/cx_feedback/queries/contacts/feedback', email: 'not an email'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: fb, expected: null, field_name: 'contact feedback: invalid address = null'
+  # the hook answers only for a user CX lets in: the test request has none
+  assign p = { "email": "feedback.person@example.com" }
+  function res = 'modules/core/commands/hook/fire', hook: 'support_contact_feedback', params: p
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: res.size, expected: 0, field_name: 'contact feedback: no CX access = no result'
+
+  # --- support_ticket_link_changed: updates the link, wrong ticket id changes nothing
+  function r = 'modules/cx_feedback/commands/tickets/create_for_review', review_id: rv.id
+  function contract = 'modules/tests/assertions/valid_object', contract: contract, object: r, field_name: 'link created'
+  assign lc = { "ticket_id": "fake-other", "number": "1", "status_label": "Closed", "status_category": "closed", "cx_review_id": null, "url": "https://x.example.com/t" }
+  assign lc.cx_review_id = rv.id
+  function res = 'modules/core/commands/hook/fire', hook: 'support_ticket_link_changed', params: lc
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: res.size, expected: 0, field_name: 'link changed returns no result'
+  function l1 = 'modules/cx_feedback/queries/review_tickets/find', review_id: rv.id
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: l1.status_label, expected: 'New', field_name: 'other ticket id: unchanged'
+  assign lc.ticket_id = r.link.ticket_id
+  assign lc.status_label = 'Solved'
+  assign lc.status_category = 'solved'
+  function _ = 'modules/core/commands/hook/fire', hook: 'support_ticket_link_changed', params: lc
+  function l2 = 'modules/cx_feedback/queries/review_tickets/find', review_id: rv.id
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: l2.status_label, expected: 'Solved', field_name: 'status label updated'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: l2.solved, expected: true, field_name: 'solved → green badge'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: l2.url, expected: 'https://x.example.com/t', field_name: 'url updated'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: l2.ticket_number, expected: '1', field_name: 'number updated'
+%}

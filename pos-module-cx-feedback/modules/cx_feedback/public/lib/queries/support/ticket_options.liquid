@@ -1,20 +1,9 @@
 {% doc %}
-  Support Desk ticket options through the hook cx_feedback_ticket_options
-  (Technical PRD §2.1): { departments, priorities, categories } when Support
-  Desk is installed, else null. CX shows ticket UI (ticket rules, Create
-  ticket) only when this is not null. Memoised per request.
+  Support Desk ticket options (kept for CX-52 callers): the same as
+  helpers/integrations/support (hook cx_feedback_ticket_options, memoised per
+  request; null when Support Desk is not installed).
 {% enddoc %}
 {% liquid
-  assign memo = context.exports.cx_feedback_support
-  if memo.decided == true
-    return memo.options
-  endif
-  function results = 'modules/core/commands/hook/fire', hook: 'cx_feedback_ticket_options'
-  assign options = null
-  if results.size > 0
-    assign options = results.first
-  endif
-  assign decided = true
-  export decided, options, namespace: 'cx_feedback_support'
+  function options = 'modules/cx_feedback/helpers/integrations/support'
   return options
 %}

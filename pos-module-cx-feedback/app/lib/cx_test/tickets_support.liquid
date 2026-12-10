@@ -1,0 +1,27 @@
+{% doc %}
+  Test helper (example app, not shipped): turns the fake Support Desk
+  stand-in (app/lib/hooks/hook_cx_feedback_ticket_*) on or off for the rest
+  of this request (context.exports.cx_test_support { on, fail, calls, last })
+  and clears the memo of helpers/integrations/support.
+  @param {boolean} [on] - Default true
+  @param {boolean} [fail] - Make cx_feedback_ticket_create fail
+{% enddoc %}
+{% liquid
+  assign want_on = true
+  if on == false
+    assign want_on = false
+  endif
+  assign want_fail = false
+  if fail == true
+    assign want_fail = true
+  endif
+  assign on = want_on
+  assign fail = want_fail
+  assign calls = 0
+  assign last = null
+  export on, fail, calls, last, namespace: 'cx_test_support'
+  assign decided = false
+  assign options = null
+  export decided, options, namespace: 'cx_feedback_support'
+  return on
+%}
