@@ -314,7 +314,7 @@ otherwise redirect to `/cx-feedback/dictionaries?retry=queued`).
 | Path | Permission | |
 |---|---|---|
 | `/cx-feedback/surveys` | `cx_feedback.reviews.view` | Surveys list (CX-50): one card per survey, header button "+ New survey" |
-| `/cx-feedback/surveys/new` | `cx_feedback.surveys.manage` | placeholder until CX-53 |
+| `/cx-feedback/surveys/new` (+ POST, CSRF) | `cx_feedback.surveys.manage` | New survey form with live email preview (CX-53) |
 | `/cx-feedback/surveys/:survey_key/settings` (+ POST, CSRF) | `cx_feedback.surveys.manage` | Survey settings (CX-52): details, fields, status, ticket rules slot |
 | `/cx-feedback/surveys/:survey_key/reviews` | `cx_feedback.reviews.view` | filters, search, cards, infinite scroll (`/cx-feedback/reviews/items?survey=<key>`) |
 | `/cx-feedback/surveys/:survey_key/analytics` | `cx_feedback.analytics.view` | average score, review count and topic sentiment over time (the former Trends tab) |
@@ -339,6 +339,18 @@ has Surveys and Dictionaries.
 - **By agent** (Analytics, surveys with a field `agent`): `queries/analytics/by_field` — per
   agent responses, average, 1–5 split and negative mentions; sortable column headers
   (`aria-sort`); clicking a row (or the name) filters the page by that agent.
+
+**New survey (CX-53).** `commands/surveys/new` (Build/Check/Execute over `surveys/create`):
+name and rating question required; scale fixed at 1–5; low/high labels, optional comment
+question, thank-you message; the fields start with Support Desk's defaults (department, agent,
+category, priority, sla_met; all filters). The key comes from the name (`helpers/survey_key`:
+lower case, hyphens, starts with a letter, "-2", "-3"… when taken). **Publish survey** saves it
+live, **Save draft** as a draft. The preview shows the email's question and scale as typed.
+
+**Hook `support_survey_options` (CX-53).** `lib/hooks/hook_support_survey_options.liquid`
+returns `[{ id, name, status, closed }]`: live native surveys, and closed ones with
+`closed: true` so Support Desk can warn a department still using one. Drafts and imported
+surveys are never listed; with none it returns nil (no result).
 
 **Survey settings (CX-52).** `commands/surveys/settings` (Build/Check/Execute over
 `surveys/update` and `surveys/set_status`): name and description; native surveys also edit

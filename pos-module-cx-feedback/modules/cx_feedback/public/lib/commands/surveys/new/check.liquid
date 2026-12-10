@@ -1,0 +1,32 @@
+{% doc %}
+  New survey rules (CX-53): name and rating question required; then the
+  surveys/create rules (key, length, fields) via surveys/create/build + check.
+  @param {object} object - Output of surveys/new/build
+{% enddoc %}
+{% liquid
+  assign c = { "errors": {}, "valid": true }
+  assign cr = object.create
+  if cr.name == blank
+    function c = 'modules/core/helpers/register_error', contract: c, field_name: 'name', message: 'is required'
+  endif
+  if cr.question == blank
+    function c = 'modules/core/helpers/register_error', contract: c, field_name: 'question', message: 'is required'
+  endif
+  assign texts = 'description,question,label_low,label_high,comment_question,thanks_text' | split: ','
+  for n in texts
+    if cr[n].size > 300
+      function c = 'modules/core/helpers/register_error', contract: c, field_name: n, message: 'must be at most 300 characters'
+    endif
+  endfor
+  if c.valid
+    function b = 'modules/cx_feedback/commands/surveys/create/build', object: cr
+    function b = 'modules/cx_feedback/commands/surveys/create/check', object: b
+    unless b.valid
+      assign c.valid = false
+      assign c.errors = b.errors
+    endunless
+  endif
+  assign object.valid = c.valid
+  assign object.errors = c.errors
+  return object
+%}

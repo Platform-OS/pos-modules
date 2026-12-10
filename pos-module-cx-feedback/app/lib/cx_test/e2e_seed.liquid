@@ -1,7 +1,8 @@
 {% doc %}
   Example app only (not shipped): Playwright data for the UI pages (CX-12..16).
   Run in parts (each well under the request time limit):
-    part 'reset'  – deletes the e2e reviews (source "e2e") and their mention rows
+    part 'reset'  – deletes the e2e reviews (source "e2e"), their mention rows and the
+                    surveys the New survey spec created (keys e2e-new-…)
     part 1..9     – upserts 5 reviews each through the host contract (import mode,
                     so nothing is sent to the AI) and stores a fixed analysis
     part 'support' – (CX-51) native survey "e2e-support" (E2E Support feedback; fields
@@ -21,6 +22,20 @@
     graphql _ = 'modules/cx_feedback/records/delete_all', table: 'modules/cx_feedback/cx_review', filter: f
     assign f = { "table": { "value": "modules/cx_feedback/cx_review_topic" }, "properties": [{ "name": "agency_id", "value_in": ["e2e-a", "e2e-b", "e2e-support"] }] }
     graphql _ = 'modules/cx_feedback/records/delete_all', table: 'modules/cx_feedback/cx_review_topic', filter: f
+    # surveys created by the New survey spec (CX-53), keys e2e-new-…
+    function surveys = 'modules/cx_feedback/queries/surveys/all'
+    assign new_ids = []
+    for s in surveys
+      assign head = s.key | slice: 0, 7
+      if head == 'e2e-new'
+        assign new_ids << s.id
+      endif
+    endfor
+    if new_ids.size > 0
+      assign f = { "table": { "value": "modules/cx_feedback/cx_survey" }, "id": { "value_in": null } }
+      assign f.id.value_in = new_ids
+      graphql _ = 'modules/cx_feedback/records/delete_all', table: 'modules/cx_feedback/cx_survey', filter: f
+    endif
     function _ = 'modules/cx_feedback/commands/settings/set', key: 'import_mode', value: true
     return 'reset'
   endif

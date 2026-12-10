@@ -1,0 +1,42 @@
+---
+slug: cx-feedback/surveys/new
+method: post
+layout: modules/cx_feedback/cx
+metadata:
+  permission: cx_feedback.surveys.manage
+---
+{% doc %}
+  Creates the survey (CX-53): CSRF, commands/surveys/new. Success redirects to
+  the Surveys list with created=<key> (published / draft notice); errors
+  render the form again (422).
+{% enddoc %}
+{% liquid
+  # platformos-check-disable ConvertIncludeToRender, UnreachableCode
+  include 'modules/cx_feedback/helpers/require_access', permission: 'cx_feedback.surveys.manage'
+  include 'modules/cx_feedback/helpers/require_csrf'
+  # platformos-check-enable ConvertIncludeToRender, UnreachableCode
+  assign embed = false
+  if context.params.embed == '1'
+    assign embed = true
+  endif
+  assign uid = context.current_user.id | append: ''
+  function r = 'modules/cx_feedback/commands/surveys/new', params: context.params, created_by: uid
+  if r.valid
+    assign target = '/cx-feedback/surveys?created=' | append: r.survey.key
+    if embed
+      assign target = target | append: '&embed=1'
+    endif
+    redirect_to target
+    break
+  endif
+  response_status 422
+  assign values = r.create
+  assign back = '/cx-feedback/surveys'
+  if embed
+    assign back = back | append: '?embed=1'
+  endif
+%}
+{% content_for 'cx_title' %}New survey{% endcontent_for %}
+<nav class="pos-cx-crumb" aria-label="Breadcrumb"><a href="{{ back | raw_escape_string }}">Surveys</a> <span aria-hidden="true">›</span> <span aria-current="page">New survey</span></nav>
+<h1 class="pos-cx-title pos-cx-title--survey">New survey</h1>
+{% render 'modules/cx_feedback/surveys/new_form', values: values, action: '/cx-feedback/surveys/new', csrf: context.authenticity_token, errors: r.errors, embed: embed %}

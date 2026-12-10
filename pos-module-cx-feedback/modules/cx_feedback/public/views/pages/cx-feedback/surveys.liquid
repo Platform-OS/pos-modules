@@ -23,6 +23,16 @@ metadata:
   if context.params.embed == '1'
     assign embed = true
   endif
+  # CX-53: notice after New survey
+  assign notice = null
+  if context.params.created != blank
+    function created = 'modules/cx_feedback/queries/surveys/find', key: context.params.created
+    if created.status == 'draft'
+      assign notice = 'modules/cx_feedback/survey_new.draft_saved' | t
+    elsif created
+      assign notice = 'modules/cx_feedback/survey_new.published' | t
+    endif
+  endif
   assign new_url = '/cx-feedback/surveys/new'
   if embed
     assign new_url = new_url | append: '?embed=1'
@@ -37,6 +47,7 @@ metadata:
   <a class="pos-cx-btn pos-cx-btn--primary" href="{{ new_url | raw_escape_string }}">+ New survey</a>
 </div>
 {% render 'modules/cx_feedback/ui/banner', banner: banner %}
+{% if notice %}<p class="pos-cx-notice" role="status">{{ notice | raw_escape_string }}</p>{% endif %}
 {% if surveys.size == 0 %}
   <section class="pos-cx-card pos-cx-empty-state" aria-labelledby="cx-surveys-empty">
     <h2 id="cx-surveys-empty">No surveys yet</h2>

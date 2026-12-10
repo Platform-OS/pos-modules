@@ -5,22 +5,25 @@ metadata:
   permission: cx_feedback.surveys.manage
 ---
 {% doc %}
-  New survey (placeholder until CX-53 builds the form, prototype S10). The
-  Surveys list header button links here.
+  New survey (CX-53, prototype S10). Saved by the POST page of the same URL
+  (commands/surveys/new). The fields start with the Support Desk defaults.
 {% enddoc %}
 {% liquid
   # platformos-check-disable ConvertIncludeToRender, UnreachableCode
   include 'modules/cx_feedback/helpers/require_access', permission: 'cx_feedback.surveys.manage'
   # platformos-check-enable ConvertIncludeToRender, UnreachableCode
-  assign back = '/cx-feedback/surveys'
+  assign embed = false
   if context.params.embed == '1'
+    assign embed = true
+  endif
+  function values = 'modules/cx_feedback/queries/surveys/new_defaults'
+  assign back = '/cx-feedback/surveys'
+  if embed
     assign back = back | append: '?embed=1'
   endif
 %}
 {% content_for 'cx_title' %}New survey{% endcontent_for %}
 <nav class="pos-cx-crumb" aria-label="Breadcrumb"><a href="{{ back | raw_escape_string }}">Surveys</a> <span aria-hidden="true">›</span> <span aria-current="page">New survey</span></nav>
 <h1 class="pos-cx-title pos-cx-title--survey">New survey</h1>
-<section class="pos-cx-card pos-cx-empty-state">
-  <p>Creating surveys from this page is coming soon.</p>
-  <p><a href="{{ back | raw_escape_string }}">Back to surveys</a></p>
-</section>
+<p class="pos-cx-lead">A survey is one rating question and an optional comment. Where it is sent is set up in the module that sends it, such as Support Desk.</p>
+{% render 'modules/cx_feedback/surveys/new_form', values: values, action: '/cx-feedback/surveys/new', csrf: context.authenticity_token, embed: embed %}

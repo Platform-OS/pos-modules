@@ -13,6 +13,10 @@
   - idempotent migration `commands/migrations/surveys_v1` (module migration
     `20261209120000_surveys_v1` and `install/apply`): default survey `inspection_reviews`, reviews
     assigned in batches of 500, stats recounted per batch of days.
+- New survey (CX-53): `/cx-feedback/surveys/new` form + POST, `commands/surveys/new`,
+  `helpers/survey_key` (unique key from the name), `queries/surveys/new_defaults`, live
+  email preview, Publish / Save draft; hook `support_survey_options`
+  (`queries/surveys/published`).
 - Survey settings (CX-52): page `/cx-feedback/surveys/:survey_key/settings` (+ POST with CSRF),
   `commands/surveys/settings` (B/C/E over surveys/update and set_status), field labels and
   "Use as filter", status with close warning, ticket rules slot behind

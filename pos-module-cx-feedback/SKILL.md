@@ -33,5 +33,7 @@ description: Work with the platformOS cx_feedback module — sync host reviews, 
    computed live); `queries/analytics/by_field` (key) for the By agent table.
    Settings (CX-52): `/cx-feedback/surveys/:survey_key/settings`, `commands/surveys/settings`;
    `queries/support/ticket_options` (hook cx_feedback_ticket_options; null = Support absent).
+   New survey (CX-53): `commands/surveys/new` (key from the name); CX implements the hook
+   `support_survey_options` ([{id, name, status, closed}]).
 7. Never read or log the constant `modules/cx_feedback/ANTHROPIC_API_KEY` outside the client.
 See README.md for the full contract.
