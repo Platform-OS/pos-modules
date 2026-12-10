@@ -1,0 +1,20 @@
+{% doc %}
+  Survey fields shown in the review card meta line (CX-51): for native surveys
+  the first three filter fields (Support: Department · Agent · Category);
+  imported surveys keep their columns (Agency, Project, Inspector) and add none.
+  @param {object} survey - cx_survey
+  @param {object} fields - helpers/survey_fields
+{% enddoc %}
+{% liquid
+  assign out = []
+  if survey.origin != 'native'
+    return out
+  endif
+  for fld in fields
+    if fld.filter != false
+      assign out << fld
+    endif
+  endfor
+  assign out = out | slice: 0, 3
+  return out
+%}

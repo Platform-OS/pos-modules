@@ -4,11 +4,13 @@
     part 'reset'  – deletes the e2e reviews (source "e2e") and their mention rows
     part 1..9     – upserts 5 reviews each through the host contract (import mode,
                     so nothing is sent to the AI) and stores a fixed analysis
+    part 'support' – (CX-51) native survey "e2e-support" (E2E Support feedback; fields
+                    department, agent, category, priority, sla_met) with 12 answers
     part 'finish' – recounts the stats of the last 15 days and leaves import mode
   Agencies e2e-a "E2E Alpha Agency" and e2e-b "E2E Beta Agency", the last 8 days.
   Review 1 carries an XSS payload, review 2 is pending, review 3 failed,
   review 4 has no comment; the rest are analysed with 1–3 topics.
-  @param {string} part - reset | 1 … 9 | finish
+  @param {string} part - reset | 1 … 9 | support | finish
 {% enddoc %}
 {% liquid
   function settings = 'modules/cx_feedback/helpers/settings'
@@ -17,10 +19,65 @@
   if part == 'reset'
     assign f = { "table": { "value": "modules/cx_feedback/cx_review" }, "properties": [{ "name": "source", "value": "e2e" }] }
     graphql _ = 'modules/cx_feedback/records/delete_all', table: 'modules/cx_feedback/cx_review', filter: f
-    assign f = { "table": { "value": "modules/cx_feedback/cx_review_topic" }, "properties": [{ "name": "agency_id", "value_in": ["e2e-a", "e2e-b"] }] }
+    assign f = { "table": { "value": "modules/cx_feedback/cx_review_topic" }, "properties": [{ "name": "agency_id", "value_in": ["e2e-a", "e2e-b", "e2e-support"] }] }
     graphql _ = 'modules/cx_feedback/records/delete_all', table: 'modules/cx_feedback/cx_review_topic', filter: f
     function _ = 'modules/cx_feedback/commands/settings/set', key: 'import_mode', value: true
     return 'reset'
+  endif
+
+  if part == 'support'
+    function sv = 'modules/cx_feedback/queries/surveys/find', key: 'e2e-support'
+    unless sv
+      assign so = { "key": "e2e-support", "name": "E2E Support feedback", "description": "Customers rate us after a ticket is closed", "origin": "native", "status": "live", "question": "How did we do on your request?", "label_low": "Very poor", "label_high": "Excellent", "fields": [{ "key": "department", "label": "Department", "filter": true }, { "key": "agent", "label": "Agent", "filter": true }, { "key": "category", "label": "Category", "filter": true }, { "key": "priority", "label": "Priority", "filter": true }, { "key": "sla_met", "label": "SLA met", "filter": true }] }
+      function rs = 'modules/cx_feedback/commands/surveys/create', object: so
+      assign sv = rs.survey
+    endunless
+    function topics = 'modules/cx_feedback/queries/topics/all_active'
+    assign agents = 'E2E Agnes,E2E Tom,E2E Mia' | split: ','
+    assign depts = 'E2E Permits,E2E Accela' | split: ','
+    assign cats = 'Login,Billing' | split: ','
+    assign done = 0
+    for i in (1..12)
+      assign back = i | modulo: 7
+      assign minus_d = 0 | minus: back
+      assign minus_m = 0 | minus: i
+      assign at = 'now' | to_time: tz | add_to_time: minus_d, 'd' | add_to_time: minus_m, 'm'
+      assign at_iso = at | to_time: 'UTC' | strftime: '%Y-%m-%dT%H:%M:%SZ'
+      assign ai = i | modulo: 3
+      assign di = i | modulo: 2
+      assign o = { "survey_key": "e2e-support", "source": "e2e", "external_id": null, "score": null, "score_max": 5, "comment": null, "customer_name": null, "agency_id": "e2e-support", "agency_name": "Support Desk", "reviewed_at": null, "properties": { "department": null, "agent": null, "category": null, "priority": "P2", "sla_met": "yes" } }
+      assign o.external_id = 'e2e-s' | append: i
+      assign o.score = i | modulo: 5 | plus: 1
+      assign o.comment = 'E2E support answer ' | append: i
+      assign o.customer_name = 'E2E Requester ' | append: i
+      assign o.reviewed_at = at_iso
+      assign o.properties.department = depts[di]
+      assign o.properties.agent = agents[ai]
+      assign o.properties.category = cats[di]
+      function r = 'modules/cx_feedback/commands/reviews/upsert', object: o
+      if r.review_id == blank
+        continue
+      endif
+      assign fo = o | hash_merge: {}
+      assign fo.survey_id = sv.id
+      function _ = 'modules/cx_feedback/commands/facets/ensure', review: fo
+      function review = 'modules/cx_feedback/queries/reviews/find', id: r.review_id
+      assign mentions = []
+      assign m = { "topic_id": null, "topic_name": null, "sentiment": "positive", "quote": null }
+      assign m.topic_id = topics[1].id
+      assign m.topic_name = topics[1].name
+      if o.score <= 2
+        assign m.sentiment = 'negative'
+      endif
+      assign m.quote = o.comment
+      assign mentions << m
+      function _ = 'modules/cx_feedback/commands/analysis/store', review: review, mentions: mentions, model: 'e2e-fixture', dictionary_version: settings.dictionary_version
+      assign done = done | plus: 1
+    endfor
+    assign from = 'now' | to_time: tz | add_to_time: -14, 'd' | strftime: '%Y-%m-%d'
+    assign to = 'now' | to_time: tz | strftime: '%Y-%m-%d'
+    function _ = 'modules/cx_feedback/commands/stats/recount_range', day_from: from, day_to: to, survey_id: sv.id
+    return done
   endif
 
   if part == 'finish'

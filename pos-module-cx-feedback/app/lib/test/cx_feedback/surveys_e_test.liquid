@@ -1,0 +1,119 @@
+{% doc %}
+  Survey pages (CX-51): two seeded surveys never mix (summary, stats, live
+  stats, facets, view data); survey field filter (props) computed from the
+  records; By agent breakdown; card meta fields; Agency only for imported.
+  @param {object} contract - The test contract object
+{% enddoc %}
+{% liquid
+  function _ = 'cx_test/reset'
+  function sid = 'cx_test/survey_id'
+  assign so = { "key": "ut-sup", "name": "UT Sup", "origin": "native", "status": "live", "fields": [{ "key": "department", "label": "Department" }, { "key": "agent", "label": "Agent" }, { "key": "category", "label": "Category" }, { "key": "priority", "label": "Priority" }] }
+  function rs = 'modules/cx_feedback/commands/surveys/create', object: so
+  assign sup = rs.survey.id
+
+  # default survey: two reviews on the same day (scores 1, 1)
+  for i in (1..2)
+    assign o = { "comment": "", "score": 1, "reviewed_at": "2001-05-10T12:00:00Z", "agency_id": "ut1" }
+    assign ext = 'ud' | append: i
+    function o = 'cx_test/review', external_id: ext, overrides: o
+    function _ = 'modules/cx_feedback/commands/reviews/upsert', object: o
+  endfor
+  # support survey: Agnes 5, 4, 2; Tom 3 (same day, same agency id)
+  assign rows = 'UT Agnes|5|UT Dept A,UT Agnes|4|UT Dept A,UT Agnes|2|UT Dept B,UT Tom|3|UT Dept B' | split: ','
+  assign ids = []
+  for row in rows
+    assign p = row | split: '|'
+    assign o = { "survey_key": "ut-sup", "comment": "", "reviewed_at": "2001-05-10T12:00:00Z", "agency_id": "ut1", "properties": { "agent": null, "department": null, "category": "Billing" } }
+    assign o.score = p[1] | plus: 0
+    assign o.properties.agent = p[0]
+    assign o.properties.department = p[2]
+    assign ext = 'us' | append: forloop.index
+    function o = 'cx_test/review', external_id: ext, overrides: o
+    function r = 'modules/cx_feedback/commands/reviews/upsert', object: o
+    assign ids << r.review_id
+  endfor
+  # one negative mention on Agnes's score-2 answer
+  function topics = 'modules/cx_feedback/queries/topics/all_active'
+  function rv = 'modules/cx_feedback/queries/reviews/find', id: ids[2]
+  assign m = { "topic_id": null, "topic_name": null, "sentiment": "negative", "quote": "slow" }
+  assign m.topic_id = topics[0].id
+  assign m.topic_name = topics[0].name
+  assign ms = []
+  assign ms << m
+  function settings = 'modules/cx_feedback/helpers/settings'
+  function _ = 'modules/cx_feedback/commands/analysis/store', review: rv, mentions: ms, model: 'ut', dictionary_version: settings.dictionary_version
+  function _ = 'modules/cx_feedback/commands/stats/recount_range', day_from: '2001-05-10', day_to: '2001-05-10'
+
+  # stats per survey: no mixing
+  function sd = 'modules/cx_feedback/queries/stats/range', from: '2001-05-10', to: '2001-05-10', survey_id: sid
+  function ss = 'modules/cx_feedback/queries/stats/range', from: '2001-05-10', to: '2001-05-10', survey_id: sup
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: sd.totals.reviews, expected: 2, field_name: 'default survey reviews'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: ss.totals.reviews, expected: 4, field_name: 'support survey reviews'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: ss.totals.avg_score, expected: 3.5, field_name: 'support survey average'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: ss.totals.negative, expected: 1, field_name: 'support survey negative mentions'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: sd.totals.negative, expected: 0, field_name: 'default survey has no support mention'
+
+  # live stats with a survey field filter equal the stat rows without one, and filter by agent
+  assign none = {}
+  function lv = 'modules/cx_feedback/queries/stats/live', from: '2001-05-10', to: '2001-05-10', survey_id: sup, props: none
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: lv.totals.reviews, expected: ss.totals.reviews, field_name: 'live = stat rows (reviews)'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: lv.totals.score_sum, expected: ss.totals.score_sum, field_name: 'live = stat rows (score sum)'
+  assign tk = topics[0].id
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: lv.topics[tk].negative, expected: ss.topics[tk].negative, field_name: 'live = stat rows (topic negative)'
+  assign pa = { "agent": ["UT Agnes"] }
+  function la = 'modules/cx_feedback/queries/stats/range', from: '2001-05-10', to: '2001-05-10', survey_id: sup, props: pa
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: la.totals.reviews, expected: 3, field_name: 'agent filter reviews'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: la.totals.avg_score, expected: 3.67, field_name: 'agent filter average'
+  function dr = 'modules/cx_feedback/queries/analytics/drivers', from: '2001-05-10', to: '2001-05-10', survey_id: sup, props: pa, min_mentions: 1
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: dr.top.size, expected: 1, field_name: 'drivers with agent filter'
+  assign pt = { "agent": ["UT Tom"] }
+  function dt = 'modules/cx_feedback/queries/analytics/drivers', from: '2001-05-10', to: '2001-05-10', survey_id: sup, props: pt, min_mentions: 1
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: dt.top.size, expected: 0, field_name: 'drivers for another agent'
+
+  # By agent
+  function ba = 'modules/cx_feedback/queries/analytics/by_field', key: 'agent', from: '2001-05-10', to: '2001-05-10', survey_id: sup
+  assign names = ba.rows | map: 'value' | join: ','
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: names, expected: 'UT Agnes,UT Tom', field_name: 'by agent rows (by responses)'
+  assign agnes = ba.rows[0]
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: agnes.responses, expected: 3, field_name: 'Agnes responses'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: agnes.avg, expected: 3.7, field_name: 'Agnes average'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: agnes.scores['2'], expected: 1, field_name: 'Agnes score-2 count'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: agnes.negative, expected: 1, field_name: 'Agnes negative mentions'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: ba.rows[1].negative, expected: 0, field_name: 'Tom negative mentions'
+  function bd = 'modules/cx_feedback/queries/analytics/by_field', key: 'agent', from: '2001-05-10', to: '2001-05-10', survey_id: sid
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: bd.rows.size, expected: 0, field_name: 'default survey has no agents'
+
+  # page data per survey
+  assign params = { "from": "2001-05-10", "to": "2001-05-10" }
+  function fs = 'modules/cx_feedback/helpers/filters_from_params', params: params, survey_id: sup
+  function vs = 'modules/cx_feedback/queries/reviews/view', filters: fs, params: params
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: vs.summary.reviews, expected: 4, field_name: 'support Reviews count'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: vs.show_agency, expected: false, field_name: 'no Agency filter on a native survey'
+  assign mk = vs.meta_fields | map: 'key' | join: ','
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: mk, expected: 'department,agent,category', field_name: 'card meta fields'
+  assign bk = vs.prop_blocks | map: 'key' | join: ','
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: bk, expected: 'department,agent,category,priority', field_name: 'filter blocks = survey filter fields'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: vs.totals.reviews, expected: 4, field_name: 'header totals'
+  function fd = 'modules/cx_feedback/helpers/filters_from_params', params: params, survey_id: sid
+  function vd = 'modules/cx_feedback/queries/reviews/view', filters: fd, params: params
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: vd.summary.reviews, expected: 2, field_name: 'default Reviews count'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: vd.show_agency, expected: true, field_name: 'Agency filter on the imported survey'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: vd.meta_fields.size, expected: 0, field_name: 'imported survey keeps its meta columns'
+  function as = 'modules/cx_feedback/queries/analytics/view', filters: fs, params: params
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: as.agent_field.key, expected: 'agent', field_name: 'support analytics has the agent field'
+  function ad = 'modules/cx_feedback/queries/analytics/view', filters: fd, params: params
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: ad.agent_field, expected: nil, field_name: 'inspection analytics has no By agent'
+
+  # cards: meta line shows the survey fields
+  function cards = 'modules/cx_feedback/queries/reviews/cards', filters: fs, topics: topics, per_page: 1
+  capture html
+    render 'modules/cx_feedback/reviews/card', card: cards.results.first, property_keys: vs.property_keys, meta_fields: vs.meta_fields
+  endcapture
+  assign has = false
+  if html contains 'Department: UT Dept' and html contains 'Agent: <strong>UT ' and html contains 'Category: Billing'
+    assign has = true
+  endif
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: has, expected: true, field_name: 'card meta line Department · Agent · Category'
+
+  function _ = 'cx_test/reset'
+%}

@@ -22,20 +22,6 @@
     assign noun = noun | remove_last: 's'
   endif
 
-  if survey.origin == 'imported'
-    assign src = survey.source | default: '' | replace: '_', ' ' | upcase
-    if survey.source == 'accela_mp'
-      assign src = 'Accela MP'
-    endif
-    assign pill = 'Imported'
-    if src != blank
-      assign pill = pill | append: ' · ' | append: src
-    endif
-    assign pill_class = 'pos-cx-pill--imported'
-  else
-    assign pill = 'Native'
-    assign pill_class = 'pos-cx-pill--native'
-  endif
 
   assign avg = '–'
   assign avg_class = ''
@@ -77,8 +63,7 @@
   assign scale = survey.scale_min | default: 1 | append: '–' | append: survey.scale_max | default: '1–5'
 %}
 <a class="pos-cx-card pos-cx-scard" href="{{ href | raw_escape_string }}" data-cx-survey-card="{{ survey.key | raw_escape_string }}">
-  <span class="pos-cx-pill {{ pill_class }}">{{ pill | raw_escape_string }}</span>
-  {% if survey.status == 'draft' %}<span class="pos-cx-pill pos-cx-pill--draft">Draft</span>{% elsif survey.status == 'closed' %}<span class="pos-cx-pill pos-cx-pill--draft">Closed</span>{% endif %}
+  <span class="pos-cx-pills">{% render 'modules/cx_feedback/surveys/origin', survey: survey %}</span>
   <h2 class="pos-cx-scard-name">{{ survey.name | raw_escape_string }}</h2>
   {% if survey.description != blank %}<p class="pos-cx-scard-desc">{{ survey.description | raw_escape_string }}</p>{% endif %}
   {% if survey.status == 'draft' %}
@@ -86,7 +71,7 @@
   {% else %}
     <dl class="pos-cx-scard-kpis">
       <div><dt>avg score</dt><dd class="{{ avg_class }}" data-cx-card-kpi="avg">{{ avg | raw_escape_string }}</dd></div>
-      <div><dt>{{ noun | raw_escape_string }}</dt><dd data-cx-card-kpi="reviews">{{ t.reviews | default: 0 | raw_escape_string }}</dd></div>
+      <div><dt>{{ noun | raw_escape_string }}</dt><dd data-cx-card-kpi="reviews">{{ t.reviews | default: 0 | format_number: precision: 0, delimiter: ',' | raw_escape_string }}</dd></div>
       <div><dt>vs previous 30 days</dt><dd class="{{ change_class }}" data-cx-card-kpi="change">{{ change | raw_escape_string }}</dd></div>
     </dl>
   {% endif %}

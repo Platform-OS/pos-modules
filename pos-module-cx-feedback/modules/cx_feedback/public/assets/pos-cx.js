@@ -426,6 +426,35 @@
     });
   }
 
+  /* ---------- sortable tables and row links (By agent, CX-51) ---------- */
+  doc.addEventListener('click', function (e) {
+    var btn = closest(e.target, '[data-cx-sort]');
+    if (btn) {
+      var th = closest(btn, 'th');
+      var table = closest(th, 'table');
+      var col = Array.prototype.indexOf.call(th.parentNode.children, th);
+      var dir = th.getAttribute('aria-sort') === 'descending' ? 'ascending' : 'descending';
+      $$('th[aria-sort]', table).forEach(function (h) { h.setAttribute('aria-sort', 'none'); });
+      th.setAttribute('aria-sort', dir);
+      var num = btn.getAttribute('data-cx-sort') === 'num';
+      var body = table.tBodies[0];
+      var rows = Array.prototype.slice.call(body.rows);
+      rows.sort(function (a, b) {
+        var x = a.cells[col].getAttribute('data-sort') || '';
+        var y = b.cells[col].getAttribute('data-sort') || '';
+        var c = num ? (parseFloat(x) || 0) - (parseFloat(y) || 0) : x.localeCompare(y);
+        return dir === 'ascending' ? c : -c;
+      });
+      rows.forEach(function (r) { body.appendChild(r); });
+      return;
+    }
+    var tr = closest(e.target, 'tr[data-cx-row-link]');
+    if (tr && !closest(e.target, 'a,button,input,select')) {
+      var link = $('a[href]', tr);
+      if (link) link.click();
+    }
+  });
+
   function init() {
     watchMore();
     initDictionary();

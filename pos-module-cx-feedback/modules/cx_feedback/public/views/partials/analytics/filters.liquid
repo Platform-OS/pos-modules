@@ -7,6 +7,8 @@
   @param {object} [topic_options] - [{ value, label }] (Trends)
   @param {string} [group] - day | week | month (Trends)
   @param {boolean} embed - Embedded mode
+  @param {boolean} [show_agency] - Agency filter (imported surveys; default true)
+  @param {object} [prop_blocks] - Survey filter fields (queries/facets/prop_blocks)
   @param {string} [values_url] - values.json base for remote agency search (with survey=<key>)
 {% enddoc %}
 {% liquid
@@ -16,7 +18,14 @@
 <form class="pos-cx-card pos-cx-fbar" id="pos-cx-afilters" action="{{ action | raw_escape_string }}" method="get" data-cx-filters data-cx-swap aria-label="Filters">
   {% if embed %}<input type="hidden" name="embed" value="1">{% endif %}
   <div>{% render 'modules/cx_feedback/ui/date_filter', filters: filters, id: 'cx-a' %}</div>
-  <div>{% render 'modules/cx_feedback/ui/multiselect', id: 'cx-a-agency', name: 'agency[]', label: 'Agency', options: agency.options, selected: filters.agencies, labels: agency.labels, more: agency.more, remote: ag_remote, placeholder: 'Search agencies…', all_label: 'All agencies' %}</div>
+  {% unless show_agency == false %}<div>{% render 'modules/cx_feedback/ui/multiselect', id: 'cx-a-agency', name: 'agency[]', label: 'Agency', options: agency.options, selected: filters.agencies, labels: agency.labels, more: agency.more, remote: ag_remote, placeholder: 'Search agencies…', all_label: 'All agencies' %}</div>{% endunless %}
+  {% for b in prop_blocks %}
+    {% assign pid = 'cx-a-prop-' | append: forloop.index %}
+    {% assign pname = 'prop[' | append: b.key | append: '][]' %}
+    {% assign premote = v_base | append: '&kind=prop&key=' | append: b.key_encoded %}
+    {% assign pall = 'All' %}
+    <div>{% render 'modules/cx_feedback/ui/multiselect', id: pid, name: pname, label: b.label, options: b.options, selected: b.selected, labels: b.labels, more: b.more, remote: premote, placeholder: 'Search…', all_label: pall %}</div>
+  {% endfor %}
   {% if topic_options %}
     <div>{% render 'modules/cx_feedback/ui/multiselect', id: 'cx-a-topic', name: 'topic[]', label: 'Topics', options: topic_options, selected: filters.topics, placeholder: 'Search topics…', all_label: 'All topics' %}</div>
     <div>

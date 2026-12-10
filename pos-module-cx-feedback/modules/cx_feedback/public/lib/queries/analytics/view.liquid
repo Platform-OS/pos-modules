@@ -3,7 +3,8 @@
   (range "all" reads from 2000-01-01), agency filter options, topics, the
   filter query kept by the tab links, banner and titles.
   Returns { from, to, embed, app_title, banner, agency, topics, topic_options, tab_query,
-  survey, base (/cx-feedback/surveys/<key>), values_url }.
+  survey, base (/cx-feedback/surveys/<key>), values_url, totals, show_agency, filter_fields,
+  prop_blocks, field_labels, agent_field (the survey's `agent` field or null: By agent table) }.
   @param {object} filters - helpers/filters_from_params
   @param {object} params - context.params
 {% enddoc %}
@@ -23,6 +24,28 @@
   assign out.base = '/cx-feedback/surveys/' | append: skey
   assign skey_enc = skey | url_encode
   assign out.values_url = '/cx-feedback/reviews/values.json?survey=' | append: skey_enc
+  function totals = 'modules/cx_feedback/queries/surveys/totals', survey: survey
+  assign out.totals = totals
+  assign out.show_agency = true
+  if survey.origin == 'native'
+    assign out.show_agency = false
+  endif
+  # the survey's filter fields (CX-51); an `agent` field adds the By agent table
+  function fields = 'modules/cx_feedback/helpers/survey_fields', survey: survey
+  assign out.filter_fields = []
+  assign out.field_labels = {}
+  assign out.agent_field = null
+  for fld in fields
+    assign out.field_labels[fld.key] = fld.label | default: fld.key
+    if fld.filter != false
+      assign out.filter_fields << fld
+    endif
+    if fld.key == 'agent'
+      assign out.agent_field = fld
+    endif
+  endfor
+  function blocks = 'modules/cx_feedback/queries/facets/prop_blocks', filters: filters, fields: out.filter_fields
+  assign out.prop_blocks = blocks
   assign out.from = filters.from
   assign out.to = filters.to
   if out.from == blank
@@ -51,7 +74,7 @@
     endif
   endfor
 
-  function q = 'modules/cx_feedback/helpers/filters_to_query', filters: filters, except: 'score,topic,sentiment,prop,q', embed: out.embed
+  function q = 'modules/cx_feedback/helpers/filters_to_query', filters: filters, except: 'score,topic,sentiment,q,review', embed: out.embed
   assign out.tab_query = q
   return out
 %}

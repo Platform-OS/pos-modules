@@ -1,9 +1,11 @@
 {% doc %}
   Reads every row matching a filter, walking an id keyset (no silent caps).
-  Used by background work (stats, backfill), never by pages.
+  Used by background work (stats, backfill). Pages use it only with `max`
+  (CX-51 live stats and By agent tables): reading stops once `max` rows are in.
   @param {string} query - GraphQL query name taking $filter and $per_page, sorted by id ASC
   @param {object} filter - RecordsFilterInput (must include the table)
   @param {number} [per_page] - Page size (default 1000)
+  @param {number} [max] - Stop after at least this many rows (no limit when blank)
 {% enddoc %}
 {% liquid
   assign per_page = per_page | default: 1000
@@ -21,6 +23,9 @@
       assign all << row
     endfor
     if rows.size < per_page
+      break
+    endif
+    if max != blank and all.size >= max
       break
     endif
     assign last_id = rows.last.id

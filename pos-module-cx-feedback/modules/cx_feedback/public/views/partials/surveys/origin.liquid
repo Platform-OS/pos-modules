@@ -1,0 +1,23 @@
+{% doc %}
+  Origin label of a survey (CX-50, CX-51): "Imported · <source>" or "Native",
+  plus Draft / Closed.
+  @param {object} survey - cx_survey
+{% enddoc %}
+{% liquid
+  if survey.origin == 'imported'
+    assign src = survey.source | default: '' | replace: '_', ' ' | upcase
+    if survey.source == 'accela_mp'
+      assign src = 'Accela MP'
+    endif
+    assign pill = 'Imported'
+    if src != blank
+      assign pill = pill | append: ' · ' | append: src
+    endif
+    assign pill_class = 'pos-cx-pill--imported'
+  else
+    assign pill = 'Native'
+    assign pill_class = 'pos-cx-pill--native'
+  endif
+%}
+<span class="pos-cx-pill {{ pill_class }}">{{ pill | raw_escape_string }}</span>
+{%- if survey.status == 'draft' %} <span class="pos-cx-pill pos-cx-pill--draft">Draft</span>{% elsif survey.status == 'closed' %} <span class="pos-cx-pill pos-cx-pill--draft">Closed</span>{% endif -%}

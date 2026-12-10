@@ -20,7 +20,8 @@ limit) → `npm run test:static` → `npm run pw-tests`. Keep every unit test un
 - Every by-id or bulk write goes through `helpers/require_filter` (a null filter value matches
   every row). `records_delete_all` / `records_update_all` always get a non-blank filter.
 - Multi-row reads in background work use `helpers/fetch_all` (id keyset, no caps); pages use
-  `queries/reviews/search` (reviewed_at/id keyset).
+  `queries/reviews/search` (reviewed_at/id keyset). Exception (CX-51): survey-field analytics
+  (`stats/live`, `analytics/by_field`) call `fetch_all` with `max` (20,000 reviews).
 - Stats rows are recounted exactly (never incremented).
 - Reviews, mention rows and stat rows carry `survey_id` (CX-47); every read of them is scoped to
   one survey (blank = `settings.default_survey_id`). Test fixtures written straight to the tables

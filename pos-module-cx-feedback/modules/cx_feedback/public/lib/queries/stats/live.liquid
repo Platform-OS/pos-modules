@@ -1,0 +1,96 @@
+{% doc %}
+  The stats/range result computed from the review and mention records instead
+  of the stat rows (CX-51). Used when a survey field filter (props) is set:
+  stat rows are kept per agency only. Same output shape as stats/range.
+  Reads at most `max` reviews (default 20,000); `capped` tells when it stopped.
+  @param {string} from - YYYY-MM-DD (inclusive)
+  @param {string} to - YYYY-MM-DD (inclusive)
+  @param {object} [agencies] - Agency ids
+  @param {object} [props] - { field key: [values] }
+  @param {object} [topics] - Topic ids (filters only the topics/days.topics maps)
+  @param {string} [survey_id] - cx_survey id (default: settings.default_survey_id)
+  @param {number} [max] - Review limit
+{% enddoc %}
+{% liquid
+  assign out = { "totals": { "reviews": 0, "score_sum": 0, "score_1": 0, "score_2": 0, "score_3": 0, "score_4": 0, "score_5": 0, "positive": 0, "neutral": 0, "negative": 0, "mentions": 0, "avg_score": null }, "topics": {}, "days": {}, "rows": 0, "capped": false }
+  if survey_id == blank
+    function settings = 'modules/cx_feedback/helpers/settings'
+    assign survey_id = settings.default_survey_id
+  endif
+  assign f = { "range": "custom", "from": null, "to": null, "scores": [], "agencies": [], "topics": [], "sentiments": [], "props": {}, "q": "", "survey_id": null }
+  assign f.from = from
+  assign f.to = to
+  assign f.agencies = agencies | default: []
+  assign f.props = props | default: {}
+  assign f.survey_id = survey_id
+  function rf = 'modules/cx_feedback/helpers/review_filter', filters: f
+  function mf = 'modules/cx_feedback/helpers/review_filter', filters: f, table: 'mention'
+  assign max = max | default: 20000
+  function reviews = 'modules/cx_feedback/helpers/fetch_all', query: 'modules/cx_feedback/stats/review_rows_props', filter: rf, per_page: 1000, max: max
+  if reviews.size > max
+    assign reviews = reviews | slice: 0, max
+    assign out.capped = true
+  endif
+  function mentions = 'modules/cx_feedback/helpers/fetch_all', query: 'modules/cx_feedback/stats/mention_rows_props', filter: mf, per_page: 2000, max: 60000
+  assign out.rows = reviews.size | plus: mentions.size
+
+  assign tot_sum = 0
+  for r in reviews
+    assign day = out.days[r.day]
+    if day == nil
+      assign day = { "reviews": 0, "score_sum": 0, "score_1": 0, "score_2": 0, "score_3": 0, "score_4": 0, "score_5": 0, "positive": 0, "neutral": 0, "negative": 0, "topics": {} }
+    endif
+    assign s = r.score | default: 0
+    assign sk = 'score_' | append: s
+    assign day.reviews = day.reviews | plus: 1
+    assign day.score_sum = day.score_sum | plus: s
+    assign out.totals.reviews = out.totals.reviews | plus: 1
+    assign tot_sum = tot_sum | plus: s
+    if s >= 1 and s <= 5
+      assign day[sk] = day[sk] | plus: 1
+      assign out.totals[sk] = out.totals[sk] | plus: 1
+    endif
+    assign out.days[r.day] = day
+  endfor
+  for m in mentions
+    assign sent = m.sentiment
+    unless sent == 'positive' or sent == 'neutral' or sent == 'negative'
+      continue
+    endunless
+    assign day = out.days[m.day]
+    if day == nil
+      continue
+    endif
+    assign day[sent] = day[sent] | plus: 1
+    assign out.totals[sent] = out.totals[sent] | plus: 1
+    if topics == blank or topics contains m.topic_id
+      assign t = out.topics[m.topic_id] | default: nil
+      if t == nil
+        assign t = { "reviews": 0, "score_sum": 0, "positive": 0, "neutral": 0, "negative": 0, "mentions": 0 }
+      endif
+      assign dt = day.topics[m.topic_id]
+      if dt == nil
+        assign dt = { "reviews": 0, "score_sum": 0, "positive": 0, "neutral": 0, "negative": 0 }
+      endif
+      assign s = m.score | default: 0
+      assign t.reviews = t.reviews | plus: 1
+      assign t.score_sum = t.score_sum | plus: s
+      assign t[sent] = t[sent] | plus: 1
+      assign t.mentions = t.mentions | plus: 1
+      assign dt.reviews = dt.reviews | plus: 1
+      assign dt.score_sum = dt.score_sum | plus: s
+      assign dt[sent] = dt[sent] | plus: 1
+      assign out.topics[m.topic_id] = t
+      assign day.topics[m.topic_id] = dt
+    endif
+    assign out.days[m.day] = day
+  endfor
+  assign sum_part = { "score_sum": 0 }
+  assign sum_part.score_sum = tot_sum
+  assign out.totals = out.totals | hash_merge: sum_part
+  assign out.totals.mentions = out.totals.positive | plus: out.totals.neutral | plus: out.totals.negative
+  if out.totals.reviews > 0
+    assign out.totals.avg_score = out.totals.score_sum | times: 1.0 | divided_by: out.totals.reviews | round: 2
+  endif
+  return out
+%}

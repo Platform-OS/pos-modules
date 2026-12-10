@@ -10,6 +10,7 @@
   @param {object} prop_blocks - [{ key, label, options, more, labels, selected, clear_url }]
   @param {object} clear - { score, agency, topic, sentiment, all } URLs
   @param {boolean} embed - Embedded in the host shell
+  @param {boolean} [show_agency] - Agency filter (imported surveys; default true)
   @param {string} [action] - Form action (default /cx-feedback/reviews; survey page: its URL)
   @param {string} [values_url] - values.json base for remote option search (with survey=<key>)
 {% enddoc %}
@@ -44,9 +45,20 @@
     </fieldset>
   </div>
 
+  {% unless show_agency == false %}
   <div class="pos-cx-fg">
     {% render 'modules/cx_feedback/ui/multiselect', id: 'cx-f-agency', name: 'agency[]', label: 'Agency', options: agency.options, selected: filters.agencies, labels: agency.labels, more: agency.more, remote: ag_remote, placeholder: 'Search agencies…', clear_url: clear.agency, all_label: 'All agencies' %}
   </div>
+  {% endunless %}
+
+  {% for b in prop_blocks %}
+    <div class="pos-cx-fg">
+      {% assign pid = 'cx-f-prop-' | append: forloop.index %}
+      {% assign pname = 'prop[' | append: b.key | append: '][]' %}
+      {% assign premote = v_base | append: '&kind=prop&key=' | append: b.key_encoded %}
+      {% render 'modules/cx_feedback/ui/multiselect', id: pid, name: pname, label: b.label, options: b.options, selected: b.selected, labels: b.labels, more: b.more, remote: premote, placeholder: 'Search…', clear_url: b.clear_url, all_label: 'All' %}
+    </div>
+  {% endfor %}
 
   <div class="pos-cx-fg">
     <fieldset>
@@ -78,17 +90,6 @@
     </fieldset>
   </div>
 
-  {% if prop_blocks.size > 0 %}
-    <div class="pos-cx-fg">
-      <p class="pos-cx-fg-head">Properties</p>
-      {% for b in prop_blocks %}
-        {% assign pid = 'cx-f-prop-' | append: forloop.index %}
-        {% assign pname = 'prop[' | append: b.key | append: '][]' %}
-        {% assign premote = v_base | append: '&kind=prop&key=' | append: b.key_encoded %}
-        {% render 'modules/cx_feedback/ui/multiselect', id: pid, name: pname, label: b.label, options: b.options, selected: b.selected, labels: b.labels, more: b.more, remote: premote, placeholder: 'Search…', clear_url: b.clear_url, sublabel: true %}
-      {% endfor %}
-    </div>
-  {% endif %}
 
   <a class="pos-cx-link pos-cx-clear-all" href="{{ clear.all | raw_escape_string }}">Clear all</a>
   <p class="pos-cx-apply"><button class="pos-cx-btn pos-cx-btn--small" type="submit">Apply filters</button></p>

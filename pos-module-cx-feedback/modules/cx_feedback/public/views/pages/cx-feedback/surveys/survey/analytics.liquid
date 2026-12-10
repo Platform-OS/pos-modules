@@ -23,12 +23,32 @@ metadata:
   function filters = 'modules/cx_feedback/helpers/filters_from_params', params: context.params, survey_id: survey.id
   function view = 'modules/cx_feedback/queries/analytics/view', filters: filters, params: context.params
   function group = 'modules/cx_feedback/helpers/param_string', value: context.params.group
-  function trends = 'modules/cx_feedback/queries/analytics/trends', from: view.from, to: view.to, agencies: filters.agencies, topics: filters.topics, survey_id: filters.survey_id, group: group
+  function trends = 'modules/cx_feedback/queries/analytics/trends', from: view.from, to: view.to, agencies: filters.agencies, topics: filters.topics, props: filters.props, survey_id: filters.survey_id, group: group
   assign action = view.base | append: '/analytics'
+  # By agent (CX-51): surveys with an `agent` field
+  assign by_agent = null
+  if view.agent_field
+    function by_agent = 'modules/cx_feedback/queries/analytics/by_field', key: 'agent', from: view.from, to: view.to, agencies: filters.agencies, props: filters.props, survey_id: filters.survey_id
+    # each row links to this page filtered by that agent (group kept)
+    assign group_extra = { "group": null }
+    if trends.group != 'day'
+      assign group_extra.group = trends.group
+    endif
+    for row in by_agent.rows
+      assign rf = filters | hash_merge: {}
+      assign rprops = filters.props | hash_merge: {}
+      assign one = []
+      assign one << row.value
+      assign rprops.agent = one
+      assign rf.props = rprops
+      function rq = 'modules/cx_feedback/helpers/filters_to_query', filters: rf, embed: view.embed, extra: group_extra
+      assign row.url = action | append: '?' | append: rq
+    endfor
+  endif
 %}
 {% content_for 'cx_title' %}{{ survey.name | raw_escape_string }} · Analytics{% endcontent_for %}
-{% render 'modules/cx_feedback/surveys/head', survey: survey, tab: 'analytics', query: view.tab_query, embed: view.embed, banner: view.banner %}
-{% render 'modules/cx_feedback/analytics/filters', action: action, filters: filters, agency: view.agency, topic_options: view.topic_options, group: trends.group, embed: view.embed, values_url: view.values_url %}
+{% render 'modules/cx_feedback/surveys/header', survey: survey, totals: view.totals, tab: 'analytics', query: view.tab_query, embed: view.embed, banner: view.banner %}
+{% render 'modules/cx_feedback/analytics/filters', action: action, filters: filters, agency: view.agency, show_agency: view.show_agency, prop_blocks: view.prop_blocks, topic_options: view.topic_options, group: trends.group, embed: view.embed, values_url: view.values_url %}
 <div id="pos-cx-analytics" data-cx-swap aria-live="polite">
   {% if trends.clamped %}<p class="pos-cx-notice">Showing the last 10 years of the selected range.</p>{% endif %}
   <section class="pos-cx-card pos-cx-chart" aria-labelledby="cx-tr1-h">
@@ -51,4 +71,7 @@ metadata:
       <div class="pos-cx-legend" aria-hidden="true"><span><i class="pos-cx-bar-pos"></i>Positive</span><span><i class="pos-cx-bar-neu"></i>Neutral</span><span><i class="pos-cx-bar-neg"></i>Negative</span></div>
     {% endif %}
   </section>
+  {% if by_agent %}
+    {% render 'modules/cx_feedback/analytics/by_field', result: by_agent, label: view.agent_field.label %}
+  {% endif %}
 </div>

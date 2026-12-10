@@ -2,7 +2,8 @@
   One review card (CX-12, Product PRD §6.1). Read-only. Every value is
   printed escaped; the comment keeps its line breaks through CSS.
   @param {object} card - A result of queries/reviews/cards
-  @param {object} property_keys - settings.property_keys ([{ key, label }])
+  @param {object} property_keys - Survey fields ([{ key, label }])
+  @param {object} [meta_fields] - Survey fields shown in the meta line (CX-51: native surveys, e.g. Department · Agent · Category)
 {% enddoc %}
 {% liquid
   assign s = card.score | default: 0
@@ -55,6 +56,11 @@
       {%- if card.agency_name != blank %} · Agency: {{ card.agency_name | raw_escape_string }}{%- endif -%}
       {%- if card.project_number != blank %} · Project #{{ card.project_number | raw_escape_string }}{%- endif -%}
       {%- if card.inspector_name != blank %} · Inspector: {{ card.inspector_name | raw_escape_string }}{%- endif -%}
+      {%- if props_kind contains 'Hash' -%}
+        {%- for mf in meta_fields -%}
+          {%- if props[mf.key] != blank %} · {{ mf.label | default: mf.key | raw_escape_string }}: {% if mf.key == 'agent' %}<strong>{{ props[mf.key] | raw_escape_string }}</strong>{% else %}{{ props[mf.key] | raw_escape_string }}{% endif %}{%- endif -%}
+        {%- endfor -%}
+      {%- endif -%}
     </p>
     {%- if card.comment != blank -%}
       <p class="pos-cx-comment">{{ card.comment | raw_escape_string }}</p>

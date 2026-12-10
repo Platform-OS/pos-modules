@@ -13,6 +13,13 @@
   - idempotent migration `commands/migrations/surveys_v1` (module migration
     `20261209120000_surveys_v1` and `install/apply`): default survey `inspection_reviews`, reviews
     assigned in batches of 500, stats recounted per batch of days.
+- Survey pages (CX-51): header partial `surveys/header` (origin label, totals line, Survey
+  settings gear, tabs keeping survey-field filters); survey filter fields as filter groups on
+  Reviews, Analytics and Drivers, Agency only for imported surveys; native cards show the first
+  three filter fields in the meta line; `stats/range` with `props` → `stats/live` (from the
+  records); Analytics "By agent" table (`queries/analytics/by_field`, sortable, row click
+  filters); `fetch_all` gains `max`; chart hit areas get `role="img"` (axe); e2e seed adds the
+  native survey `e2e-support`.
 - Surveys list (CX-50): page `/cx-feedback/surveys` (cards with totals from the stat rows, 30-day
   change, last answer, Draft label, empty state, "+ New survey" → placeholder `/surveys/new`);
   `queries/surveys/totals`, `surveys/all` `totals: true`; `/cx-feedback` now opens the list.

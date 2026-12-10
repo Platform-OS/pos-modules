@@ -322,9 +322,22 @@ otherwise redirect to `/cx-feedback/dictionaries?retry=queued`).
 | `/cx-feedback/dictionaries` (+ POST `/dictionary/topics`, CSRF) | `cx_feedback.dictionary.manage` | topics, status strip |
 | POST `/cx-feedback/analysis/retry` (CSRF) | `cx_feedback.analysis.retry` | Retry failed |
 
-Survey pages show a breadcrumb (Surveys › name) and the tabs Reviews / Analytics / Drivers; the
-tabs keep the date and agency filters. An unknown survey key is a 404. The module bar (full
-mode) has Surveys and Dictionaries.
+Survey pages (CX-51) share the header partial `surveys/header`: breadcrumb (Surveys › name),
+name, origin label, totals line (all-time count, average, scale), a "Survey settings" gear
+(`…/settings`) and the tabs Reviews / Analytics / Drivers. The tabs keep the date, agency and
+survey-field filters and `embed=1`. An unknown survey key is a 404. The module bar (full mode)
+has Surveys and Dictionaries.
+
+- Filters: Date, Score, Topics, Sentiment, Search, Agency (imported surveys only) and one block
+  per survey filter field (`fields[].filter != false`), on Reviews, Analytics and Drivers.
+- Card meta line: imported surveys show Agency, Project, Inspector; native surveys show their
+  first three filter fields (Support: Department · Agent · Category; `helpers/survey_meta_fields`).
+- Analytics with a survey field filter: stat rows are kept per agency only, so `stats/range`
+  with `props` computes the same numbers from the review and mention rows (`stats/live`,
+  at most 20,000 reviews).
+- **By agent** (Analytics, surveys with a field `agent`): `queries/analytics/by_field` — per
+  agent responses, average, 1–5 split and negative mentions; sortable column headers
+  (`aria-sort`); clicking a row (or the name) filters the page by that agent.
 
 **Surveys list.** `queries/surveys/all, totals: true` adds `totals` per survey
 (`queries/surveys/totals`, from the `cx_stat_day` rows): `reviews`, `avg_score` (all time, the

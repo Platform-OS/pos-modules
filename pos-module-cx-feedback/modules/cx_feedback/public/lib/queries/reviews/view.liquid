@@ -21,6 +21,13 @@
   assign out.banner = banner
   function survey = 'modules/cx_feedback/queries/surveys/current', survey_id: filters.survey_id
   assign out.survey = survey
+  function totals = 'modules/cx_feedback/queries/surveys/totals', survey: survey
+  assign out.totals = totals
+  # Agency (a review column) is a filter of imported surveys only (CX-51)
+  assign out.show_agency = true
+  if survey.origin == 'native'
+    assign out.show_agency = false
+  endif
   assign skey = survey.key | default: 'inspection_reviews'
   assign out.base = '/cx-feedback/surveys/' | append: skey
   assign out.reviews_url = out.base | append: '/reviews'
@@ -37,6 +44,8 @@
       assign out.filter_fields << fld
     endif
   endfor
+  function meta_fields = 'modules/cx_feedback/helpers/survey_meta_fields', survey: survey, fields: fields
+  assign out.meta_fields = meta_fields
   function q_display = 'modules/cx_feedback/helpers/param_string', value: params.q
   assign out.q_display = q_display | slice: 0, 200
 
@@ -59,7 +68,7 @@
     assign from = '2000-01-01'
     assign to = 'now' | to_time: tz | strftime: '%Y-%m-%d'
   endif
-  function stats = 'modules/cx_feedback/queries/stats/range', from: from, to: to, agencies: filters.agencies, survey_id: filters.survey_id
+  function stats = 'modules/cx_feedback/queries/stats/range', from: from, to: to, agencies: filters.agencies, props: filters.props, survey_id: filters.survey_id
   assign out.score_counts = {}
   for i in (1..5)
     assign k = i | append: ''
@@ -106,24 +115,8 @@
   assign out.agency.more = ag.more
   assign out.agency.labels = ag_labels
 
-  assign out.prop_blocks = []
-  for pk in out.filter_fields
-    function pv = 'modules/cx_feedback/queries/facets/values', kind: 'prop', key: pk.key, limit: 100, survey_id: filters.survey_id
-    assign selected = filters.props[pk.key] | default: []
-    function pl = 'modules/cx_feedback/queries/facets/labels', kind: 'prop', key: pk.key, values: selected, survey_id: filters.survey_id
-    assign except = 'prop:' | append: pk.key
-    function qs = 'modules/cx_feedback/helpers/filters_to_query', filters: filters, except: except, embed: out.embed
-    assign b = { "key": null, "key_encoded": null, "label": null, "options": null, "more": false, "labels": null, "selected": null, "clear_url": null }
-    assign b.key = pk.key
-    assign b.key_encoded = pk.key | url_encode
-    assign b.label = pk.label | default: pk.key
-    assign b.options = pv.values
-    assign b.more = pv.more
-    assign b.labels = pl
-    assign b.selected = selected
-    assign b.clear_url = out.reviews_url | append: '?' | append: qs
-    assign out.prop_blocks << b
-  endfor
+  function blocks = 'modules/cx_feedback/queries/facets/prop_blocks', filters: filters, fields: out.filter_fields, clear_base: out.reviews_url, embed: out.embed
+  assign out.prop_blocks = blocks
 
   # Clear links
   assign out.clear = {}
@@ -141,7 +134,7 @@
     assign out.dictionary_url = '/cx-feedback/dictionaries?embed=1'
   endif
   # survey tabs keep the date and agency filters
-  function tq = 'modules/cx_feedback/helpers/filters_to_query', filters: filters, except: 'score,topic,sentiment,prop,q,review', embed: out.embed
+  function tq = 'modules/cx_feedback/helpers/filters_to_query', filters: filters, except: 'score,topic,sentiment,q,review', embed: out.embed
   assign out.tab_query = tq
 
   # plain-language summary of active filters (REV-02)
