@@ -4,7 +4,7 @@
   the query huge), each one a profile's uuid. Duplicates count once.
 
   Returns { valid, ids, profiles, errors }: `ids` - the profile ids, `profiles` - { id, uuid } of
-  each, `errors` - under `participant_uuids`, when not valid.
+  each, both in the order of the uuids given, `errors` - under `participant_uuids`, when not valid.
 
   @param {array} uuids - profile uuids, as sent in the request
 {% enddoc %}
@@ -46,8 +46,19 @@
     return result
   endif
 
-  assign result.profiles = profiles
-  assign result.ids = profiles | map: 'id'
+  # in the order of the uuids given - the database returns them in any order, and a group's
+  # participant_ids (so the order its people are named and shown in) are taken from these
+  assign by_uuid = {}
+  for profile in profiles
+    assign by_uuid[profile.uuid] = profile
+  endfor
+  assign ordered = []
+  for uuid in uuids
+    assign ordered << by_uuid[uuid]
+  endfor
+
+  assign result.profiles = ordered
+  assign result.ids = ordered | map: 'id'
 
   return result
 %}
