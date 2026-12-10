@@ -5,13 +5,17 @@ method: post
 
 {% doc %}
   Start a group conversation of the current user and the given people (commands/groups/create).
-  Each call creates a new group, even with the same people. Requires `chat.groups.create` on top
-  of `chat.inbox`. Like any conversation, it's listed (and its people notified) once it has a
-  message - send one over its `conversate` room.
+  Each call creates a new group, even with the same people - unless `reuse` is sent, then the
+  group of exactly these people is returned when there is one (commands/groups/find_or_create,
+  under a lock, so requests at the same time don't make two). The inbox's draft of a group (the
+  "New conversation" picker) sends `reuse`. Requires `chat.groups.create` on top of `chat.inbox`.
+  Like any conversation, it's listed (and its people notified) once it has a message - send one
+  over its `conversate` room.
 
   Responds with { id }, or 422 with { errors }.
 
   @param {array} participant_uuids - the uuids of the others' profiles
+  @param {boolean} [reuse] - to return the group of exactly these people when there is one
 {% enddoc %}
 
 {% liquid
@@ -32,7 +36,13 @@ method: post
   endif
 
   assign object = { "participant_ids": found.ids }
-  function group = 'modules/chat/commands/groups/create', object: object, current_profile: current_profile
+  # true from JSON, 'true' from a form
+  assign reuse = context.params.reuse | append: ''
+  if reuse == 'true'
+    function group = 'modules/chat/commands/groups/find_or_create', object: object, current_profile: current_profile
+  else
+    function group = 'modules/chat/commands/groups/create', object: object, current_profile: current_profile
+  endif
 
   if group.id
     assign res = { "id": group.id }

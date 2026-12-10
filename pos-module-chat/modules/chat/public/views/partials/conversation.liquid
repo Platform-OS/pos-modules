@@ -3,6 +3,8 @@
   @param {boolean} [current] - whether this is the active conversation
   @param {string} name - display name of the participant
   @param {string} [image_src] - avatar image URL
+  @param {array} [avatars] - for a group: its people's avatars, { name, image_src } each - the first 4 shown
+    (helpers/participant_avatars) - shown stacked in the space of one, instead of image_src
   @param {string} [last_message] - last message text
   @param {string} [last_message_at] - when the last message was sent
   @param {string} [timezone] - timezone of the date shown until the browser formats it
@@ -14,17 +16,29 @@
   <a href="/inbox?conversation_id={{ id }}">
 {% endif %}
     <div class="pos-chat-conversationCard {% if current %} pos-chat-conversationCard-active {% endif %} {% if unread %} pos-chat-conversationCard-unread {% endif %}">
-      {% render 'modules/common-styling/user/avatar', size: 'l', name: name, image_src: image_src, class: null %}
-        <span class="pos-chat-conversationCard-name">
-          {{ name }}
-        </span>
-        {% if last_message %}
-          <div class="pos-chat-conversationCard-lastMessage">
-            <small>{{ last_message }}</small>
-            {% comment %} "5 minutes ago", only the date once it's older than 2 days {% endcomment %}
-            {% render 'modules/common-styling/time', date: last_message_at, format: 'relative', time_style: 'none', timezone: timezone %}
-          </div>
+      {% liquid
+        assign avatars_count = avatars.size | default: 0 | at_most: 4
+      %}
+      <span class="pos-chat-conversationCard-avatars" data-count="{{ avatars_count | at_least: 1 }}">
+        {% if avatars_count > 0 %}
+          {% for avatar in avatars limit: 4 %}
+            {% render 'modules/common-styling/user/avatar', size: 'lg', name: avatar.name, image_src: avatar.image_src, class: null %}
+          {% endfor %}
+        {% else %}
+          {% render 'modules/common-styling/user/avatar', size: 'lg', name: name, image_src: image_src, class: null %}
         {% endif %}
+      </span>
+      {% comment %} the whole name on hover - a group's can be cut with an ellipsis {% endcomment %}
+      <span class="pos-chat-conversationCard-name" title="{{ name }}">
+        {{ name }}
+      </span>
+      {% if last_message %}
+        <div class="pos-chat-conversationCard-lastMessage">
+          <small>{{ last_message }}</small>
+          {% comment %} "5 minutes ago", only the date once it's older than 2 days {% endcomment %}
+          {% render 'modules/common-styling/time', date: last_message_at, format: 'relative', time_style: 'none', timezone: timezone %}
+        </div>
+      {% endif %}
     </div>
 {% if current == false %}
   </a>

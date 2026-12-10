@@ -1,0 +1,28 @@
+{% doc %}
+  The group conversation of exactly these people, with its participants' profiles and newest
+  messages (as queries/conversations/find_by_participant returns it) - null when there is none.
+  Found by its participants_key (helpers/participants_key), however many groups the people share
+  - of several, the one queries/groups/find_by_key picks. For the "New conversation" picker, which
+  shows the conversation of the people picked (its draft's first message goes through
+  commands/groups/find_or_create, which picks the same one).
+
+  @param {string} participant_id - the current user's profile id, one of participant_ids
+  @param {array} participant_ids - the profile ids, the current user's included
+{% enddoc %}
+{% liquid
+  assign ids = participant_ids | uniq
+  if participant_id == blank or ids.size < 2
+    return null
+  endif
+
+  function participants_key = 'modules/chat/helpers/participants_key', participant_ids: ids
+  function found = 'modules/chat/queries/groups/find_by_key', participants_key: participants_key
+
+  if found == null
+    return null
+  endif
+
+  function conversation = 'modules/chat/queries/conversations/find_by_participant', id: found.id, participant_id: participant_id, include_messages: true
+
+  return conversation
+%}

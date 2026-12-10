@@ -1,0 +1,35 @@
+{% doc %}
+  The names of a conversation's people, other than the current user, as one text - "Anna Smith,
+  Bob Jones, Carol White" - for the title of a group conversation (its sidebar card, its header).
+  In the order they were added; a profile that no longer exists is left out. Cut to fit by CSS,
+  with an ellipsis.
+
+  @param {array} participants - the conversation's profiles, as queries/participants/profiles returns them
+  @param {string} current_profile_id - the current user's profile id, left out
+  @param {number} [more] - how many other people there are besides the ones given - the sidebar
+    loads only the first few of a group (queries/conversations/search_by_participant) - added as
+    "+N" after the names
+{% enddoc %}
+{% liquid
+  assign names = []
+  for profile in participants
+    if profile == blank or profile.id == current_profile_id
+      continue
+    endif
+
+    function name = 'modules/chat/helpers/profile_name', profile: profile
+    if name != blank
+      assign names << name
+    endif
+  endfor
+
+  assign more = more | to_positive_integer: 0
+  if more > 0
+    assign more_text = 'modules/chat/participants_more' | t: count: more
+    assign names << more_text
+  endif
+
+  assign title = names | join: ', '
+
+  return title
+%}

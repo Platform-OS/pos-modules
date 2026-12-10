@@ -1,0 +1,64 @@
+{% doc %}
+  Picks the people to talk with, in the conversation's header: the people picked are shown like
+  the header of a conversation (each one's avatar before their name), followed by a + button
+  that opens a popover with the search for more - a small version of the sidebar: the input on top,
+  the people found below it. It's opened on its own while nobody is picked, and again after each
+  pick. A name typed into it is searched like in the sidebar (search.frame, in its `pick` mode),
+  and picking a person (or taking one off) opens the inbox again with the people picked - one as `to_uuid`, more as
+  `to_uuids[]`, with `new=true` to keep the picker. That page shows the conversation of exactly
+  them, or an empty one created with its first message (pages/inbox). Run by module.picker in
+  pos-chat.js.
+
+  @param {number} max_selected - how many people can be picked: 1 without chat.groups.create,
+    one fewer than a group can have otherwise
+  @param {array} [selected] - the profiles picked already (the other participants of the
+    conversation shown)
+{% enddoc %}
+{% liquid
+  assign people = []
+  for profile in selected
+    if profile == blank or profile.uuid == blank
+      continue
+    endif
+    function profile_name = 'modules/chat/helpers/profile_name', profile: profile
+    assign person = { "uuid": profile.uuid, "name": profile_name, "image_src": profile.avatar.photo.versions.sm }
+    assign people << person
+  endfor
+  assign names = people | map: 'name' | join: ', '
+%}
+<div class="pos-chat-picker" id="pos-chat-picker" data-max-selected="{{ max_selected }}">
+  <div class="pos-chat-picker-people">
+    {% comment %} on mobile the avatars are stacked before the names instead, like a group's sidebar card {% endcomment %}
+    {% if people.size > 0 %}
+      <span class="pos-chat-conversation-header-avatars" aria-hidden="true">
+        {% for person in people limit: 4 %}
+          {% render 'modules/common-styling/user/avatar', size: 'lg', name: person.name, image_src: person.image_src, class: null %}
+        {% endfor %}
+      </span>
+    {% endif %}
+    {% comment %} styled like a group's header (partials/inbox); the whole list on hover - it scrolls sideways when it doesn't fit {% endcomment %}
+    <ul class="pos-chat-conversation-header-people pos-chat-picker-selected" title="{{ names }}" aria-live="polite">
+      {% for person in people %}
+        <li class="pos-chat-conversation-header-person pos-chat-picker-person" data-uuid="{{ person.uuid }}">
+          {% render 'modules/common-styling/user/avatar', size: 'lg', name: person.name, image_src: person.image_src, class: null %}
+          <span class="pos-chat-conversation-header-person-name pos-chat-picker-person-name">{{ person.name }}</span>
+          <button type="button" class="pos-chat-picker-person-remove" title="{{ 'modules/chat/picker.remove' | t }}">
+            <span class="pos-label">{{ 'modules/chat/picker.remove' | t }}</span>
+            {% render 'modules/common-styling/icon', icon: 'x', class: null %}
+          </button>
+        </li>
+      {% endfor %}
+    </ul>
+    {% render 'modules/chat/picker_add', label: null %}
+  </div>
+
+  <template id="pos-chat-template-picker-person">
+    <li class="pos-chat-conversation-header-person pos-chat-picker-person">
+      <span class="pos-chat-conversation-header-person-name pos-chat-picker-person-name"></span>
+      <button type="button" class="pos-chat-picker-person-remove" title="{{ 'modules/chat/picker.remove' | t }}">
+        <span class="pos-label">{{ 'modules/chat/picker.remove' | t }}</span>
+        {% render 'modules/common-styling/icon', icon: 'x', class: null %}
+      </button>
+    </li>
+  </template>
+</div>

@@ -192,10 +192,11 @@ window.pos.modules.chat.notifications ??= (() => {
     // the one still running (the one on start, when it connects right after) would only bring an older number
     module.refreshing?.abort();
     const controller = module.refreshing = new AbortController();
-    const timeout = setTimeout(() => controller.abort(new DOMException('The request timed out', 'TimeoutError')), module.settings.requestTimeout);
+    // given up after requestTimeout (a TimeoutError), its body included - or aborted by a newer one
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(module.settings.requestTimeout)]);
 
     try {
-      const response = await fetch(module.settings.unreadUrl, { headers: { 'Accept': 'application/json' }, signal: controller.signal });
+      const response = await fetch(module.settings.unreadUrl, { headers: { 'Accept': 'application/json' }, signal });
 
       if(!response.ok){
         throw new Error(`HTTP ${response.status}`);
@@ -207,9 +208,8 @@ window.pos.modules.chat.notifications ??= (() => {
         module.setUnreadConversations(data.unread_conversations, data.unread_at);
       }
     } catch(error) {
-      debug(controller.signal.reason?.name === 'AbortError' ? 'Replaced by a newer read of the number of unread conversations' : 'Could not read the number of unread conversations', error);
+      debug(controller.signal.aborted ? 'Replaced by a newer read of the number of unread conversations' : 'Could not read the number of unread conversations', error);
     } finally {
-      clearTimeout(timeout);
       if(module.refreshing === controller){
         module.refreshing = null;
       }

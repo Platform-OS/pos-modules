@@ -1,0 +1,16 @@
+{% doc %}
+  A group's people as one text - their profile ids, sorted, separated by commas - stored on the
+  group as `participants_key`, so the group of exactly these people is found by one exact match
+  (queries/groups/find_by_participants) instead of walking through every group they're all in.
+  Written whenever `participant_ids` changes: groups/create, groups/add_participants and
+  groups/leave (the last two under the group's lock).
+
+  @param {array} participant_ids - the profile ids of everyone in the group
+{% enddoc %}
+{% liquid
+  # as text first, so the ids sort the same however they came (a number or a string)
+  assign ids = participant_ids | array_compact | join: ',' | split: ',' | uniq | sort
+  assign key = ids | join: ','
+
+  return key
+%}

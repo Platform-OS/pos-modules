@@ -1,0 +1,48 @@
+{% doc %}
+  The + button that opens the search for people to add, in a popover anchored to it - a small
+  version of the sidebar: the input on top, the people found below it (search.frame, in its `pick`
+  mode). Shared by the people picker of a new conversation (partials/picker) and the header of a
+  group (partials/inbox); run by module.picker in pos-chat.js.
+
+  @param {string} [label] - names the search input for screen readers, "To:" by default
+{% enddoc %}
+{% liquid
+  if label == blank
+    assign label = 'modules/chat/picker.to' | t
+  endif
+%}
+{% comment %} common-styling's popover: anchored to the + button, closed by Escape or a click outside {% endcomment %}
+<div class="pos-popover pos-chat-picker-popover-container">
+  <button type="button" class="pos-chat-picker-add pos-button pos-button-small" popovertarget="pos-chat-picker-popover" title="{{ 'modules/chat/picker.add' | t }}">
+    <span class="pos-label">{{ 'modules/chat/picker.add' | t }}</span>
+    {% render 'modules/common-styling/icon', icon: 'plus', class: null %}
+  </button>
+
+  <div popover id="pos-chat-picker-popover" class="pos-chat-picker-popover">
+    <div class="pos-chat-search-input-container">
+      {% render 'modules/common-styling/icon', icon: 'search', class: null %}
+      <label for="pos-chat-picker-input" id="pos-chat-picker-label" class="pos-chat-picker-label">{{ label }}</label>
+      <input
+        type="text"
+        id="pos-chat-picker-input"
+        class="pos-form-input pos-chat-search-input pos-chat-picker-input"
+        placeholder="{{ 'modules/chat/picker.placeholder' | t }}"
+        autocomplete="off"
+        role="combobox"
+        aria-autocomplete="list"
+        aria-expanded="false"
+        aria-controls="pos-chat-picker-results"
+      >
+    </div>
+
+    {% comment %} the combobox's options (partials/users in its `pick` mode) - module.picker moves aria-activedescendant through them {% endcomment %}
+    <ul class="pos-chat-picker-results" id="pos-chat-picker-results" role="listbox" aria-labelledby="pos-chat-picker-label"></ul>
+    {% comment %}
+      What the search says instead of results - nobody found, nobody left to pick, or that it
+      failed. Outside the listbox, which may hold only options; always on the page (empty when
+      there's nothing to say), as a live region added or shown at the moment it speaks isn't
+      reliably announced.
+    {% endcomment %}
+    <p class="pos-chat-picker-status" id="pos-chat-picker-status" role="status"></p>
+  </div>
+</div>

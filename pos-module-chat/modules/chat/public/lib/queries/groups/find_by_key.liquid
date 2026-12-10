@@ -1,0 +1,25 @@
+{% doc %}
+  The group whose people have this participants_key (helpers/participants_key) - only its id and
+  last_message_at, null when there is none. Groups aren't unique by their people, so of several
+  the one with the newest message is taken (one without a message only when none has any). The
+  light lookup behind queries/groups/find_by_participants (the picker's page) and
+  commands/groups/find_or_create (its draft's first message), so both take the same group.
+
+  @param {string} participants_key - helpers/participants_key of the group's people
+{% enddoc %}
+{% liquid
+  if participants_key == blank
+    return null
+  endif
+
+  # the one with the newest message; only when none has a message, the oldest without one - the
+  # same for every request, so commands/groups/find_or_create and the page agree on it
+  graphql r = 'modules/chat/conversations/groups_by_participants', participants_key: participants_key, has_message: true
+  assign found = r.conversations.results.first
+  if found == blank
+    graphql r = 'modules/chat/conversations/groups_by_participants', participants_key: participants_key, has_message: false
+    assign found = r.conversations.results.first
+  endif
+
+  return found
+%}

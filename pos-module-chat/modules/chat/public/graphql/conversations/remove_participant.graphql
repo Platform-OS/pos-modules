@@ -1,10 +1,13 @@
-mutation remove_participant($id: ID!, $participant_id: String!) {
+# only called under the group's lock (commands/groups/lock), with the participants_key of the people
+# left (helpers/participants_key) - read under the lock too, so it matches the list it's written with
+mutation remove_participant($id: ID!, $participant_id: String!, $participants_key: String!) {
   record_update(
     id: $id
     record: {
       properties: [
         { name: "participant_ids", array_remove: $participant_id }
         { name: "participant_read_ids", array_remove: $participant_id }
+        { name: "participants_key", value: $participants_key }
       ]
     }
   ) {

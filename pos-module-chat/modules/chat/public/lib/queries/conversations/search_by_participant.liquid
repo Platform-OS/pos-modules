@@ -9,6 +9,12 @@
   the last_message_at of the last conversation shown, returned as `next_read` and
   `next_before`.
 
+  Each conversation's `participants` are the profiles a card needs, not all of them: the current
+  user and the first 8 others (in the order they were added) - a card shows 4 avatars and the names
+  cut with an ellipsis, and a page of 50 groups of 50 people would otherwise load 2500 profiles.
+  `more_participants_count` is how many others weren't loaded (0 for a conversation between two),
+  shown as "+N" after the names (helpers/participant_names).
+
   @param {string} participant_id - the profile whose conversations are listed
   @param {number} [limit] - conversations per page (default: 20, at most 50)
   @param {boolean} [read] - the cursor's group: true when the last conversation shown was a read one
@@ -67,15 +73,24 @@
 
   # The participants' profiles and the attachment types for the previews are looked up for the
   # whole page at once - one query each, not one per conversation (the current user alone is a
-  # participant of every one of them).
-  assign profile_ids = []
+  # participant of every one of them). Only the people a card shows (see above).
+  assign card_participants_limit = 8
+  assign me = [participant_id]
+  assign profile_ids = me
   assign media_ids = []
   for conversation in conversations
     # last_message comes back as a 1-item list (related_record's own sort isn't honored by
     # the engine - related_records + limit: 1 is), flattened for the templates
     assign conversation.last_message = conversation.last_message | first
 
-    assign profile_ids = profile_ids | concat: conversation.participant_ids
+    assign others = conversation.participant_ids | array_subtract: me
+    assign shown_ids = []
+    for pid in others limit: card_participants_limit
+      assign shown_ids << pid
+    endfor
+    assign conversation.shown_participant_ids = shown_ids
+    assign conversation.more_participants_count = others.size | minus: shown_ids.size
+    assign profile_ids = profile_ids | concat: shown_ids
     # a message with attachments only is previewed by its first attachment's type
     if conversation.last_message.message == blank and conversation.last_message.media.size > 0
       assign media_ids << conversation.last_message.media.first
@@ -83,6 +98,11 @@
   endfor
 
   function profiles = 'modules/chat/queries/participants/profiles', ids: profile_ids
+  # by id, so each one is picked out in one step instead of a walk through all of them
+  assign profiles_by_id = {}
+  for profile in profiles
+    assign profiles_by_id[profile.id] = profile
+  endfor
 
   assign uploads = []
   assign media_ids = media_ids | uniq
@@ -92,10 +112,11 @@
   endif
 
   for conversation in conversations
+    # the current user first, then the others shown, in the order they were added
     assign participants = []
-    for pid in conversation.participant_ids
-      assign profile = profiles | array_select: id: pid | first
-      assign participants << profile
+    assign participants << profiles_by_id[participant_id]
+    for pid in conversation.shown_participant_ids
+      assign participants << profiles_by_id[pid]
     endfor
     assign conversation.participants = participants
 
