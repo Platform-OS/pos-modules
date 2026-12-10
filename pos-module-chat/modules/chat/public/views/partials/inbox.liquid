@@ -83,10 +83,8 @@
         # up to 7, for the header's stack - the draft's sidebar card shows the first 4 of them
         # (partials/conversation)
         function avatars = 'modules/chat/helpers/participant_avatars', participants: participants, current_profile_id: current_profile.id, limit: 7
-      elsif from_profile.first_name
-        assign name = from_profile.first_name | append: ' ' | append: from_profile.last_name
       else
-        assign name = from_profile.name
+        function name = 'modules/chat/helpers/profile_name', profile: from_profile
       endif
       assign conversation_name = name
     endif
@@ -164,8 +162,7 @@
                 if profile == blank
                   continue
                 endif
-                # without first and last name this is a single space, which `default` doesn't replace
-                assign profile_name = profile.first_name | append: ' ' | append: profile.last_name | strip | default: profile.name
+                function profile_name = 'modules/chat/helpers/profile_name', profile: profile
               %}
               <li class="pos-chat-conversation-header-person">
                 <span class="pos-chat-conversation-header-person-name">{{ profile_name }}</span>

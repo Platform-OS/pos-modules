@@ -8,22 +8,26 @@
 
 
 {% for user in users.results %}
+  {% function name = 'modules/chat/helpers/profile_name', profile: user %}
   {% if pick %}
     {% comment %}
       The button is laid over the card, not around it: the card has <div>s in it (its own and the
-      avatar's), which a <button> can't hold. Named by the person's name, for screen readers; its
-      title shows the whole name on hover, as the card's own (cut with an ellipsis) is under it.
+      avatar's), which a <button> can't hold. Its title shows the whole name on hover, as the
+      card's own (cut with an ellipsis) is under it. For the keyboard and screen readers each item
+      is an option of the picker's combobox (partials/picker_add): the focus stays in the input
+      and the arrows move aria-activedescendant to the option, named by the person's name - an
+      option's content is presentational, and the button is only for the mouse (tabindex -1).
     {% endcomment %}
-    <li class="pos-chat-picker-option">
-      {% render 'modules/chat/conversation', id: user.id, name: user.name, image_src: user.avatar.photo.versions.sm %}
-      <button type="button" class="pos-chat-picker-result" data-uuid="{{ user.uuid }}" data-name="{{ user.name }}" title="{{ user.name }}">
-        <span class="pos-chat-picker-result-label">{{ user.name }}</span>
+    <li class="pos-chat-picker-option" role="option" id="pos-chat-picker-option-{{ user.uuid }}" aria-selected="false" aria-label="{{ name }}">
+      {% render 'modules/chat/conversation', id: user.id, name: name, image_src: user.avatar.photo.versions.sm %}
+      <button type="button" class="pos-chat-picker-result" tabindex="-1" data-uuid="{{ user.uuid }}" data-name="{{ name }}" title="{{ name }}">
+        <span class="pos-chat-picker-result-label">{{ name }}</span>
       </button>
     </li>
   {% else %}
     <li>
       <a href="/inbox/?to_uuid={{ user.uuid }}">
-        {% render 'modules/chat/conversation', id: user.id, name: user.name, image_src: user.avatar.photo.versions.sm %}
+        {% render 'modules/chat/conversation', id: user.id, name: name, image_src: user.avatar.photo.versions.sm %}
       </a>
     </li>
   {% endif %}

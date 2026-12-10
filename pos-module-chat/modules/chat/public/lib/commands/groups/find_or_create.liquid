@@ -1,0 +1,48 @@
+{% doc %}
+  The group of exactly the current user and the given people - the one that exists (of several,
+  the one queries/groups/find_by_key picks, the same the picker's page shows), or a new one. For
+  the draft the "New conversation" picker shows when they have no group yet: its first message
+  starts it (POST api/chat/groups with `reuse`). Unlike commands/groups/create, which always
+  starts a new group, it never makes a second group of the same people when two of them start
+  the same draft at once, the draft is open in two tabs, or a start that timed out on the client
+  (but went through on the server) is sent again.
+
+  Like conversations/find_or_create, it's created under the conversation_lock (see
+  conversations/lock): of two requests at the same time, the second waits for the first, then
+  finds its group. An existing group is returned without the checks - the user is in it already.
+
+  Returns the group ({ id, ... }, with `created` when it's new), or the object with { valid: false, errors }.
+
+  @param {object} object - { participant_ids } - the profile ids of the others
+  @param {object} current_profile - the profile starting it, a participant too
+{% enddoc %}
+{% liquid
+  function object = 'modules/chat/commands/groups/create/build', object: object, current_profile: current_profile
+
+  # nobody else named - the check below refuses it; looked up, it'd find a group everyone else left
+  if object.participant_ids.size > 1
+    function group = 'modules/chat/queries/groups/find_by_key', participants_key: object.participants_key
+    if group
+      return group
+    endif
+  endif
+
+  # outside the lock - it reads the people's profiles and roles, the lock is held only to look
+  # again and create
+  function object = 'modules/chat/commands/groups/create/check', object: object, current_profile: current_profile
+  if object.valid != true
+    return object
+  endif
+
+  function _ = 'modules/chat/commands/conversations/lock/prepare'
+  transaction timeout: 10
+    function _ = 'modules/chat/commands/conversations/lock'
+    function group = 'modules/chat/queries/groups/find_by_key', participants_key: object.participants_key
+    unless group
+      function group = 'modules/core/commands/execute', mutation_name: 'modules/chat/conversations/create_group', object: object, selection: 'record_create'
+      assign group.created = true
+    endunless
+  endtransaction
+
+  return group
+%}

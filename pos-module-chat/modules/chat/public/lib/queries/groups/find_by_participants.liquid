@@ -1,10 +1,10 @@
 {% doc %}
   The group conversation of exactly these people, with its participants' profiles and newest
   messages (as queries/conversations/find_by_participant returns it) - null when there is none.
-  Found by its participants_key (helpers/participants_key), however many groups the people share.
-  Groups aren't unique by their people, so of several the one with the newest message is taken
-  (one without a message only when none has any). For the "New conversation" picker, which shows
-  the conversation of the people picked.
+  Found by its participants_key (helpers/participants_key), however many groups the people share
+  - of several, the one queries/groups/find_by_key picks. For the "New conversation" picker, which
+  shows the conversation of the people picked (its draft's first message goes through
+  commands/groups/find_or_create, which picks the same one).
 
   @param {string} participant_id - the current user's profile id, one of participant_ids
   @param {array} participant_ids - the profile ids, the current user's included
@@ -16,16 +16,7 @@
   endif
 
   function participants_key = 'modules/chat/helpers/participants_key', participant_ids: ids
-  graphql r = 'modules/chat/conversations/groups_by_participants', participants_key: participants_key
-
-  # newest message first - past the ones without a message, which the sort puts before them
-  assign found = r.conversations.results | first
-  for conversation in r.conversations.results
-    if conversation.last_message_at != blank
-      assign found = conversation
-      break
-    endif
-  endfor
+  function found = 'modules/chat/queries/groups/find_by_key', participants_key: participants_key
 
   if found == null
     return null

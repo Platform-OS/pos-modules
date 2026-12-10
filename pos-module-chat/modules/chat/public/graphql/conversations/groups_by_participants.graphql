@@ -1,17 +1,23 @@
-# the groups of exactly these people, found by their participants_key (helpers/participants_key) -
-# queries/groups/find_by_participants. Groups aren't unique by their people, so there can be several;
-# newest message first (ones without a message sort first in a DESC sort, the query picks past them)
-query groups_by_participants($participants_key: String!, $limit: Int = 20) {
+# a group of exactly these people, found by their participants_key (helpers/participants_key) -
+# queries/groups/find_by_key. Groups aren't unique by their people, so there can be several:
+# has_message: true gives the one with the newest message, false the oldest one without a
+# message - asked only when none has a message. Filtered rather than walked past, as in a DESC
+# sort the ones without a message come first, and any number of them could hide the right one
+query groups_by_participants($participants_key: String!, $has_message: Boolean!) {
   conversations: records(
-    per_page: $limit
+    per_page: 1
     filter: {
       table: { exact: "modules/chat/conversation" }
       properties: [
         { name: "kind", value: "group" }
         { name: "participants_key", value: $participants_key }
+        { name: "last_message_at", exists: $has_message }
       ]
     }
-    sort: { properties: { name: "last_message_at", order: DESC } }
+    sort: [
+      { properties: { name: "last_message_at", order: DESC } }
+      { id: { order: ASC } }
+    ]
   ) {
     results {
       id

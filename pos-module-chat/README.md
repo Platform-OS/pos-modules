@@ -122,7 +122,7 @@ All three endpoints take JSON (or form data) with the CSRF token (the `X-CSRF-To
 
 | Request | Parameters | Response |
 |---|---|---|
-| `POST /api/chat/groups` | `participant_uuids` - the others' uuids | `{ "id": "12" }`; 403 without `chat.groups.create`; 422 with `{ "errors": { "participant_uuids": [...] } }` for an unknown uuid, nobody else or too many people, or with the errors of your `find_or_create/check` |
+| `POST /api/chat/groups` | `participant_uuids` - the others' uuids; optional `reuse: true` - return the group of exactly these people when there is one (the one with the newest message) instead of starting another; requests sent at the same time start just one | `{ "id": "12" }`; 403 without `chat.groups.create`; 422 with `{ "errors": { "participant_uuids": [...] } }` for an unknown uuid, nobody else or too many people, or with the errors of your `find_or_create/check` |
 | `POST /api/chat/groups/participants` | `conversation_id`, `participant_uuids` - the people to add | `{ "id": "12", "added_participant_uuids": [...] }` - the ones who weren't in it yet; 404 when the user isn't in the conversation; 422 for a conversation between two people and as above |
 | `DELETE /api/chat/groups/participants` | `conversation_id` | `{ "id": "12" }`; 404 when the user isn't in the conversation (any more); 422 for a conversation between two people |
 

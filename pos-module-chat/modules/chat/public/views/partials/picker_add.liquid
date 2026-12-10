@@ -21,17 +21,28 @@
   <div popover id="pos-chat-picker-popover" class="pos-chat-picker-popover">
     <div class="pos-chat-search-input-container">
       {% render 'modules/common-styling/icon', icon: 'search', class: null %}
-      <label for="pos-chat-picker-input" class="pos-chat-picker-label">{{ label }}</label>
+      <label for="pos-chat-picker-input" id="pos-chat-picker-label" class="pos-chat-picker-label">{{ label }}</label>
       <input
         type="text"
         id="pos-chat-picker-input"
         class="pos-form-input pos-chat-search-input pos-chat-picker-input"
         placeholder="{{ 'modules/chat/picker.placeholder' | t }}"
         autocomplete="off"
+        role="combobox"
+        aria-autocomplete="list"
+        aria-expanded="false"
         aria-controls="pos-chat-picker-results"
       >
     </div>
 
-    <ul class="pos-chat-picker-results" id="pos-chat-picker-results"></ul>
+    {% comment %} the combobox's options (partials/users in its `pick` mode) - module.picker moves aria-activedescendant through them {% endcomment %}
+    <ul class="pos-chat-picker-results" id="pos-chat-picker-results" role="listbox" aria-labelledby="pos-chat-picker-label"></ul>
+    {% comment %}
+      What the search says instead of results - nobody found, nobody left to pick, or that it
+      failed. Outside the listbox, which may hold only options; always on the page (empty when
+      there's nothing to say), as a live region added or shown at the moment it speaks isn't
+      reliably announced.
+    {% endcomment %}
+    <p class="pos-chat-picker-status" id="pos-chat-picker-status" role="status"></p>
   </div>
 </div>

@@ -136,6 +136,19 @@ test.describe('Group conversations', () => {
       expect(await messageTexts(c.page, String(direct.json.id)), `${third.name} doesn't get into it`).toEqual([]);
     });
 
+    await test.step('with reuse (the picker\'s draft), the group of exactly these people is taken - the one with the newest message - and requests at the same time start just one', async () => {
+      const reused = await api(a.page, 'POST', '/api/chat/groups', { participant_uuids: [thirdUuid, secondUuid], reuse: true });
+      expect(reused.status).toBe(200);
+      expect(String(reused.json.id), 'the group with the message, not the empty one').toBe(groupId);
+
+      // nobody has a group with just these two yet - the requests race to start it
+      const outsiderUuid = await uuidOf(a.page, outsider.name);
+      const both = await Promise.all([1, 2, 3].map(() => api(a.page, 'POST', '/api/chat/groups', { participant_uuids: [thirdUuid, outsiderUuid], reuse: true })));
+      both.forEach(response => expect(response.status).toBe(200));
+      expect(new Set(both.map(response => String(response.json.id))).size).toBe(1);
+      expect(String(both[0].json.id)).not.toBe(groupId);
+    });
+
     for (const { context } of [a, b, c, d]) {
       await context.close();
     }
@@ -303,9 +316,20 @@ test.describe('Group conversations', () => {
       groupId = (await inbox.getAttribute('data-conversation-id'))!;
     });
 
-    await test.step('opened again, the people are shown like a heading, and + opens the popover with the search for more', async () => {
+    await test.step('once started, the url opens it by its id, as a group - without the picker', async () => {
+      const url = new URL(page.url());
+      expect(url.searchParams.get('conversation_id')).toBe(groupId);
+      expect(url.searchParams.has('new')).toBe(false);
+      expect(url.searchParams.has('to_uuids[]')).toBe(false);
+
+      await page.reload();
+      await expect(page.locator('.pos-chat-conversation-header-group')).toBeVisible();
+      await expect(people).toHaveCount(0);
+    });
+
+    await test.step('opened in the picker again, the people are shown like a heading, and + opens the popover with the search for more', async () => {
       // without the hash a pick adds, the search is closed
-      await page.goto(page.url().split('#')[0]);
+      await page.goto(`/inbox?new=true&conversation_id=${groupId}`);
       await expect(people).toHaveCount(2);
       await expect(input).toBeHidden();
       await expect(addButton).toBeVisible();
@@ -376,18 +400,33 @@ test.describe('Group conversations', () => {
       await searched;
       await page.waitForFunction(() => (window as any).pos.modules.active.chat.settings.picker.controller === null);
       await expect(results.locator('.pos-chat-picker-result')).toHaveCount(0);
-      await expect(results.locator('.pos-chat-picker-empty')).toHaveText('Everyone found is already in the conversation.');
+      // said in the live region next to the list, which holds only options - so nothing here
+      const status = picker.getByRole('status');
+      await expect(status).toHaveText('Everyone found is already in the conversation.');
+      await expect(results.locator('li')).toHaveCount(0);
+      await expect(input).toHaveAttribute('aria-expanded', 'false');
 
       // and says so when it finds nobody at all
       await input.fill(`nobody ${run}`);
-      await expect(results.locator('.pos-chat-picker-empty')).toHaveText('No people found.');
+      await expect(status).toHaveText('No people found.');
     });
 
-    await test.step('picking a person adds them, and the search is open again for the next one', async () => {
+    await test.step('picking a person with the keyboard (a combobox) adds them, and the search is open again for the next one', async () => {
       await input.fill(newcomer.name);
+      const option = results.getByRole('option', { name: newcomer.name });
+      await expect(option).toBeVisible();
+      await expect(input).toHaveAttribute('aria-expanded', 'true');
+
+      // the arrows point the input at the option - the focus stays in the input
+      await input.press('ArrowDown');
+      await expect(option).toHaveAttribute('aria-selected', 'true');
+      await expect(input).toHaveAttribute('aria-activedescendant', (await option.getAttribute('id'))!);
+      await expect(input).toBeFocused();
+
+      // and Enter picks it
       await Promise.all([
         page.waitForEvent('load'),
-        results.locator('.pos-chat-picker-result', { hasText: newcomer.name }).click()
+        input.press('Enter')
       ]);
 
       await expect(names).toHaveText([member.name, newcomer.name]);

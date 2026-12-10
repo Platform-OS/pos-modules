@@ -133,6 +133,8 @@ window.pos.modules.chat = function(userSettings = {}){
   module.settings.picker.popover = module.settings.picker.root?.querySelector('.pos-chat-picker-popover');
   // html template for a picked person (dom node)
   module.settings.picker.personTemplate = document.querySelector('#pos-chat-template-picker-person');
+  // what the search says instead of results - nobody found, or that it failed (dom node)
+  module.settings.picker.status = module.settings.picker.root?.querySelector('.pos-chat-picker-status');
   // how many people can be picked - 1 when the user can't start groups; in a group, how many
   // other people it can have (int)
   module.settings.picker.maxSelected = parseInt(module.settings.picker.root?.dataset.maxSelected, 10) || 1;
@@ -147,8 +149,22 @@ window.pos.modules.chat = function(userSettings = {}){
   module.settings.picker.controller = null;
   // added to the search's url - the results come as buttons that pick the person (string)
   module.settings.picker.params = 'mode=pick';
-  // the people picked already are left out of the results (function)
-  module.settings.picker.onResults = () => module.picker.filterResults();
+  // the people picked already are left out of the results, and the combobox starts over on them (function)
+  module.settings.picker.onResults = () => {
+    module.picker.filterResults();
+    module.picker.setActive(null);
+  };
+  // emptied results - nothing to point the combobox at, nothing to say (function)
+  module.settings.picker.onClear = () => {
+    module.picker.setActive(null);
+    module.picker.setStatus(null);
+  };
+  // a failed search is said in the picker's status, not as an item of its listbox (function)
+  module.settings.picker.onError = (text) => {
+    module.settings.picker.results.replaceChildren();
+    module.picker.setActive(null);
+    module.picker.setStatus(text, 'error');
+  };
 
   // stores all the upload related stuff (object)
   module.settings.upload = {};
@@ -247,19 +263,13 @@ window.pos.modules.chat = function(userSettings = {}){
   //				    (reading the body too), with the signal's reason when that aborts it
   // ------------------------------------------------------------------------
   module.request = (url, options = {}) => {
-    const controller = new AbortController();
-    const signal = options.signal;
+    // the timeout covers reading the body too, which can stall as well - it aborts with a
+    // TimeoutError; the caller's signal (if any) with its own reason, whichever comes first.
+    // AbortSignal.any lets go of both once the request is done, nothing is left listening
+    const timeout = AbortSignal.timeout(module.settings.requestTimeout);
+    const signal = options.signal ? AbortSignal.any([options.signal, timeout]) : timeout;
 
-    // not cleared when the response comes, as reading its body can stall too - aborting a
-    // request that has finished does nothing
-    setTimeout(() => controller.abort(new DOMException('The request timed out', 'TimeoutError')), module.settings.requestTimeout);
-
-    if(signal?.aborted){
-      controller.abort(signal.reason);
-    }
-    signal?.addEventListener('abort', () => controller.abort(signal.reason), { once: true });
-
-    return fetch(url, { ...options, signal: controller.signal });
+    return fetch(url, { ...options, signal });
   };
 
 
@@ -812,7 +822,10 @@ window.pos.modules.chat = function(userSettings = {}){
             'Content-Type': 'application/json',
             'X-CSRF-Token': window.pos.csrfToken
           },
-          body: JSON.stringify(group ? { participant_uuids: module.toUuids } : { to_uuid: module.toUuid })
+          // reuse: the group of exactly these people, if it was started meanwhile (another of them,
+          // another tab, or this request sent again after it timed out here but went through on
+          // the server) - see commands/groups/find_or_create
+          body: JSON.stringify(group ? { participant_uuids: module.toUuids, reuse: true } : { to_uuid: module.toUuid })
         });
         const data = await response.json().catch(() => null);
 
@@ -823,10 +836,12 @@ window.pos.modules.chat = function(userSettings = {}){
         module.conversationId = String(data.id);
         module.settings.inbox.setAttribute('data-conversation-id', module.conversationId);
 
-        // so reloading the page opens the conversation by its id
+        // so reloading the page opens the conversation by its id - as a started one, without the
+        // "New conversation" picker (new) it may have been opened from
         const url = new URL(window.location.href);
         url.searchParams.delete('to_uuid');
         url.searchParams.delete('to_uuids[]');
+        url.searchParams.delete('new');
         url.searchParams.set('conversation_id', module.conversationId);
         window.history.replaceState(window.history.state, '', url);
 
@@ -1380,6 +1395,11 @@ window.pos.modules.chat = function(userSettings = {}){
       }
 
       // in place of the results, so the ones of an earlier query aren't taken for these - typing again searches again
+      if(search.onError){
+        search.onError(window.pos.translations.chat.searchFailed);
+        return;
+      }
+
       const item = document.createElement('li');
       item.className = 'pos-chat-search-error';
       item.setAttribute('role', 'alert');
@@ -1401,14 +1421,16 @@ window.pos.modules.chat = function(userSettings = {}){
     search.controller?.abort();
     search.input.value = '';
     search.results.innerHTML = '';
+    search.onClear?.();
   };
 
 
-  // purpose:		gets the currently rendered search results - links in the sidebar, buttons in the picker
+  // purpose:		gets the currently rendered search result links (the sidebar's - the picker is a
+  //				    combobox, its focus stays in the input, see module.picker.keyboard)
   // arguments:	the search they're of, the sidebar's by default (object, optional)
-  // returns:		the results, in DOM order (array of dom nodes)
+  // returns:		the result links, in DOM order (array of dom nodes)
   // ------------------------------------------------------------------------
-  module.search.focusableResults = (search = module.settings.search) => Array.from(search.results.querySelectorAll('a, button'));
+  module.search.focusableResults = (search = module.settings.search) => Array.from(search.results.querySelectorAll('a'));
 
 
   // purpose:		moves focus between the search input and its results with the keyboard,
@@ -1529,6 +1551,7 @@ window.pos.modules.chat = function(userSettings = {}){
       } else if(!picker.navigating){
         module.search.clear(picker);
       }
+      module.picker.setActive(null);
     });
 
     // search for people the same way the sidebar does
@@ -1552,7 +1575,6 @@ window.pos.modules.chat = function(userSettings = {}){
 
       module.picker.keyboard(event);
     });
-    picker.results.addEventListener('keydown', event => module.picker.keyboard(event));
 
     // picking a person - a click, or Enter / Space on a focused result (it's a button)
     picker.results.addEventListener('click', event => {
@@ -1593,17 +1615,78 @@ window.pos.modules.chat = function(userSettings = {}){
   };
 
 
-  // purpose:		moves between the picker's input and its results with the arrows, like the
-  //				    sidebar's search - but Escape is left to the browser, which closes the popover
-  //				    (its toggle listener in module.picker.init clears the search) and gives the focus
-  //				    back to the + button; the search's own Escape prevents that, to only clear it
-  // arguments:	the keydown event fired on the picker's input or its results (event)
+  // purpose:		the picker's keyboard, as a combobox (partials/picker_add): the focus stays in the
+  //				    input, the arrows move aria-activedescendant through the options (wrapping around),
+  //				    Enter picks the one pointed at - so a screen reader announces each option while the
+  //				    user can go on typing. Escape is left to the browser, which closes the popover (its
+  //				    toggle listener in module.picker.init clears the search) and gives the focus back
+  //				    to the + button
+  // arguments:	the keydown event fired on the picker's input (event)
   // ------------------------------------------------------------------------
   module.picker.keyboard = (event) => {
-    if(event.key !== 'Escape'){
-      module.search.keyboard(event, module.settings.picker);
+    const picker = module.settings.picker;
+
+    if(event.key === 'ArrowDown' || event.key === 'ArrowUp'){
+      const options = module.picker.options();
+
+      if(!options.length){
+        return;
+      }
+
+      event.preventDefault();
+
+      const current = options.findIndex(option => option.getAttribute('aria-selected') === 'true');
+      const step = event.key === 'ArrowDown' ? 1 : -1;
+      // from nothing pointed at, Down goes to the first, Up to the last
+      const next = current === -1 ? (step === 1 ? 0 : options.length - 1) : (current + step + options.length) % options.length;
+
+      module.picker.setActive(options[next]);
+      return;
+    }
+
+    if(event.key === 'Enter'){
+      const active = picker.results.querySelector('[role="option"][aria-selected="true"]');
+
+      if(active){
+        event.preventDefault();
+        // the same as a click on it - the results' click listener picks the person
+        active.querySelector('.pos-chat-picker-result')?.click();
+      }
     }
   };
+
+
+  // purpose:		the options of the picker's combobox - the people found, not the "nobody found" line
+  // returns:		the options, in DOM order (array of dom nodes)
+  // ------------------------------------------------------------------------
+  module.picker.options = () => Array.from(module.settings.picker.results.querySelectorAll('[role="option"]'));
+
+
+  // purpose:		points the combobox at an option (or at none) - aria-selected marks it, for screen
+  //				    readers and the highlight (pos-chat-inbox.css), aria-activedescendant on the input
+  //				    says which one it is; aria-expanded tells whether there's a list to move through
+  // arguments:	the option (dom node), or null for none
+  // ------------------------------------------------------------------------
+  module.picker.setActive = (active) => {
+    const picker = module.settings.picker;
+
+    if(!picker.input){
+      return;
+    }
+
+    module.picker.options().forEach(option => option.setAttribute('aria-selected', String(option === active)));
+
+    if(active){
+      picker.input.setAttribute('aria-activedescendant', active.id);
+      active.scrollIntoView({ block: 'nearest' });
+    } else {
+      picker.input.removeAttribute('aria-activedescendant');
+    }
+
+    const open = picker.popover?.matches(':popover-open') && module.picker.options().length > 0;
+    picker.input.setAttribute('aria-expanded', String(Boolean(open)));
+  };
+
 
 
   // purpose:		adds a person to the people picked, and opens the conversation with them all
@@ -1790,13 +1873,28 @@ window.pos.modules.chat = function(userSettings = {}){
     });
 
     // nobody left to pick - said so, instead of an empty list that looks like nothing happened
-    if(!picker.results.querySelector('.pos-chat-picker-result')){
-      const item = document.createElement('li');
-      item.className = 'pos-chat-picker-empty';
-      item.setAttribute('role', 'status');
-      item.textContent = found.length ? window.pos.translations.chat.allPicked : window.pos.translations.chat.noPeopleFound;
-      picker.results.replaceChildren(item);
+    if(picker.results.querySelector('.pos-chat-picker-result')){
+      module.picker.setStatus(null);
+    } else {
+      picker.results.replaceChildren();
+      module.picker.setStatus(found.length ? window.pos.translations.chat.allPicked : window.pos.translations.chat.noPeopleFound);
     }
+  };
+
+
+  // purpose:		says something in place of the picker's results, in its live region (outside the
+  //				    listbox, which may hold only options) - or nothing
+  // arguments:	the text (string) or null to clear it, 'error' for a failure (string, optional)
+  // ------------------------------------------------------------------------
+  module.picker.setStatus = (text, kind = 'info') => {
+    const status = module.settings.picker.status;
+
+    if(!status){
+      return;
+    }
+
+    status.textContent = text || '';
+    status.classList.toggle('pos-chat-picker-status-error', Boolean(text) && kind === 'error');
   };
 
 

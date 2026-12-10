@@ -20,12 +20,11 @@
     else
       assign conversation['current'] = false
     endif
-    # without first and last name this is a single space, which `default` doesn't replace
-    assign name = from_profile.first_name | append: ' ' | append: from_profile.last_name | strip | default: from_profile.name
+    function name = 'modules/chat/helpers/profile_name', profile: from_profile
     # a group is named by all of its people, and shows up to 4 of their avatars
     assign avatars = null
     if conversation.kind == 'group'
-      function name = 'modules/chat/helpers/participant_names', participants: participants, current_profile_id: current_profile.id
+      function name = 'modules/chat/helpers/participant_names', participants: participants, current_profile_id: current_profile.id, more: conversation.more_participants_count
       function avatars = 'modules/chat/helpers/participant_avatars', participants: participants, current_profile_id: current_profile.id
     endif
     assign image_src = from_profile.avatar.photo.versions.sm
