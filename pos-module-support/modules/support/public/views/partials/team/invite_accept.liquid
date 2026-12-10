@@ -18,7 +18,7 @@
     {% if error %}<p class="pos-support-error" role="alert">{{ error | t }}</p>{% endif %}
     {% if existing and sign_in_needed %}
       {% if signed_in_email != blank %}
-        <p>{{ 'modules/support/team.invite_other_account' | t: email: signed_in_email, invited: invite_email }}</p>
+        <p>{{ 'modules/support/team.invite_other_account' | t: email: signed_in_email, invited: invite_email | raw_escape_string }}</p>
         <form action="/sessions" method="post">
           <input type="hidden" name="authenticity_token" value="{{ context.authenticity_token }}">
           <input type="hidden" name="_method" value="delete">
@@ -26,20 +26,20 @@
           <button type="submit" class="pos-button pos-button-primary">{% render 'modules/support/icon', name: 'log-out', size: 'sm' %}{{ 'modules/support/shell.sign_out' | t }}</button>
         </form>
       {% else %}
-        <p>{{ 'modules/support/team.invite_sign_in_help' | t: invited: invite_email }}</p>
+        <p>{{ 'modules/support/team.invite_sign_in_help' | t: invited: invite_email | raw_escape_string }}</p>
         <p><a class="pos-button pos-button-primary" href="/support-desk/sign-in">{{ 'modules/support/team.sign_in' | t }}</a></p>
       {% endif %}
     {% elsif existing %}
-      <p>{{ 'modules/support/team.invite_join_help' | t: invited: invite_email }}</p>
+      <p>{{ 'modules/support/team.invite_join_help' | t: invited: invite_email | raw_escape_string }}</p>
       <form action="/support-desk/invites/{{ invite_id }}" method="post" class="pos-form pos-support-settings-form">
         <input type="hidden" name="authenticity_token" value="{{ context.authenticity_token }}">
-        <input type="hidden" name="token" value="{{ token }}">
+        <input type="hidden" name="token" value="{{ token | raw_escape_string }}">
         <button type="submit" class="pos-button pos-button-primary">{{ 'modules/support/team.join' | t }}</button>
       </form>
     {% else %}
       <form action="/support-desk/invites/{{ invite_id }}" method="post" class="pos-form pos-support-settings-form">
         <input type="hidden" name="authenticity_token" value="{{ context.authenticity_token }}">
-        <input type="hidden" name="token" value="{{ token }}">
+        <input type="hidden" name="token" value="{{ token | raw_escape_string }}">
         <fieldset><label for="inv-name">{{ 'modules/support/team.your_name' | t }}</label><input id="inv-name" name="name" autocomplete="name" required></fieldset>
         <fieldset><label for="inv-password">{{ 'modules/support/team.choose_password' | t }}</label><input id="inv-password" type="password" name="password" minlength="12" autocomplete="new-password" required aria-describedby="inv-help"><p id="inv-help" class="pos-supplementary">{{ 'modules/support/team.password_help' | t }}</p></fieldset>
         <button type="submit" class="pos-button pos-button-primary">{{ 'modules/support/team.join' | t }}</button>

@@ -13,23 +13,23 @@
 <aside class="pos-support-ticket-side" aria-label="{{ 'modules/support/ticket.details' | t }}">
   <section class="pos-support-side-section" aria-labelledby="pos-support-side-properties">
     <h2 id="pos-support-side-properties">{{ 'modules/support/ticket.properties' | t }}</h2>
-    <form action="{{ update_action }}" method="post" class="pos-form" data-support-autosave data-saved="{{ 'modules/support/ticket.updated' | t }}" data-failed="{{ 'modules/support/ticket.not_saved' | t }}">
+    <form action="{{ update_action | raw_escape_string }}" method="post" class="pos-form" data-support-autosave data-saved="{{ 'modules/support/ticket.updated' | t }}" data-failed="{{ 'modules/support/ticket.not_saved' | t }}">
       <input type="hidden" name="authenticity_token" value="{{ context.authenticity_token }}">
       <input type="hidden" name="change" value="properties">
       <fieldset>
         <label for="pos-support-side-status">{{ 'modules/support/queue.status' | t }}</label>
         <select id="pos-support-side-status" name="status_key" data-support-rich-select="block">
-          {% for s in data.statuses.list %}{% if s.active %}<option value="{{ s.key }}" {% if s.id == ticket.status_id %}selected{% endif %}>{{ s.label }}</option>{% endif %}{% endfor %}
+          {% for s in data.statuses.list %}{% if s.active %}<option value="{{ s.key | raw_escape_string }}" {% if s.id == ticket.status_id %}selected{% endif %}>{{ s.label | raw_escape_string }}</option>{% endif %}{% endfor %}
         </select>
         <div hidden data-support-options-for="pos-support-side-status">
-          {% for s in data.statuses.list %}{% if s.active %}<span data-value="{{ s.key }}">{% render 'modules/support/badges/status', status: s %}</span>{% endif %}{% endfor %}
+          {% for s in data.statuses.list %}{% if s.active %}<span data-value="{{ s.key | raw_escape_string }}">{% render 'modules/support/badges/status', status: s %}</span>{% endif %}{% endfor %}
         </div>
       </fieldset>
       <fieldset>
         <legend>{{ 'modules/support/queue.priority' | t }}</legend>
         <div class="pos-support-segmented">
           {% for p in priorities %}
-            <label class="pos-support-seg-{{ p }}" title="{{ 'modules/support/priorities.' | append: p | t }}"><input type="radio" name="priority" value="{{ p }}" {% if ticket.priority == p %}checked{% endif %}>{{ p | upcase }}</label>
+            <label class="pos-support-seg-{{ p | raw_escape_string }}" title="{{ 'modules/support/priorities.' | append: p | t }}"><input type="radio" name="priority" value="{{ p | raw_escape_string }}" {% if ticket.priority == p %}checked{% endif %}>{{ p | upcase | raw_escape_string }}</label>
           {% endfor %}
         </div>
       </fieldset>
@@ -37,20 +37,20 @@
         <label id="pos-support-side-assignee-label" for="pos-support-side-assignee">{{ 'modules/support/queue.assignee' | t }}</label>
         <select id="pos-support-side-assignee" name="assignee_id" data-support-rich-select="block">
           <option value="">{{ 'modules/support/ticket.unassigned' | t }}</option>
-          {% for m in data.members %}<option value="{{ m.profile_id }}" {% if m.profile_id == ticket.assignee_id %}selected{% endif %}>{{ m.name }}{% if m.outside %} ({{ 'modules/support/ticket.assignee_outside' | t }}){% endif %}</option>{% endfor %}
+          {% for m in data.members %}<option value="{{ m.profile_id }}" {% if m.profile_id == ticket.assignee_id %}selected{% endif %}>{{ m.name | raw_escape_string }}{% if m.outside %} ({{ 'modules/support/ticket.assignee_outside' | t }}){% endif %}</option>{% endfor %}
         </select>
         {%- comment -%} handoff 3.24: the same dropdown as the filter row, a person looks the same everywhere {%- endcomment -%}
         <div hidden data-support-options-for="pos-support-side-assignee">
-          {% for m in data.members %}<span data-value="{{ m.profile_id }}">{% render 'modules/support/avatar', name: m.name, email: m.email, size: 'xs', labelled: false, role: m.role, profile_id: null, presence: false %}<span class="pos-support-richselect-text">{{ m.name }}{% if m.outside %} ({{ 'modules/support/ticket.assignee_outside' | t }}){% endif %}</span></span>{% endfor %}
+          {% for m in data.members %}<span data-value="{{ m.profile_id }}">{% render 'modules/support/avatar', name: m.name, email: m.email, size: 'xs', labelled: false, role: m.role, profile_id: null, presence: false %}<span class="pos-support-richselect-text">{{ m.name | raw_escape_string }}{% if m.outside %} ({{ 'modules/support/ticket.assignee_outside' | t }}){% endif %}</span></span>{% endfor %}
         </div>
       </fieldset>
       <fieldset>
         <label id="pos-support-side-department-label" for="pos-support-side-department">{{ 'modules/support/queue.department' | t }}</label>
         <select id="pos-support-side-department" name="department_id" data-support-rich-select="block">
-          {% for d in data.departments %}{% if d.active or d.id == ticket.department_id %}<option value="{{ d.id }}" {% if d.id == ticket.department_id %}selected{% endif %}>{{ d.name }}</option>{% endif %}{% endfor %}
+          {% for d in data.departments %}{% if d.active or d.id == ticket.department_id %}<option value="{{ d.id }}" {% if d.id == ticket.department_id %}selected{% endif %}>{{ d.name | raw_escape_string }}</option>{% endif %}{% endfor %}
         </select>
         <div hidden data-support-options-for="pos-support-side-department">
-          {% for d in data.departments %}{% if d.active or d.id == ticket.department_id %}<span data-value="{{ d.id }}">{% render 'modules/support/badges/department', department: d, variant: null %}<span class="pos-support-richselect-text">{{ d.name }}</span></span>{% endif %}{% endfor %}
+          {% for d in data.departments %}{% if d.active or d.id == ticket.department_id %}<span data-value="{{ d.id }}">{% render 'modules/support/badges/department', department: d, variant: null %}<span class="pos-support-richselect-text">{{ d.name | raw_escape_string }}</span></span>{% endif %}{% endfor %}
         </div>
       </fieldset>
       {%- comment -%} active categories, plus the ticket's own while it is archived {%- endcomment -%}
@@ -60,13 +60,13 @@
           <label for="pos-support-side-category">{{ 'modules/support/ticket.category' | t }}</label>
           <select id="pos-support-side-category" name="ticket_category" data-support-rich-select="block">
             <option value="">{{ 'modules/support/ticket.no_category' | t }}</option>
-            {% for c in data.ticket_categories.list %}{% if c.active or c.key == ticket.ticket_category %}<option value="{{ c.key }}" {% if c.key == ticket.ticket_category %}selected{% endif %}>{{ c.label }}{% unless c.active %} ({{ 'modules/support/ticket.category_archived' | t }}){% endunless %}</option>{% endif %}{% endfor %}
+            {% for c in data.ticket_categories.list %}{% if c.active or c.key == ticket.ticket_category %}<option value="{{ c.key | raw_escape_string }}" {% if c.key == ticket.ticket_category %}selected{% endif %}>{{ c.label | raw_escape_string }}{% unless c.active %} ({{ 'modules/support/ticket.category_archived' | t }}){% endunless %}</option>{% endif %}{% endfor %}
           </select>
         </fieldset>
       {% endif %}
       <fieldset>
         <label for="pos-support-side-tags">{{ 'modules/support/ticket.tags_short' | t }}</label>
-        <input type="text" id="pos-support-side-tags" name="tags" value="{{ ticket.tags | join: ', ' }}" placeholder="{{ 'modules/support/ticket.tags_placeholder' | t }}">
+        <input type="text" id="pos-support-side-tags" name="tags" value="{{ ticket.tags | join: ', ' | raw_escape_string }}" placeholder="{{ 'modules/support/ticket.tags_placeholder' | t }}">
       </fieldset>
       <div class="pos-support-actions">
         <button type="submit" class="pos-button pos-button-primary pos-button-small">{{ 'modules/support/ticket.save' | t }}</button>
@@ -97,8 +97,8 @@
     <h2 id="pos-support-side-requester">{{ 'modules/support/ticket.requester' | t }}</h2>
     <div class="pos-support-contact">
       {% render 'modules/support/avatar', name: data.requester.name, email: requester_email, size: 'md', labelled: false, role: 'customer', profile_id: null, presence: false %}
-      <a href="/support-desk/contacts/{{ data.requester.id }}"><strong>{{ data.requester.name | default: requester_email }}</strong></a>
-      <span class="pos-support-contact-email">{{ data.requester.emails | join: ', ' }}</span>
+      <a href="/support-desk/contacts/{{ data.requester.id }}"><strong>{{ data.requester.name | default: requester_email | raw_escape_string }}</strong></a>
+      <span class="pos-support-contact-email">{{ data.requester.emails | join: ', ' | raw_escape_string }}</span>
     </div>
     {%- comment -%} CX-58: the requester's CX score (support_contact_feedback), hidden without data {%- endcomment -%}
     {% if data.contact_feedback.count > 0 %}
@@ -122,25 +122,25 @@
         endfor
       -%}
       <p class="pos-support-cx-feedback" data-support-cx-feedback>
-        <b class="pos-support-cx-tone-{{ tone }}">{{ average }}</b> <span class="pos-support-cx-stars" aria-hidden="true">{{ stars }}</span>
-        <span class="pos-support-sr-only">{{ 'modules/support/cx.score_of' | t: score: average, max: 5 }}</span><br>
-        <span class="pos-supplementary">{% if feedback.count == 1 %}{{ 'modules/support/cx.feedback_one' | t }}{% else %}{{ 'modules/support/cx.feedback_many' | t: count: feedback.count }}{% endif %}{% if feedback.last_at != blank %} · {{ 'modules/support/cx.feedback_last' | t }} {% render 'modules/support/time', time: feedback.last_at, style: 'date' %}{% endif %}</span>
+        <b class="pos-support-cx-tone-{{ tone | raw_escape_string }}">{{ average | raw_escape_string }}</b> <span class="pos-support-cx-stars" aria-hidden="true">{{ stars | raw_escape_string }}</span>
+        <span class="pos-support-sr-only">{{ 'modules/support/cx.score_of' | t: score: average, max: 5 | raw_escape_string }}</span><br>
+        <span class="pos-supplementary">{% if feedback.count == 1 %}{{ 'modules/support/cx.feedback_one' | t }}{% else %}{{ 'modules/support/cx.feedback_many' | t: count: feedback.count | raw_escape_string }}{% endif %}{% if feedback.last_at != blank %} · {{ 'modules/support/cx.feedback_last' | t }} {% render 'modules/support/time', time: feedback.last_at, style: 'date' %}{% endif %}</span>
       </p>
     {% endif %}
     <dl class="pos-support-kv">
       {% if data.organization %}
         <dt>{{ 'modules/support/ticket.organization' | t }}</dt>
-        <dd><a href="/support-desk/organizations/{{ data.organization.id }}">{{ data.organization.name }}</a></dd>
+        <dd><a href="/support-desk/organizations/{{ data.organization.id }}">{{ data.organization.name | raw_escape_string }}</a></dd>
       {% endif %}
       {% if data.participants.size > 0 %}
         <dt>{{ 'modules/support/ticket.cc' | t }}</dt>
-        <dd>{{ data.participants | map: 'email' | join: ', ' }}</dd>
+        <dd>{{ data.participants | map: 'email' | join: ', ' | raw_escape_string }}</dd>
       {% endif %}
     </dl>
     {% if data.other_tickets.size > 0 %}
       <h3 class="pos-support-side-title">{{ 'modules/support/ticket.other_tickets' | t }}</h3>
       <ul class="pos-support-plain-list">
-        {% for other in data.other_tickets %}<li><a href="/support-desk/tickets/{{ other.id }}"><span class="pos-support-number">#{{ other.number }}</span> {{ other.subject }}</a></li>{% endfor %}
+        {% for other in data.other_tickets %}<li><a href="/support-desk/tickets/{{ other.id }}"><span class="pos-support-number">#{{ other.number }}</span> {{ other.subject | raw_escape_string }}</a></li>{% endfor %}
       </ul>
     {% endif %}
   </section>
@@ -150,9 +150,9 @@
     {% for link in data.links %}
       {%- comment -%} the CX review link is on the review card {%- endcomment -%}
       {% if link.provider == 'cx_review' %}{% continue %}{% endif %}
-      <p><a href="{{ link.issue_url }}" target="_blank" rel="noopener noreferrer">{% render 'modules/support/icon', name: 'external-link', size: 'sm' %} {{ link.issue_ref }}</a></p>
+      <p><a href="{{ link.issue_url | raw_escape_string }}" target="_blank" rel="noopener noreferrer">{% render 'modules/support/icon', name: 'external-link', size: 'sm' %} {{ link.issue_ref | raw_escape_string }}</a></p>
     {% endfor %}
-    <form action="{{ update_action }}" method="post" class="pos-form">
+    <form action="{{ update_action | raw_escape_string }}" method="post" class="pos-form">
       <input type="hidden" name="authenticity_token" value="{{ context.authenticity_token }}">
       <input type="hidden" name="change" value="link">
       <label for="pos-support-issue-url" class="pos-support-sr-only">{{ 'modules/support/ticket.issue_url' | t }}</label>
@@ -165,7 +165,7 @@
 
   <section class="pos-support-side-section" aria-labelledby="pos-support-side-actions">
     <h2 id="pos-support-side-actions">{{ 'modules/support/ticket.actions' | t }}</h2>
-    <form action="{{ update_action }}" method="post" class="pos-form pos-support-snooze-form">
+    <form action="{{ update_action | raw_escape_string }}" method="post" class="pos-form pos-support-snooze-form">
       <input type="hidden" name="authenticity_token" value="{{ context.authenticity_token }}">
       <input type="hidden" name="change" value="snooze">
       {% if ticket.snooze_until != blank %}
@@ -182,9 +182,9 @@
         <label for="pos-support-snooze" class="pos-support-sr-only">{{ 'modules/support/ticket.snooze' | t }}</label>
         <div class="pos-support-side-row">
           <select id="pos-support-snooze" name="snooze_until">
-            <option value="{{ in_hour }}">{{ 'modules/support/ticket.snooze_hour' | t }}</option>
-            <option value="{{ in_day }}">{{ 'modules/support/ticket.snooze_day' | t }}</option>
-            <option value="{{ in_week }}">{{ 'modules/support/ticket.snooze_week' | t }}</option>
+            <option value="{{ in_hour | raw_escape_string }}">{{ 'modules/support/ticket.snooze_hour' | t }}</option>
+            <option value="{{ in_day | raw_escape_string }}">{{ 'modules/support/ticket.snooze_day' | t }}</option>
+            <option value="{{ in_week | raw_escape_string }}">{{ 'modules/support/ticket.snooze_week' | t }}</option>
           </select>
           <button type="submit" class="pos-button pos-button-small">{% render 'modules/support/icon', name: 'alarm-clock', size: 'sm' %}{{ 'modules/support/ticket.snooze' | t }}</button>
         </div>
@@ -193,13 +193,13 @@
 
     {% if data.can_manage %}
       {% if ticket.merged_into_id %}
-        <form action="{{ update_action }}" method="post">
+        <form action="{{ update_action | raw_escape_string }}" method="post">
           <input type="hidden" name="authenticity_token" value="{{ context.authenticity_token }}">
           <input type="hidden" name="change" value="unmerge">
           <button type="submit" class="pos-button pos-button-small">{% render 'modules/support/icon', name: 'git-merge', size: 'sm' %}{{ 'modules/support/ticket.unmerge' | t }}</button>
         </form>
       {% else %}
-        <form action="{{ update_action }}" method="post" class="pos-form">
+        <form action="{{ update_action | raw_escape_string }}" method="post" class="pos-form">
           <input type="hidden" name="authenticity_token" value="{{ context.authenticity_token }}">
           <input type="hidden" name="change" value="merge">
           <label for="pos-support-merge-target" class="pos-support-sr-only">{{ 'modules/support/ticket.merge_into' | t }}</label>
@@ -211,7 +211,7 @@
       {% endif %}
     {% endif %}
 
-    <form action="{{ update_action }}" method="post" class="pos-support-spam-form">
+    <form action="{{ update_action | raw_escape_string }}" method="post" class="pos-support-spam-form">
       <input type="hidden" name="authenticity_token" value="{{ context.authenticity_token }}">
       {% if status.key == 'spam' %}
         <input type="hidden" name="change" value="unspam">
@@ -262,7 +262,7 @@
             assign to_text = 'modules/support/activity.survey_reasons.' | append: event.to_value | t
           endif
         %}
-        <li><span>{{ who }}</span> {{ event_key | t_escape: from: from_text, to: to_text }}{% if event.reason != blank and reason_events contains event.event_type %} <span class="pos-supplementary">({{ event.reason }})</span>{% endif %} <span class="pos-supplementary">{% render 'modules/support/time', time: event.created_at, style: 'relative' %}</span></li>
+        <li><span>{{ who | raw_escape_string }}</span> {{ event_key | t: from: from_text, to: to_text | raw_escape_string }}{% if event.reason != blank and reason_events contains event.event_type %} <span class="pos-supplementary">({{ event.reason | raw_escape_string }})</span>{% endif %} <span class="pos-supplementary">{% render 'modules/support/time', time: event.created_at, style: 'relative' %}</span></li>
       {% endfor %}
     </ol>
   </section>

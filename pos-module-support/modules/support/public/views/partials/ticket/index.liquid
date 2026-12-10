@@ -25,27 +25,27 @@
   assign from_address = department.from_address | default: department.public_address
   assign requester_email = data.requester.emails.first
 %}
-<div class="pos-support-ticket" data-support-live data-support-ticket="{{ ticket.id }}" data-support-me="{{ data.me }}" data-support-viewing="{{ 'modules/support/live.viewing' | t }}" data-support-replying="{{ 'modules/support/live.replying' | t }}" data-support-assigned-to-you="{{ 'modules/support/live.assigned_to_you' | t }}">
+<div class="pos-support-ticket" data-support-live data-support-ticket="{{ ticket.id }}" data-support-me="{{ data.me | raw_escape_string }}" data-support-viewing="{{ 'modules/support/live.viewing' | t }}" data-support-replying="{{ 'modules/support/live.replying' | t }}" data-support-assigned-to-you="{{ 'modules/support/live.assigned_to_you' | t }}">
   <header class="pos-support-ticket-head">
     <div class="pos-support-ticket-topline">
       <nav class="pos-support-crumbs" aria-label="{{ 'modules/support/ticket.breadcrumb' | t }}">
         {% if neighbors %}
           {% assign back_label = 'modules/support/views.' | append: neighbors.view | t %}
-          <a href="/support-desk?{{ neighbors.query }}">{% render 'modules/support/icon', name: 'arrow-left', size: 'sm' %}{{ back_label }}</a>
+          <a href="/support-desk?{{ neighbors.query | raw_escape_string }}">{% render 'modules/support/icon', name: 'arrow-left', size: 'sm' %}{{ back_label | raw_escape_string }}</a>
         {% else %}
           <a href="/support-desk">{% render 'modules/support/icon', name: 'arrow-left', size: 'sm' %}{{ 'modules/support/ticket.back' | t }}</a>
         {% endif %}
       </nav>
       {% if neighbors %}
         <nav class="pos-support-pager" aria-label="{{ 'modules/support/ticket.pager' | t }}" data-support-pager>
-          <span class="pos-support-tnum">{{ 'modules/support/ticket.position' | t: position: neighbors.position, total: neighbors.total }}</span>
+          <span class="pos-support-tnum">{{ 'modules/support/ticket.position' | t: position: neighbors.position, total: neighbors.total | raw_escape_string }}</span>
           {% if neighbors.prev_id %}
-            <a class="pos-button pos-button-small pos-button-icon" href="/support-desk/tickets/{{ neighbors.prev_id }}?{{ neighbors.query }}" rel="prev" data-support-prev title="{{ 'modules/support/ticket.previous' | t }} (k)">{% render 'modules/support/icon', name: 'chevron-left', size: null %}<span class="pos-support-sr-only">{{ 'modules/support/ticket.previous' | t }}</span></a>
+            <a class="pos-button pos-button-small pos-button-icon" href="/support-desk/tickets/{{ neighbors.prev_id }}?{{ neighbors.query | raw_escape_string }}" rel="prev" data-support-prev title="{{ 'modules/support/ticket.previous' | t }} (k)">{% render 'modules/support/icon', name: 'chevron-left', size: null %}<span class="pos-support-sr-only">{{ 'modules/support/ticket.previous' | t }}</span></a>
           {% else %}
             <span class="pos-button pos-button-small pos-button-icon" aria-disabled="true">{% render 'modules/support/icon', name: 'chevron-left', size: null %}</span>
           {% endif %}
           {% if neighbors.next_id %}
-            <a class="pos-button pos-button-small pos-button-icon" href="/support-desk/tickets/{{ neighbors.next_id }}?{{ neighbors.query }}" rel="next" data-support-next title="{{ 'modules/support/ticket.next' | t }} (j)">{% render 'modules/support/icon', name: 'chevron-right', size: null %}<span class="pos-support-sr-only">{{ 'modules/support/ticket.next' | t }}</span></a>
+            <a class="pos-button pos-button-small pos-button-icon" href="/support-desk/tickets/{{ neighbors.next_id }}?{{ neighbors.query | raw_escape_string }}" rel="next" data-support-next title="{{ 'modules/support/ticket.next' | t }} (j)">{% render 'modules/support/icon', name: 'chevron-right', size: null %}<span class="pos-support-sr-only">{{ 'modules/support/ticket.next' | t }}</span></a>
           {% else %}
             <span class="pos-button pos-button-small pos-button-icon" aria-disabled="true">{% render 'modules/support/icon', name: 'chevron-right', size: null %}</span>
           {% endif %}
@@ -54,7 +54,7 @@
     </div>
     {%- comment -%} status, priority, department, assignee and requester are in the side panel, so the header keeps only what it does not show {%- endcomment -%}
     <div class="pos-support-ticket-title">
-      <h1 class="pos-support-title">{{ ticket.subject }}</h1>
+      <h1 class="pos-support-title">{{ ticket.subject | raw_escape_string }}</h1>
       {% if ticket.needs_reply %}<span class="pos-support-ticket-flag">{% render 'modules/support/icon', name: 'reply', size: 'sm' %}{{ 'modules/support/queue.needs_reply' | t }}</span>{% endif %}
     </div>
     {%- liquid
@@ -64,9 +64,9 @@
     <p class="pos-support-ticket-meta">
       <span class="pos-support-number" translate="no">#{{ ticket.number }}</span>
       <span>{{ 'modules/support/ticket.opened' | t }} {% render 'modules/support/time', time: ticket.created_at, style: 'datetime' %}</span>
-      {% if ticket.channel != blank %}<span aria-hidden="true">·</span><span>{{ channel_label }}</span>{% endif %}
+      {% if ticket.channel != blank %}<span aria-hidden="true">·</span><span>{{ channel_label | raw_escape_string }}</span>{% endif %}
       <span aria-hidden="true">·</span>
-      <span>{% if entry_count == 1 %}{{ 'modules/support/ticket.one_entry' | t }}{% else %}{{ 'modules/support/ticket.entries' | t: count: entry_count }}{% endif %}</span>
+      <span>{% if entry_count == 1 %}{{ 'modules/support/ticket.one_entry' | t }}{% else %}{{ 'modules/support/ticket.entries' | t: count: entry_count | raw_escape_string }}{% endif %}</span>
       {% if ticket.merged_into_id %}<span class="pos-tag">{% render 'modules/support/icon', name: 'git-merge', size: 'sm' %}{{ 'modules/support/ticket.merged' | t }}</span>{% endif %}
       {% if ticket.follow_up_of_id %}<a href="/support-desk/tickets/{{ ticket.follow_up_of_id }}">{{ 'modules/support/ticket.follow_up_of' | t }}</a>{% endif %}
     </p>
@@ -82,7 +82,7 @@
           {% if data.cx_created %}{% render 'modules/support/ticket/cx_review_created', event: data.cx_created %}{% endif %}
         {% endif %}
         {% if data.earlier_messages > 0 %}
-          <p class="pos-support-thread-earlier"><a class="pos-button pos-button-small" href="/support-desk/tickets/{{ ticket.id }}?thread=all{% if neighbors.query != blank %}&amp;{{ neighbors.query }}{% endif %}#message-{{ data.messages.first.id }}">{{ 'modules/support/ticket.show_earlier' | t: count: data.earlier_messages }}</a></p>
+          <p class="pos-support-thread-earlier"><a class="pos-button pos-button-small" href="/support-desk/tickets/{{ ticket.id }}?thread=all{% if neighbors.query != blank %}&amp;{{ neighbors.query | raw_escape_string }}{% endif %}#message-{{ data.messages.first.id }}">{{ 'modules/support/ticket.show_earlier' | t: count: data.earlier_messages | raw_escape_string }}</a></p>
         {% endif %}
         {%- comment -%} a reply and the note sent with it (sent_with_id) are shown as one group {%- endcomment -%}
         {% assign grouped_id = '' %}
@@ -103,7 +103,7 @@
               assign group_by = group_author.name | default: group_author.first_name | default: group_author.email | default: ''
             -%}
             <div class="pos-support-sent-together" role="group" aria-labelledby="message-{{ message.id }}-together">
-              <p class="pos-support-sent-together-head" id="message-{{ message.id }}-together">{% render 'modules/support/icon', name: 'link', size: 'sm' %}<strong>{{ 'modules/support/ticket.sent_together' | t }}</strong>{% if group_by != blank %} {{ 'modules/support/ticket.sent_together_by' | t_escape: name: group_by }}{% endif %} · {% render 'modules/support/time', time: message.created_at, style: 'datetime' %}</p>
+              <p class="pos-support-sent-together-head" id="message-{{ message.id }}-together">{% render 'modules/support/icon', name: 'link', size: 'sm' %}<strong>{{ 'modules/support/ticket.sent_together' | t }}</strong>{% if group_by != blank %} {{ 'modules/support/ticket.sent_together_by' | t: name: group_by | raw_escape_string }}{% endif %} · {% render 'modules/support/time', time: message.created_at, style: 'datetime' %}</p>
               {% render 'modules/support/ticket/message', message: message, attachments: data.attachments_by_message[message.id], requester: data.requester, profiles: data.profiles %}
               {% render 'modules/support/ticket/message', message: next_message, attachments: data.attachments_by_message[next_message.id], requester: data.requester, profiles: data.profiles %}
             </div>

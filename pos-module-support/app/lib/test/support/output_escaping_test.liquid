@@ -1,0 +1,90 @@
+{% doc %}
+  @param {object} contract - The test contract object
+{% enddoc %}
+{% liquid
+  # CX-65 F1: customer names, review and survey text must stay text whatever the
+  # host's escape_output_instead_of_sanitize is. Each value is escaped exactly
+  # once with raw_escape_string, so the rendered HTML holds the escaped form and
+  # never the live markup, a broken-out attribute or a doubled escape.
+  assign break_out = '"><img src=x onerror=alert(1)>'
+  assign handler = 'x" onmouseover="alert(1)'
+  assign bold = '<b>bold</b>'
+  assign hostile = break_out | append: ' ' | append: handler | append: ' ' | append: bold
+
+  assign pages = {}
+
+  capture html
+    render 'modules/support/avatar', name: hostile, labelled: true, role: 'customer'
+  endcapture
+  assign pages.avatar = html
+
+  assign ticket = { "id": "1", "number": 1034, "priority": "p2" }
+  assign ticket.subject = hostile
+  assign organization = { "name": null }
+  assign organization.name = hostile
+  capture html
+    render 'modules/support/queue/row_markup', ticket: ticket, organization: organization, url: '/support-desk/tickets/1', requester_name: hostile, assignee_name: hostile
+  endcapture
+  assign pages.queue_row = html
+
+  assign topic = { "sentiment": "negative" }
+  assign topic.name = hostile
+  assign review = { "score": 2, "score_max": 5, "customer": { "name": null, "email": "a@example.com" }, "properties": { "inspection_type": null, "permit": null }, "topics": [] }
+  assign review.comment = hostile
+  assign review.customer.name = hostile
+  assign review.agency = hostile
+  assign review.inspector = hostile
+  assign review.properties.inspection_type = hostile
+  assign review.properties.permit = hostile
+  assign review.topics << topic
+  assign cx_message = { "id": "5" }
+  assign cx_message.event_payload = review
+  capture html
+    render 'modules/support/ticket/cx_review_card', message: cx_message
+  endcapture
+  assign pages.cx_review_card = html
+
+  assign answered = { "survey_score": 1 }
+  assign answered.survey_comment = hostile
+  assign answered.survey_name = hostile
+  capture html
+    render 'modules/support/ticket/survey_answer', ticket: answered
+  endcapture
+  assign pages.survey_answer = html
+
+  assign requester = { "id": "9", "emails": ["ann@example.com"] }
+  assign requester.name = hostile
+  assign message = { "id": "2", "author_type": "customer", "author_id": "9", "visibility": "public", "created_at": "2026-10-30T10:00:00Z", "body_text": "Hello" }
+  assign no_attachments = []
+  assign profiles = {}
+  capture html
+    render 'modules/support/ticket/message', message: message, attachments: no_attachments, requester: requester, profiles: profiles
+  endcapture
+  assign pages.customer_message = html
+
+  for entry in pages
+    assign name = entry[0]
+    assign page = entry[1]
+
+    assign live = false
+    if page contains '<img src=x' or page contains 'x" onmouseover' or page contains '<b>bold'
+      assign live = true
+    endif
+    assign field = name | append: ': hostile text is not live markup'
+    function contract = 'modules/tests/assertions/equal', contract: contract, given: live, expected: false, field_name: field
+
+    assign shown = false
+    if page contains '&lt;b&gt;bold&lt;/b&gt;' and page contains 'x&quot; onmouseover=&quot;alert(1)' and page contains '&quot;&gt;&lt;img src=x onerror=alert(1)&gt;'
+      assign shown = true
+    endif
+    assign field = name | append: ': hostile text shown escaped once'
+    function contract = 'modules/tests/assertions/equal', contract: contract, given: shown, expected: true, field_name: field
+
+    assign doubled = false
+    if page contains '&amp;lt;' or page contains '&amp;quot;'
+      assign doubled = true
+    endif
+    assign field = name | append: ': hostile text not escaped twice'
+    function contract = 'modules/tests/assertions/equal', contract: contract, given: doubled, expected: false, field_name: field
+  endfor
+%}

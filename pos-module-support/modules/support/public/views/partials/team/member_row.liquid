@@ -11,13 +11,13 @@
 {% if person %}
   {% function availability = 'modules/support/helpers/team/effective_availability', member: member, at: null %}
   <tr>
-    <td>{{ person.name | default: person.email }}<br><span class="pos-supplementary">{{ person.email }}{% if member.job_title != blank %} · {{ member.job_title }}{% endif %}</span></td>
+    <td>{{ person.name | default: person.email | raw_escape_string }}<br><span class="pos-supplementary">{{ person.email | raw_escape_string }}{% if member.job_title != blank %} · {{ member.job_title | raw_escape_string }}{% endif %}</span></td>
     <td>{{ 'modules/support/team.roles.' | append: member.role | t }}{% if member.on_duty_manager %} · {{ 'modules/support/team.on_duty' | t }}{% endif %}</td>
-    <td>{% if member.role == 'admin' %}{{ 'modules/support/settings.all_departments' | t }}{% elsif member.role == 'agent' and member.department_ids == blank %}<span class="pos-tag">{{ 'modules/support/team.no_departments' | t }}</span>{% else %}{% for d in departments %}{% if member.department_ids contains d.id %}<span class="pos-tag">{{ d.short_code | default: d.name }}</span> {% endif %}{% endfor %}{% endif %}</td>
+    <td>{% if member.role == 'admin' %}{{ 'modules/support/settings.all_departments' | t }}{% elsif member.role == 'agent' and member.department_ids == blank %}<span class="pos-tag">{{ 'modules/support/team.no_departments' | t }}</span>{% else %}{% for d in departments %}{% if member.department_ids contains d.id %}<span class="pos-tag">{{ d.short_code | default: d.name | raw_escape_string }}</span> {% endif %}{% endfor %}{% endif %}</td>
     <td>{{ 'modules/support/team.states.' | append: member.state | t }}</td>
-    <td>{% if member.state == 'active' %}<span class="pos-support-presence-dot pos-support-presence-{{ availability }}"></span> {{ 'modules/support/availability.' | append: availability | t }}{% endif %}</td>
-    <td>{{ source_key | t: default: other_source }}</td>
-    <td><a href="/support-desk/settings/team?tab={{ edit_tab }}&edit={{ member.id }}#tm-edit-section">{{ 'modules/support/settings.edit' | t }}</a> · <a href="/support-desk/settings/agents/{{ member.profile_id }}">{{ 'modules/support/team.alerts' | t }}</a></td>
+    <td>{% if member.state == 'active' %}<span class="pos-support-presence-dot pos-support-presence-{{ availability | raw_escape_string }}"></span> {{ 'modules/support/availability.' | append: availability | t }}{% endif %}</td>
+    <td>{{ source_key | t: default: other_source | raw_escape_string }}</td>
+    <td><a href="/support-desk/settings/team?tab={{ edit_tab | raw_escape_string }}&edit={{ member.id }}#tm-edit-section">{{ 'modules/support/settings.edit' | t }}</a> · <a href="/support-desk/settings/agents/{{ member.profile_id }}">{{ 'modules/support/team.alerts' | t }}</a></td>
   </tr>
 {% else %}
   {% comment %} the user behind this membership was deleted: listed so it can be disabled {% endcomment %}
@@ -27,7 +27,7 @@
     <td></td>
     <td>{{ 'modules/support/team.states.' | append: member.state | t }}</td>
     <td></td>
-    <td>{{ source_key | t: default: other_source }}</td>
-    <td><a href="/support-desk/settings/team?tab={{ edit_tab }}&edit={{ member.id }}#tm-edit-section">{{ 'modules/support/settings.edit' | t }}</a></td>
+    <td>{{ source_key | t: default: other_source | raw_escape_string }}</td>
+    <td><a href="/support-desk/settings/team?tab={{ edit_tab | raw_escape_string }}&edit={{ member.id }}#tm-edit-section">{{ 'modules/support/settings.edit' | t }}</a></td>
   </tr>
 {% endif %}

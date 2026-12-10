@@ -15,7 +15,7 @@
         {% for s in data.statuses %}
           <tr>
             <td>{% render 'modules/support/badges/status', status: s %}</td>
-            <td>{{ s.customer_label | default: '—' }}</td>
+            <td>{{ s.customer_label | default: '—' | raw_escape_string }}</td>
             <td>{{ 'modules/support/categories.' | append: s.category | t }}</td>
             <td>{% if s.active %}{{ 'modules/support/settings.active' | t }}{% else %}{{ 'modules/support/settings.inactive' | t }}{% endif %}</td>
             <td><a href="/support-desk/settings/statuses?edit={{ s.id }}">{{ 'modules/support/settings.edit' | t }}</a></td>
@@ -36,25 +36,25 @@
           <option value="keep_open" {% if data.settings.confirmation_mode == 'keep_open' %}selected{% endif %}>{{ 'modules/support/settings.keep_open' | t }}</option>
         </select>
       </fieldset>
-      <fieldset><label for="cf-days">{{ 'modules/support/settings.confirmation_wait_days' | t }}</label><input id="cf-days" type="number" min="1" max="28" name="confirmation_wait_days" value="{{ data.settings.confirmation_wait_days | default: 7 }}" required></fieldset>
+      <fieldset><label for="cf-days">{{ 'modules/support/settings.confirmation_wait_days' | t }}</label><input id="cf-days" type="number" min="1" max="28" name="confirmation_wait_days" value="{{ data.settings.confirmation_wait_days | default: 7 | raw_escape_string }}" required></fieldset>
       <button type="submit" class="pos-button pos-button-primary">{{ 'modules/support/settings.save' | t }}</button>
     </form>
   </section>
 
   <section class="pos-card pos-support-step">
-    <h2 class="pos-heading-3">{% if edit %}{{ 'modules/support/settings.edit' | t }}: {{ edit.label }}{% else %}{{ 'modules/support/settings.add_status' | t }}{% endif %}</h2>
+    <h2 class="pos-heading-3">{% if edit %}{{ 'modules/support/settings.edit' | t }}: {{ edit.label | raw_escape_string }}{% else %}{{ 'modules/support/settings.add_status' | t }}{% endif %}</h2>
     <form action="/support-desk/settings/save" method="post" class="pos-form pos-support-settings-form">
       <input type="hidden" name="authenticity_token" value="{{ context.authenticity_token }}">
       <input type="hidden" name="section" value="statuses">
       {% if edit %}<input type="hidden" name="id" value="{{ edit.id }}">{% else %}
         <fieldset><label for="st-key">{{ 'modules/support/settings.status_key' | t }}</label><input id="st-key" name="key" pattern="[a-z][a-z_]{1,19}" required></fieldset>
       {% endif %}
-      <fieldset><label for="st-label">{{ 'modules/support/settings.label' | t }}</label><input id="st-label" name="label" value="{{ edit.label }}" required></fieldset>
-      <fieldset><label for="st-customer">{{ 'modules/support/settings.customer_label' | t }}</label><input id="st-customer" name="customer_label" value="{{ edit.customer_label }}"></fieldset>
+      <fieldset><label for="st-label">{{ 'modules/support/settings.label' | t }}</label><input id="st-label" name="label" value="{{ edit.label | raw_escape_string }}" required></fieldset>
+      <fieldset><label for="st-customer">{{ 'modules/support/settings.customer_label' | t }}</label><input id="st-customer" name="customer_label" value="{{ edit.customer_label | raw_escape_string }}"></fieldset>
       <fieldset>
         <label for="st-category">{{ 'modules/support/settings.category' | t }}</label>
         <select id="st-category" name="category" {% if edit.system %}disabled{% endif %}>
-          {% for c in categories %}<option value="{{ c }}" {% if edit.category == c %}selected{% endif %}>{{ 'modules/support/categories.' | append: c | t }}</option>{% endfor %}
+          {% for c in categories %}<option value="{{ c | raw_escape_string }}" {% if edit.category == c %}selected{% endif %}>{{ 'modules/support/categories.' | append: c | t }}</option>{% endfor %}
         </select>
         <p class="pos-supplementary">{{ 'modules/support/settings.category_lock' | t }}</p>
       </fieldset>
@@ -62,10 +62,10 @@
         <legend>{{ 'modules/support/settings.status_icon' | t }}</legend>
         <label><input type="radio" name="icon" value="" {% if edit.icon == blank %}checked{% endif %}>{{ 'modules/support/settings.status_icon_default' | t }}</label>
         {% for name in data.status_icons.allowed %}
-          <label title="{{ name }}"><input type="radio" name="icon" value="{{ name }}" {% if edit.icon == name %}checked{% endif %}>{% render 'modules/support/icon', name: name, size: null %}<span class="pos-support-sr-only">{{ name | replace: '-', ' ' }}</span></label>
+          <label title="{{ name | raw_escape_string }}"><input type="radio" name="icon" value="{{ name | raw_escape_string }}" {% if edit.icon == name %}checked{% endif %}>{% render 'modules/support/icon', name: name, size: null %}<span class="pos-support-sr-only">{{ name | replace: '-', ' ' | raw_escape_string }}</span></label>
         {% endfor %}
       </fieldset>
-      <fieldset><label for="st-position">{{ 'modules/support/settings.position' | t }}</label><input id="st-position" type="number" name="position" value="{{ edit.position | default: 50 }}" min="1" max="99"></fieldset>
+      <fieldset><label for="st-position">{{ 'modules/support/settings.position' | t }}</label><input id="st-position" type="number" name="position" value="{{ edit.position | default: 50 | raw_escape_string }}" min="1" max="99"></fieldset>
       <fieldset><label><input type="checkbox" name="active" value="true" {% if edit == blank or edit.active %}checked{% endif %} {% if edit.system %}disabled{% endif %}> {{ 'modules/support/settings.active' | t }}</label>{% if edit.system %}<input type="hidden" name="active" value="true">{% endif %}</fieldset>
       <button type="submit" class="pos-button pos-button-primary">{{ 'modules/support/settings.save' | t }}</button>
     </form>

@@ -17,9 +17,9 @@
   if edit.is_default and names == blank
     assign used_line = 'modules/support/settings.used_by_fallback_only' | t
   elsif edit.is_default
-    assign used_line = 'modules/support/settings.used_by_default' | t_escape: names: names
+    assign used_line = 'modules/support/settings.used_by_default' | t: names: names
   elsif names != blank
-    assign used_line = 'modules/support/settings.used_by_list' | t_escape: names: names
+    assign used_line = 'modules/support/settings.used_by_list' | t: names: names
   else
     assign used_line = 'modules/support/settings.used_by_none' | t
   endif
@@ -45,10 +45,10 @@
   </nav>
   <div class="pos-support-page-head pos-support-sla-head">
     <div>
-      <h1 class="pos-heading-2">{{ edit.name }}{% if edit.is_default %} <span class="pos-tag">{{ 'modules/support/settings.default_badge' | t }}</span>{% endif %}</h1>
+      <h1 class="pos-heading-2">{{ edit.name | raw_escape_string }}{% if edit.is_default %} <span class="pos-tag">{{ 'modules/support/settings.default_badge' | t }}</span>{% endif %}</h1>
       <p class="pos-supplementary">
-        {{ used_line }}
-        {% if edit.organizations > 0 %}{{ 'modules/support/settings.used_by_organizations' | t: count: edit.organizations }}{% endif %}
+        {{ used_line | raw_escape_string }}
+        {% if edit.organizations > 0 %}{{ 'modules/support/settings.used_by_organizations' | t: count: edit.organizations | raw_escape_string }}{% endif %}
         {% if in_use %}{{ 'modules/support/settings.changes_apply' | t }}{% endif %}
         <a href="/support-desk/settings/departments">{{ 'modules/support/settings.manage_in_departments' | t }}</a>
       </p>
@@ -72,26 +72,26 @@
 
   <form action="/support-desk/settings/save" method="post" class="pos-form" data-support-sla-editor
     data-hint-none="{{ 'modules/support/settings.sla_hint.none' | t }}"
-    data-hint-equals="{{ 'modules/support/settings.sla_hint.equals' | t: text: '__TEXT__' }}"
-    data-hint-minutes="{{ 'modules/support/settings.sla_hint.minutes' | t: count: 999999 }}"
-    data-hint-hours-one="{{ 'modules/support/settings.sla_hint.hours.one' | t: count: 999999 }}"
-    data-hint-hours-other="{{ 'modules/support/settings.sla_hint.hours.other' | t: count: 999999 }}"
-    data-hint-working-days-one="{{ 'modules/support/settings.sla_hint.working_days.one' | t: count: 999999 }}"
-    data-hint-working-days-other="{{ 'modules/support/settings.sla_hint.working_days.other' | t: count: 999999 }}"
-    data-hint-days-one="{{ 'modules/support/settings.sla_hint.days.one' | t: count: 999999 }}"
-    data-hint-days-other="{{ 'modules/support/settings.sla_hint.days.other' | t: count: 999999 }}">
+    data-hint-equals="{{ 'modules/support/settings.sla_hint.equals' | t: text: '__TEXT__' | raw_escape_string }}"
+    data-hint-minutes="{{ 'modules/support/settings.sla_hint.minutes' | t: count: 999999 | raw_escape_string }}"
+    data-hint-hours-one="{{ 'modules/support/settings.sla_hint.hours.one' | t: count: 999999 | raw_escape_string }}"
+    data-hint-hours-other="{{ 'modules/support/settings.sla_hint.hours.other' | t: count: 999999 | raw_escape_string }}"
+    data-hint-working-days-one="{{ 'modules/support/settings.sla_hint.working_days.one' | t: count: 999999 | raw_escape_string }}"
+    data-hint-working-days-other="{{ 'modules/support/settings.sla_hint.working_days.other' | t: count: 999999 | raw_escape_string }}"
+    data-hint-days-one="{{ 'modules/support/settings.sla_hint.days.one' | t: count: 999999 | raw_escape_string }}"
+    data-hint-days-other="{{ 'modules/support/settings.sla_hint.days.other' | t: count: 999999 | raw_escape_string }}">
     <input type="hidden" name="authenticity_token" value="{{ context.authenticity_token }}">
     <input type="hidden" name="section" value="sla">
     <input type="hidden" name="id" value="{{ edit.id }}">
     <section class="pos-card pos-support-step">
-      <fieldset class="pos-support-settings-form"><label for="sla-name">{{ 'modules/support/settings.name' | t }}</label><input id="sla-name" name="name" value="{{ edit.name }}" maxlength="80" required></fieldset>
+      <fieldset class="pos-support-settings-form"><label for="sla-name">{{ 'modules/support/settings.name' | t }}</label><input id="sla-name" name="name" value="{{ edit.name | raw_escape_string }}" maxlength="80" required></fieldset>
     </section>
     <section class="pos-card pos-support-step" aria-labelledby="sla-targets-title">
       <div>
         <h2 class="pos-heading-3" id="sla-targets-title">{{ 'modules/support/settings.targets_title' | t }}</h2>
         <p class="pos-supplementary" id="sla-targets-help">
           {{ 'modules/support/settings.targets_blank' | t }}
-          <span data-support-sla-day-help="business" {% if day_minutes == 0 %}hidden{% endif %}>{{ day_parts[0] }}<span data-support-sla-day>{{ day_minutes }}</span>{{ day_parts[1] }}</span>
+          <span data-support-sla-day-help="business" {% if day_minutes == 0 %}hidden{% endif %}>{{ day_parts[0] | raw_escape_string }}<span data-support-sla-day>{{ day_minutes | raw_escape_string }}</span>{{ day_parts[1] | raw_escape_string }}</span>
           <span data-support-sla-day-help="none" {% if day_minutes > 0 %}hidden{% endif %}>{{ 'modules/support/settings.targets_no_hours' | t }}</span>
         </p>
       </div>
@@ -105,20 +105,20 @@
               {% assign mode = target.hours | default: 'business' %}
               {% assign p_label = p | upcase %}
               <tr>
-                <th scope="row">{{ p_label }}</th>
+                <th scope="row">{{ p_label | raw_escape_string }}</th>
                 {% for k in kinds %}
                   {% assign field = p | append: '_' | append: k %}
                   {% assign kind_label = 'modules/support/settings.target_' | append: k | t %}
                   {% function hint = 'modules/support/helpers/sla/duration_hint', minutes: target[k], mode: mode, day_minutes: day_minutes %}
                   <td>
-                    <label class="pos-support-sr-only" for="{{ field }}">{{ 'modules/support/settings.target_label' | t: priority: p_label, kind: kind_label }}</label>
-                    <span class="pos-support-sla-input"><input id="{{ field }}" type="number" min="1" max="525600" step="1" inputmode="numeric" name="{{ field }}" value="{{ target[k] }}" placeholder="—" aria-describedby="{{ field }}-hint" data-support-sla-target="{{ p }}"><span class="pos-support-sla-unit" aria-hidden="true">{{ 'modules/support/settings.min_unit' | t }}</span></span>
-                    <span class="pos-support-sla-hint" id="{{ field }}-hint">{{ hint }}</span>
+                    <label class="pos-support-sr-only" for="{{ field | raw_escape_string }}">{{ 'modules/support/settings.target_label' | t: priority: p_label, kind: kind_label | raw_escape_string }}</label>
+                    <span class="pos-support-sla-input"><input id="{{ field | raw_escape_string }}" type="number" min="1" max="525600" step="1" inputmode="numeric" name="{{ field | raw_escape_string }}" value="{{ target[k] | raw_escape_string }}" placeholder="—" aria-describedby="{{ field | raw_escape_string }}-hint" data-support-sla-target="{{ p | raw_escape_string }}"><span class="pos-support-sla-unit" aria-hidden="true">{{ 'modules/support/settings.min_unit' | t }}</span></span>
+                    <span class="pos-support-sla-hint" id="{{ field | raw_escape_string }}-hint">{{ hint | raw_escape_string }}</span>
                   </td>
                 {% endfor %}
                 {% assign mode_field = p | append: '_hours' %}
-                <td><label class="pos-support-sr-only" for="{{ mode_field }}">{{ p | upcase }} {{ 'modules/support/settings.clock' | t }}</label>
-                  <select id="{{ mode_field }}" name="{{ mode_field }}" data-support-sla-mode="{{ p }}"><option value="business" {% if mode != 'calendar' %}selected{% endif %}>{{ 'modules/support/settings.business' | t }}</option><option value="calendar" {% if mode == 'calendar' %}selected{% endif %}>{{ 'modules/support/settings.calendar' | t }}</option></select></td>
+                <td><label class="pos-support-sr-only" for="{{ mode_field | raw_escape_string }}">{{ p | upcase | raw_escape_string }} {{ 'modules/support/settings.clock' | t }}</label>
+                  <select id="{{ mode_field | raw_escape_string }}" name="{{ mode_field | raw_escape_string }}" data-support-sla-mode="{{ p | raw_escape_string }}"><option value="business" {% if mode != 'calendar' %}selected{% endif %}>{{ 'modules/support/settings.business' | t }}</option><option value="calendar" {% if mode == 'calendar' %}selected{% endif %}>{{ 'modules/support/settings.calendar' | t }}</option></select></td>
               </tr>
             {% endfor %}
           </tbody>
@@ -127,7 +127,7 @@
     </section>
     <section class="pos-card pos-support-step">
       <h2 class="pos-heading-3">{{ 'modules/support/settings.business_hours' | t }}</h2>
-      <fieldset class="pos-support-settings-form"><label for="sla-tz">{{ 'modules/support/settings.time_zone' | t }}</label><input id="sla-tz" name="tz" value="{{ hours.tz | default: 'UTC' }}" placeholder="America/Chicago"></fieldset>
+      <fieldset class="pos-support-settings-form"><label for="sla-tz">{{ 'modules/support/settings.time_zone' | t }}</label><input id="sla-tz" name="tz" value="{{ hours.tz | default: 'UTC' | raw_escape_string }}" placeholder="America/Chicago"></fieldset>
       <div class="pos-support-table-wrap">
         <table class="pos-support-table pos-support-matrix">
           <thead><tr><th scope="col">{{ 'modules/support/settings.day' | t }}</th><th scope="col">{{ 'modules/support/settings.opens' | t }}</th><th scope="col">{{ 'modules/support/settings.closes' | t }}</th></tr></thead>
@@ -136,8 +136,8 @@
               {% assign window = hours.days[day] %}
               <tr>
                 <th scope="row">{{ 'modules/support/settings.days.' | append: day | t }}</th>
-                <td><input type="time" name="{{ day }}_open" value="{{ window[0] }}" data-support-sla-open="{{ day }}" aria-label="{{ 'modules/support/settings.days.' | append: day | t }} {{ 'modules/support/settings.opens' | t }}"></td>
-                <td><input type="time" name="{{ day }}_close" value="{{ window[1] }}" data-support-sla-close="{{ day }}" aria-label="{{ 'modules/support/settings.days.' | append: day | t }} {{ 'modules/support/settings.closes' | t }}"></td>
+                <td><input type="time" name="{{ day | raw_escape_string }}_open" value="{{ window[0] | raw_escape_string }}" data-support-sla-open="{{ day | raw_escape_string }}" aria-label="{{ 'modules/support/settings.days.' | append: day | t }} {{ 'modules/support/settings.opens' | t }}"></td>
+                <td><input type="time" name="{{ day | raw_escape_string }}_close" value="{{ window[1] | raw_escape_string }}" data-support-sla-close="{{ day | raw_escape_string }}" aria-label="{{ 'modules/support/settings.days.' | append: day | t }} {{ 'modules/support/settings.closes' | t }}"></td>
               </tr>
             {% endfor %}
           </tbody>
@@ -152,7 +152,7 @@
     <section class="pos-card pos-support-step" aria-labelledby="sla-holidays-title">
       <h2 class="pos-heading-3" id="sla-holidays-title">{{ 'modules/support/settings.holidays_title' | t }}</h2>
       <p class="pos-supplementary">{{ 'modules/support/settings.holidays_help' | t }}</p>
-      <input type="hidden" name="holidays" value="{{ hours.holidays | join: ',' }}">
+      <input type="hidden" name="holidays" value="{{ hours.holidays | join: ',' | raw_escape_string }}">
       {% if hours.holidays.size > 0 %}
         <div class="pos-support-table-wrap">
           <table class="pos-support-table">
@@ -161,12 +161,12 @@
               {% for day in hours.holidays %}
                 {% assign holiday_label = hours.holiday_names[day] %}
                 <tr>
-                  <td>{{ day | to_date | strftime: '%a, %b %-d, %Y' }}</td>
+                  <td>{{ day | to_date | strftime: '%a, %b %-d, %Y' | raw_escape_string }}</td>
                   <td>
-                    <label class="pos-support-sr-only" for="holiday-name-{{ day }}">{{ 'modules/support/settings.holiday_name' | t }} {{ day }}</label>
-                    <input id="holiday-name-{{ day }}" name="holiday_name_{{ day }}" value="{{ holiday_label }}" maxlength="60">
+                    <label class="pos-support-sr-only" for="holiday-name-{{ day | raw_escape_string }}">{{ 'modules/support/settings.holiday_name' | t }} {{ day | raw_escape_string }}</label>
+                    <input id="holiday-name-{{ day | raw_escape_string }}" name="holiday_name_{{ day | raw_escape_string }}" value="{{ holiday_label | raw_escape_string }}" maxlength="60">
                   </td>
-                  <td><button type="submit" class="pos-button pos-button-small pos-button-ghost" name="remove_holiday" value="{{ day }}" formnovalidate aria-label="{{ 'modules/support/settings.holiday_remove' | t }} {{ day }}">{{ 'modules/support/settings.holiday_remove' | t }}</button></td>
+                  <td><button type="submit" class="pos-button pos-button-small pos-button-ghost" name="remove_holiday" value="{{ day | raw_escape_string }}" formnovalidate aria-label="{{ 'modules/support/settings.holiday_remove' | t }} {{ day | raw_escape_string }}">{{ 'modules/support/settings.holiday_remove' | t }}</button></td>
                 </tr>
               {% endfor %}
             </tbody>

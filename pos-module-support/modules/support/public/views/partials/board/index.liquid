@@ -8,30 +8,30 @@
 {% liquid
   assign groups = page_data.groups
 %}
-<div class="pos-support-queue" data-support-board data-support-group="{{ page_data.group }}" data-support-query="{{ page_data.query }}" data-support-departments="{{ page_data.live_departments }}" data-support-move-error="{{ 'modules/support/board.move_error' | t }}" data-support-moved="{{ 'modules/support/board.moved' | t }}" data-support-assigned="{{ 'modules/support/board.assigned' | t: name: '__NAME__' }}" data-support-unassigned="{{ 'modules/support/board.unassigned_done' | t }}" data-support-assign-error="{{ 'modules/support/board.assign_error' | t }}" data-support-assign-none="{{ 'modules/support/board.assign_none' | t }}" data-support-assign-change="{{ 'modules/support/board.assign_change' | t: name: '__NAME__' }}" data-support-assign-search="{{ 'modules/support/board.assign_search' | t }}" data-support-assign-empty="{{ 'modules/support/board.assign_empty' | t }}" data-support-undo="{{ 'modules/support/board.undo' | t }}" data-support-token="{{ context.authenticity_token }}">
+<div class="pos-support-queue" data-support-board data-support-group="{{ page_data.group | raw_escape_string }}" data-support-query="{{ page_data.query | raw_escape_string }}" data-support-departments="{{ page_data.live_departments | raw_escape_string }}" data-support-move-error="{{ 'modules/support/board.move_error' | t }}" data-support-moved="{{ 'modules/support/board.moved' | t }}" data-support-assigned="{{ 'modules/support/board.assigned' | t: name: '__NAME__' | raw_escape_string }}" data-support-unassigned="{{ 'modules/support/board.unassigned_done' | t }}" data-support-assign-error="{{ 'modules/support/board.assign_error' | t }}" data-support-assign-none="{{ 'modules/support/board.assign_none' | t }}" data-support-assign-change="{{ 'modules/support/board.assign_change' | t: name: '__NAME__' | raw_escape_string }}" data-support-assign-search="{{ 'modules/support/board.assign_search' | t }}" data-support-assign-empty="{{ 'modules/support/board.assign_empty' | t }}" data-support-undo="{{ 'modules/support/board.undo' | t }}" data-support-token="{{ context.authenticity_token }}">
   {% render 'modules/support/queue/head', page_data: page_data, member: member %}
 
   <div class="pos-support-board">
     {% for column in groups.groups %}
-      <section class="pos-support-column" data-group-key="{{ column.key }}"{% if column.status %} data-status-key="{{ column.status.key }}" data-category="{{ column.status.category }}"{% else %} data-priority="{{ column.priority }}"{% endif %} aria-labelledby="col-{{ column.key }}">
-        <h2 id="col-{{ column.key }}" class="pos-support-column-head">
+      <section class="pos-support-column" data-group-key="{{ column.key | raw_escape_string }}"{% if column.status %} data-status-key="{{ column.status.key | raw_escape_string }}" data-category="{{ column.status.category | raw_escape_string }}"{% else %} data-priority="{{ column.priority | raw_escape_string }}"{% endif %} aria-labelledby="col-{{ column.key | raw_escape_string }}">
+        <h2 id="col-{{ column.key | raw_escape_string }}" class="pos-support-column-head">
           {% if column.priority %}
             <span class="pos-support-column-title">{% render 'modules/support/badges/priority', priority: column.priority %} {{ 'modules/support/priorities.name_' | append: column.priority | t }}</span>
           {% else %}
             {% render 'modules/support/badges/status', status: column.status %}
           {% endif %}
-          <span class="pos-support-count" data-count>{{ column.total }}</span>
+          <span class="pos-support-count" data-count>{{ column.total | raw_escape_string }}</span>
         </h2>
         <div class="pos-support-column-cards" data-cards data-empty="{{ 'modules/support/board.empty_column' | t }}">{% for ticket in column.tickets %}{% render 'modules/support/board/card', ticket: ticket, lookup: groups.lookup %}{% endfor %}</div>
         {% if column.expanded and column.pages > 1 %}
           {% assign column_url = '/support-desk?' | append: page_data.query | append: '&layout=board&expand=' | append: column.key | append: '&lane_page=' %}
           <nav class="pos-support-lane-pager" aria-label="{{ 'modules/support/queue.pages' | t }}">
-            <span class="pos-support-tnum">{{ 'modules/support/queue.range' | t: first: column.first, last: column.last, total: column.total }}</span>
-            {% if column.page > 1 %}<a href="{{ column_url }}{{ column.page | minus: 1 }}" rel="prev">{{ 'modules/support/queue.previous' | t }}</a>{% endif %}
-            {% if column.page < column.pages %}<a href="{{ column_url }}{{ column.page | plus: 1 }}" rel="next">{{ 'modules/support/queue.next' | t }}</a>{% endif %}
+            <span class="pos-support-tnum">{{ 'modules/support/queue.range' | t: first: column.first, last: column.last, total: column.total | raw_escape_string }}</span>
+            {% if column.page > 1 %}<a href="{{ column_url | raw_escape_string }}{{ column.page | minus: 1 }}" rel="prev">{{ 'modules/support/queue.previous' | t }}</a>{% endif %}
+            {% if column.page < column.pages %}<a href="{{ column_url | raw_escape_string }}{{ column.page | plus: 1 }}" rel="next">{{ 'modules/support/queue.next' | t }}</a>{% endif %}
           </nav>
         {% elsif column.expanded == false and column.total > column.tickets.size %}
-          <a class="pos-button pos-button-small pos-button-ghost" href="/support-desk?{{ page_data.query }}&layout=board&expand={{ column.key }}&lane_page=1">{{ 'modules/support/board.show_more' | t: count: column.total }}</a>
+          <a class="pos-button pos-button-small pos-button-ghost" href="/support-desk?{{ page_data.query | raw_escape_string }}&layout=board&expand={{ column.key | raw_escape_string }}&lane_page=1">{{ 'modules/support/board.show_more' | t: count: column.total | raw_escape_string }}</a>
         {% endif %}
       </section>
     {% endfor %}

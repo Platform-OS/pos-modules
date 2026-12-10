@@ -21,19 +21,19 @@
 %}
 {% render 'modules/support/settings/nav', current: 'blocklist' %}
 <div class="pos-support-steps">
-  <h1 class="pos-heading-2">{{ 'modules/support/settings.sections.blocklist' | t }} <span class="pos-supplementary">{{ list.total_entries }}</span></h1>
+  <h1 class="pos-heading-2">{{ 'modules/support/settings.sections.blocklist' | t }} <span class="pos-supplementary">{{ list.total_entries | raw_escape_string }}</span></h1>
   <p class="pos-supplementary">{{ 'modules/support/blocklist.intro' | t }}</p>
 
   {% if confirm_pattern %}
     <section class="pos-card pos-support-step" role="alert">
-      <h2 class="pos-heading-3">{{ 'modules/support/blocklist.confirm_title' | t: domain: confirm_pattern }}</h2>
-      <p>{{ 'modules/support/blocklist.confirm_body' | t: domain: confirm_pattern }}</p>
+      <h2 class="pos-heading-3">{{ 'modules/support/blocklist.confirm_title' | t: domain: confirm_pattern | raw_escape_string }}</h2>
+      <p>{{ 'modules/support/blocklist.confirm_body' | t: domain: confirm_pattern | raw_escape_string }}</p>
       <form action="/support-desk/settings/blocklist" method="post" class="pos-support-actions">
         <input type="hidden" name="authenticity_token" value="{{ context.authenticity_token }}">
-        <input type="hidden" name="pattern" value="{{ confirm_pattern }}">
-        <input type="hidden" name="reason" value="{{ reason }}">
+        <input type="hidden" name="pattern" value="{{ confirm_pattern | raw_escape_string }}">
+        <input type="hidden" name="reason" value="{{ reason | raw_escape_string }}">
         <input type="hidden" name="confirm_free_mail" value="1">
-        <button type="submit" class="pos-button pos-button-primary">{{ 'modules/support/blocklist.confirm' | t: domain: confirm_pattern }}</button>
+        <button type="submit" class="pos-button pos-button-primary">{{ 'modules/support/blocklist.confirm' | t: domain: confirm_pattern | raw_escape_string }}</button>
         <a class="pos-button" href="/support-desk/settings/blocklist">{{ 'modules/support/blocklist.cancel' | t }}</a>
       </form>
     </section>
@@ -54,11 +54,11 @@
   </section>
 
   {% if rows.size > 0 or list.q != blank %}
-    <form action="{{ base }}" method="get" role="search" class="pos-support-inline-form pos-support-blocklist-search" data-support-blocklist-search>
+    <form action="{{ base | raw_escape_string }}" method="get" role="search" class="pos-support-inline-form pos-support-blocklist-search" data-support-blocklist-search>
       <label for="bl-search">{{ 'modules/support/blocklist.search' | t }}</label>
-      <input id="bl-search" type="search" name="q" value="{{ list.q }}" placeholder="{{ 'modules/support/blocklist.search_placeholder' | t }}" autocomplete="off">
+      <input id="bl-search" type="search" name="q" value="{{ list.q | raw_escape_string }}" placeholder="{{ 'modules/support/blocklist.search_placeholder' | t }}" autocomplete="off">
       <button type="submit" class="pos-button">{{ 'modules/support/blocklist.search_button' | t }}</button>
-      {% if list.q != blank %}<a href="{{ base }}">{{ 'modules/support/blocklist.clear_search' | t }}</a>{% endif %}
+      {% if list.q != blank %}<a href="{{ base | raw_escape_string }}">{{ 'modules/support/blocklist.clear_search' | t }}</a>{% endif %}
     </form>
   {% endif %}
 
@@ -77,23 +77,23 @@
         <tbody>
           {% for row in rows %}
             <tr>
-              <td>{{ row.pattern }} <span class="pos-tag">{{ 'modules/support/blocklist.kinds.' | append: row.kind | t }}</span></td>
+              <td>{{ row.pattern | raw_escape_string }} <span class="pos-tag">{{ 'modules/support/blocklist.kinds.' | append: row.kind | t }}</span></td>
               <td>
                 {% if row.source == 'spam_mark' and row.ticket_id != blank %}
                   <a href="/support-desk/tickets/{{ row.ticket_id }}">{{ 'modules/support/blocklist.from_spam' | t }}</a>
                 {% else %}
-                  {{ row.reason | default: '—' }}
+                  {{ row.reason | default: '—' | raw_escape_string }}
                 {% endif %}
               </td>
-              <td>{{ row.hits | default: 0 }}</td>
+              <td>{{ row.hits | default: 0 | raw_escape_string }}</td>
               <td>{% if row.last_hit_at != blank %}{% render 'modules/support/time', time: row.last_hit_at, style: 'relative' %}{% else %}—{% endif %}</td>
               <td>
                 <form action="/support-desk/settings/blocklist" method="post">
                   <input type="hidden" name="authenticity_token" value="{{ context.authenticity_token }}">
                   <input type="hidden" name="remove_id" value="{{ row.id }}">
-                  <input type="hidden" name="page" value="{{ list.page }}">
-                  <input type="hidden" name="q" value="{{ list.q }}">
-                  <button type="submit" class="pos-button pos-button-small" aria-label="{{ 'modules/support/blocklist.unblock' | t }} {{ row.pattern }}">{{ 'modules/support/blocklist.unblock' | t }}</button>
+                  <input type="hidden" name="page" value="{{ list.page | raw_escape_string }}">
+                  <input type="hidden" name="q" value="{{ list.q | raw_escape_string }}">
+                  <button type="submit" class="pos-button pos-button-small" aria-label="{{ 'modules/support/blocklist.unblock' | t }} {{ row.pattern | raw_escape_string }}">{{ 'modules/support/blocklist.unblock' | t }}</button>
                 </form>
               </td>
             </tr>
@@ -102,20 +102,20 @@
       </table>
     </div>
     <div class="pos-support-pagination" data-support-blocklist-pagination>
-      <span class="pos-support-tnum" data-support-blocklist-showing>{{ 'modules/support/blocklist.showing' | t: from: list.from, to: list.to, total: list.total_entries }}</span>
+      <span class="pos-support-tnum" data-support-blocklist-showing>{{ 'modules/support/blocklist.showing' | t: from: list.from, to: list.to, total: list.total_entries | raw_escape_string }}</span>
       {% if list.total_pages > 1 %}
         <nav class="pos-support-pagination-links" aria-label="{{ 'modules/support/blocklist.pages' | t }}">
           {% if list.page > 1 %}
-            <a class="pos-button pos-button-small" href="{{ base }}?page={{ previous_page }}{{ q_suffix }}" rel="prev">{{ 'modules/support/blocklist.previous' | t }}</a>
+            <a class="pos-button pos-button-small" href="{{ base | raw_escape_string }}?page={{ previous_page | raw_escape_string }}{{ q_suffix | raw_escape_string }}" rel="prev">{{ 'modules/support/blocklist.previous' | t }}</a>
           {% endif %}
           {% assign gap = false %}
           {% for n in (1..list.total_pages) %}
             {% if n == 1 or n == list.total_pages or n >= window_from and n <= window_to %}
               {% assign gap = false %}
               {% if n == list.page %}
-                <span class="pos-button pos-button-small" aria-current="page"><span class="pos-support-sr-only">{{ 'modules/support/blocklist.page' | t }} </span>{{ n }}</span>
+                <span class="pos-button pos-button-small" aria-current="page"><span class="pos-support-sr-only">{{ 'modules/support/blocklist.page' | t }} </span>{{ n | raw_escape_string }}</span>
               {% else %}
-                <a class="pos-button pos-button-small pos-button-ghost" href="{{ base }}?page={{ n }}{{ q_suffix }}"><span class="pos-support-sr-only">{{ 'modules/support/blocklist.page' | t }} </span>{{ n }}</a>
+                <a class="pos-button pos-button-small pos-button-ghost" href="{{ base | raw_escape_string }}?page={{ n | raw_escape_string }}{{ q_suffix | raw_escape_string }}"><span class="pos-support-sr-only">{{ 'modules/support/blocklist.page' | t }} </span>{{ n | raw_escape_string }}</a>
               {% endif %}
             {% elsif gap == false %}
               {% assign gap = true %}
@@ -123,7 +123,7 @@
             {% endif %}
           {% endfor %}
           {% if list.page < list.total_pages %}
-            <a class="pos-button pos-button-small" href="{{ base }}?page={{ next_page }}{{ q_suffix }}" rel="next">{{ 'modules/support/blocklist.next' | t }}</a>
+            <a class="pos-button pos-button-small" href="{{ base | raw_escape_string }}?page={{ next_page | raw_escape_string }}{{ q_suffix | raw_escape_string }}" rel="next">{{ 'modules/support/blocklist.next' | t }}</a>
           {% endif %}
         </nav>
       {% endif %}

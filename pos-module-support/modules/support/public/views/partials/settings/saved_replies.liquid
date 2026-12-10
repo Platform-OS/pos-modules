@@ -19,26 +19,26 @@
 <div class="pos-support-steps">
   <div class="pos-support-page-head">
     <h1 class="pos-heading-2">{{ 'modules/support/settings.sections.saved_replies' | t }}</h1>
-    <a id="sr-new" class="pos-button pos-button-primary" href="{{ new_url }}">{% render 'modules/support/icon', name: 'plus', size: 'sm' %}{{ 'modules/support/settings.saved_replies.new' | t }}</a>
+    <a id="sr-new" class="pos-button pos-button-primary" href="{{ new_url | raw_escape_string }}">{% render 'modules/support/icon', name: 'plus', size: 'sm' %}{{ 'modules/support/settings.saved_replies.new' | t }}</a>
   </div>
   {% if data.total > 0 %}
     <form class="pos-support-toolbar pos-form" method="get" action="/support-desk/settings/saved-replies" role="search" aria-label="{{ 'modules/support/settings.saved_replies.search' | t }}">
       <div class="pos-support-search">
         {% render 'modules/support/icon', name: 'search', size: null %}
         <label for="sr-q" class="pos-support-sr-only">{{ 'modules/support/settings.saved_replies.search' | t }}</label>
-        <input type="search" id="sr-q" name="q" value="{{ data.q }}" placeholder="{{ 'modules/support/settings.saved_replies.search_placeholder' | t }}" autocomplete="off">
+        <input type="search" id="sr-q" name="q" value="{{ data.q | raw_escape_string }}" placeholder="{{ 'modules/support/settings.saved_replies.search_placeholder' | t }}" autocomplete="off">
       </div>
       <label for="sr-filter-department" class="pos-support-sr-only">{{ 'modules/support/queue.department' | t }}</label>
       <select id="sr-filter-department" name="department">
         <option value="">{{ 'modules/support/settings.saved_replies.any_department' | t }}</option>
         <option value="shared" {% if data.department == 'shared' %}selected{% endif %}>{{ 'modules/support/settings.all_departments' | t }}</option>
-        {% for d in data.departments %}<option value="{{ d.id }}" {% if data.department == d.id %}selected{% endif %}>{{ d.name }}</option>{% endfor %}
+        {% for d in data.departments %}<option value="{{ d.id }}" {% if data.department == d.id %}selected{% endif %}>{{ d.name | raw_escape_string }}</option>{% endfor %}
       </select>
-      <div hidden data-support-options-for="sr-filter-department">{% for d in data.departments %}<span data-value="{{ d.id }}">{% render 'modules/support/badges/department', department: d, variant: null %} {{ d.name }}</span>{% endfor %}</div>
+      <div hidden data-support-options-for="sr-filter-department">{% for d in data.departments %}<span data-value="{{ d.id }}">{% render 'modules/support/badges/department', department: d, variant: null %} {{ d.name | raw_escape_string }}</span>{% endfor %}</div>
       <button type="submit" class="pos-button">{{ 'modules/support/settings.saved_replies.filter' | t }}</button>
-      {% if filtered %}<a class="pos-button pos-button-ghost" href="{{ list_url }}">{{ 'modules/support/settings.saved_replies.clear' | t }}</a>{% endif %}
+      {% if filtered %}<a class="pos-button pos-button-ghost" href="{{ list_url | raw_escape_string }}">{{ 'modules/support/settings.saved_replies.clear' | t }}</a>{% endif %}
     </form>
-    {% if filtered %}<p class="pos-supplementary" role="status">{{ 'modules/support/settings.saved_replies.count' | t: shown: data.saved_replies.size, total: data.total }}</p>{% endif %}
+    {% if filtered %}<p class="pos-supplementary" role="status">{{ 'modules/support/settings.saved_replies.count' | t: shown: data.saved_replies.size, total: data.total | raw_escape_string }}</p>{% endif %}
   {% endif %}
 
   {% if data.saved_replies.size > 0 %}
@@ -58,14 +58,14 @@
               assign edit_pair = 'edit=' | append: r.id
               function edit_url = 'modules/support/helpers/saved_replies_url', q: data.q, department: data.department, extra: edit_pair, anchor: null
             %}
-            <tr id="sr-row-{{ r.id }}" class="pos-support-saved-reply-row{% if row_state %} pos-support-row-{{ row_state }}{% endif %}" data-support-drawer-row{% if row_state == 'editing' %} aria-current="true"{% endif %}>
+            <tr id="sr-row-{{ r.id }}" class="pos-support-saved-reply-row{% if row_state %} pos-support-row-{{ row_state | raw_escape_string }}{% endif %}" data-support-drawer-row{% if row_state == 'editing' %} aria-current="true"{% endif %}>
               <td>
-                {{ r.title }}
+                {{ r.title | raw_escape_string }}
                 {% if row_state == 'editing' %}<span class="pos-support-badge pos-support-badge-editing" data-support-drawer-badge>{{ 'modules/support/settings.saved_replies.editing' | t }}</span>{% endif %}
                 {% if row_state == 'saved' %}<span class="pos-support-badge pos-support-badge-saved">{% render 'modules/support/icon', name: 'check', size: 'sm' %}{{ 'modules/support/settings.saved_replies.saved' | t }}</span>{% endif %}
               </td>
-              <td>{% if reply_department %}{% render 'modules/support/badges/department', department: reply_department, variant: null %} {{ reply_department.name }}{% else %}{{ 'modules/support/settings.all_departments' | t }}{% endif %}</td>
-              <td class="pos-support-cell-action"><a id="sr-edit-{{ r.id }}" class="pos-support-row-action" href="{{ edit_url }}" data-support-row-focus>{{ 'modules/support/settings.edit' | t }}<span class="pos-support-sr-only">: {{ r.title }}</span></a></td>
+              <td>{% if reply_department %}{% render 'modules/support/badges/department', department: reply_department, variant: null %} {{ reply_department.name | raw_escape_string }}{% else %}{{ 'modules/support/settings.all_departments' | t }}{% endif %}</td>
+              <td class="pos-support-cell-action"><a id="sr-edit-{{ r.id }}" class="pos-support-row-action" href="{{ edit_url | raw_escape_string }}" data-support-row-focus>{{ 'modules/support/settings.edit' | t }}<span class="pos-support-sr-only">: {{ r.title | raw_escape_string }}</span></a></td>
             </tr>
           {% endfor %}
         </tbody>

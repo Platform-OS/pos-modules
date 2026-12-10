@@ -88,6 +88,13 @@ if ! node ./tests/check-docs.mjs; then
   FAIL=1
 fi
 
+# 8. Output escaping (CX-65 F1): every {{ }} in views is escaped with
+#    raw_escape_string (or is a known-safe value), so the desk is safe whatever
+#    the host's escape_output_instead_of_sanitize setting is.
+if ! node ./tests/check-escaping.mjs; then
+  FAIL=1
+fi
+
 if [ "$FAIL" -ne 0 ]; then
   exit 1
 fi

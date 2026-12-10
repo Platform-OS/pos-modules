@@ -29,7 +29,7 @@
   endif
 %}
 <div class="pos-support-steps" data-support-save-error="{{ 'modules/support/ticket.not_saved' | t }}">
-  <h1 class="pos-heading-2">{% if heading != blank %}{{ heading }}{% else %}{{ 'modules/support/profile.title' | t }}{% endif %}</h1>
+  <h1 class="pos-heading-2">{% if heading != blank %}{{ heading | raw_escape_string }}{% else %}{{ 'modules/support/profile.title' | t }}{% endif %}</h1>
 
   {% if editable %}
     <section class="pos-card pos-support-step" aria-labelledby="pos-support-availability">
@@ -37,11 +37,11 @@
       <div class="pos-support-segmented" role="group" aria-label="{{ 'modules/support/profile.availability' | t }}">
         {% assign states = "available,away,off" | split: ',' %}
         {% for state in states %}
-          <form action="{{ action }}" method="post" data-support-availability-form>
+          <form action="{{ action | raw_escape_string }}" method="post" data-support-availability-form>
             <input type="hidden" name="authenticity_token" value="{{ context.authenticity_token }}">
             <input type="hidden" name="change" value="availability">
-            <input type="hidden" name="value" value="{{ state }}">
-            <button type="submit" aria-pressed="{% if member.availability == state %}true{% else %}false{% endif %}"><span class="pos-support-presence-dot pos-support-presence-{{ state }}"></span>{{ 'modules/support/availability.' | append: state | t }}</button>
+            <input type="hidden" name="value" value="{{ state | raw_escape_string }}">
+            <button type="submit" aria-pressed="{% if member.availability == state %}true{% else %}false{% endif %}"><span class="pos-support-presence-dot pos-support-presence-{{ state | raw_escape_string }}"></span>{{ 'modules/support/availability.' | append: state | t }}</button>
           </form>
         {% endfor %}
       </div>
@@ -57,13 +57,13 @@
     %}
     <section class="pos-card pos-support-step" aria-labelledby="pos-support-appearance">
       <h2 id="pos-support-appearance" class="pos-heading-3">{{ 'modules/support/profile.appearance' | t }}</h2>
-      <p class="pos-supplementary" id="pos-support-appearance-help">{{ 'modules/support/profile.appearance_help' | t: mode: desk_mode }}</p>
+      <p class="pos-supplementary" id="pos-support-appearance-help">{{ 'modules/support/profile.appearance_help' | t: mode: desk_mode | raw_escape_string }}</p>
       <div class="pos-support-segmented" role="group" aria-labelledby="pos-support-appearance" aria-describedby="pos-support-appearance-help">
         {% for mode in appearances %}
-          <form action="{{ action }}" method="post">
+          <form action="{{ action | raw_escape_string }}" method="post">
             <input type="hidden" name="authenticity_token" value="{{ context.authenticity_token }}">
             <input type="hidden" name="change" value="appearance">
-            <input type="hidden" name="value" value="{{ mode }}">
+            <input type="hidden" name="value" value="{{ mode | raw_escape_string }}">
             <button type="submit" aria-pressed="{% if my_appearance == mode %}true{% else %}false{% endif %}">{{ 'modules/support/profile.appearance_' | append: mode | t }}</button>
           </form>
         {% endfor %}
@@ -74,7 +74,7 @@
       <h2 id="pos-support-pause" class="pos-heading-3">{{ 'modules/support/profile.pause' | t }}</h2>
       {% if paused %}
         <p class="pos-support-callout pos-support-callout-warning">{% render 'modules/support/icon', name: 'circle-pause', size: null %}<span>{% if paused_indefinitely %}{{ 'modules/support/profile.paused_indefinitely' | t }}{% else %}{{ 'modules/support/profile.paused_until_label' | t }} {% render 'modules/support/time', time: paused_until, style: 'datetime' %}{% endif %}</span></p>
-        <form action="{{ action }}" method="post">
+        <form action="{{ action | raw_escape_string }}" method="post">
           <input type="hidden" name="authenticity_token" value="{{ context.authenticity_token }}">
           <input type="hidden" name="change" value="resume">
           <button type="submit" class="pos-button pos-button-primary">{{ 'modules/support/profile.resume' | t }}</button>
@@ -84,10 +84,10 @@
         <div class="pos-support-segmented">
           {% assign options = "hour,tomorrow,forever" | split: ',' %}
           {% for option in options %}
-            <form action="{{ action }}" method="post">
+            <form action="{{ action | raw_escape_string }}" method="post">
               <input type="hidden" name="authenticity_token" value="{{ context.authenticity_token }}">
               <input type="hidden" name="change" value="pause">
-              <input type="hidden" name="option" value="{{ option }}">
+              <input type="hidden" name="option" value="{{ option | raw_escape_string }}">
               <button type="submit">{{ 'modules/support/profile.pause_' | append: option | t }}</button>
             </form>
           {% endfor %}
@@ -102,7 +102,7 @@
       {% render 'modules/push_notifications/toggle' %}
       <button type="button" class="pos-button pos-support-step-action" data-support-install hidden>{% render 'modules/support/icon', name: 'download', size: 'sm' %}{{ 'modules/support/pwa.install' | t }}</button>
       {% if subscriptions.size > 0 %}
-        <form action="{{ action }}" method="post">
+        <form action="{{ action | raw_escape_string }}" method="post">
           <input type="hidden" name="authenticity_token" value="{{ context.authenticity_token }}">
           <input type="hidden" name="change" value="test_push">
           <button type="submit" class="pos-button">{% render 'modules/support/icon', name: 'bell', size: 'sm' %}{{ 'modules/support/profile.test_push' | t }}</button>
@@ -121,7 +121,7 @@
           {% for event_key in events %}
             {% assign label = 'modules/support/profile.events.' | append: event_key | t %}
             <tr>
-              <th scope="row">{{ label }}</th>
+              <th scope="row">{{ label | raw_escape_string }}</th>
               {% for channel in channels %}
                 {% liquid
                   assign entry = prefs[event_key] | default: {}
@@ -136,16 +136,16 @@
                 %}
                 <td>
                   {% if editable %}
-                    <form action="{{ action }}" method="post" data-support-switch-form>
+                    <form action="{{ action | raw_escape_string }}" method="post" data-support-switch-form>
                       <input type="hidden" name="authenticity_token" value="{{ context.authenticity_token }}">
                       <input type="hidden" name="change" value="pref">
-                      <input type="hidden" name="event_key" value="{{ event_key }}">
-                      <input type="hidden" name="channel" value="{{ channel }}">
-                      <input type="hidden" name="value" value="{{ next_value }}">
-                      <button type="submit" class="pos-support-switch" role="switch" aria-checked="{{ on }}" aria-label="{{ label }} – {{ channel }}"><span aria-hidden="true"></span></button>
+                      <input type="hidden" name="event_key" value="{{ event_key | raw_escape_string }}">
+                      <input type="hidden" name="channel" value="{{ channel | raw_escape_string }}">
+                      <input type="hidden" name="value" value="{{ next_value | raw_escape_string }}">
+                      <button type="submit" class="pos-support-switch" role="switch" aria-checked="{{ on | raw_escape_string }}" aria-label="{{ label | raw_escape_string }} – {{ channel | raw_escape_string }}"><span aria-hidden="true"></span></button>
                     </form>
                   {% else %}
-                    <span class="pos-support-switch" role="img" aria-label="{% if on %}{{ 'modules/support/profile.on' | t }}{% else %}{{ 'modules/support/profile.off' | t }}{% endif %}" data-on="{{ on }}"><span aria-hidden="true"></span></span>
+                    <span class="pos-support-switch" role="img" aria-label="{% if on %}{{ 'modules/support/profile.on' | t }}{% else %}{{ 'modules/support/profile.off' | t }}{% endif %}" data-on="{{ on | raw_escape_string }}"><span aria-hidden="true"></span></span>
                   {% endif %}
                 </td>
               {% endfor %}
@@ -154,7 +154,7 @@
         </tbody>
       </table>
     </div>
-    <form action="{{ action }}" method="post">
+    <form action="{{ action | raw_escape_string }}" method="post">
       <input type="hidden" name="authenticity_token" value="{{ context.authenticity_token }}">
       <input type="hidden" name="change" value="reset">
       <button type="submit" class="pos-button">{% if editable %}{{ 'modules/support/profile.reset' | t }}{% else %}{{ 'modules/support/profile.reset_admin' | t }}{% endif %}</button>

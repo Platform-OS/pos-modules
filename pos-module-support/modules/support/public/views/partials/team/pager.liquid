@@ -18,30 +18,30 @@
   endfor
 %}
 <div class="pos-support-pagination pos-support-team-pager">
-  <p class="pos-support-tnum" data-support-team-range>{{ 'modules/support/team.showing' | t }} <strong>{{ 'modules/support/queue.range' | t: first: list.first, last: list.last, total: list.total }}</strong></p>
+  <p class="pos-support-tnum" data-support-team-range>{{ 'modules/support/team.showing' | t }} <strong>{{ 'modules/support/queue.range' | t: first: list.first, last: list.last, total: list.total | raw_escape_string }}</strong></p>
   <form method="get" action="/support-desk/settings/team" class="pos-support-team-per pos-form" data-support-submit-on-change>
-    <input type="hidden" name="tab" value="{{ data.tab }}">
-    {% if data.q != blank %}<input type="hidden" name="q" value="{{ data.q }}">{% endif %}
-    {% if data.role != blank %}<input type="hidden" name="role" value="{{ data.role }}">{% endif %}
-    {% if data.tab == 'invitations' and data.status != 'all' %}<input type="hidden" name="status" value="{{ data.status }}">{% endif %}
+    <input type="hidden" name="tab" value="{{ data.tab | raw_escape_string }}">
+    {% if data.q != blank %}<input type="hidden" name="q" value="{{ data.q | raw_escape_string }}">{% endif %}
+    {% if data.role != blank %}<input type="hidden" name="role" value="{{ data.role | raw_escape_string }}">{% endif %}
+    {% if data.tab == 'invitations' and data.status != 'all' %}<input type="hidden" name="status" value="{{ data.status | raw_escape_string }}">{% endif %}
     <label for="tm-per">{{ 'modules/support/team.rows_per_page' | t }}</label>
-    <select id="tm-per" name="per">{% for size in sizes %}{% assign size_number = size | plus: 0 %}<option value="{{ size }}" {% if data.per == size_number %}selected{% endif %}>{{ size }}</option>{% endfor %}</select>
+    <select id="tm-per" name="per">{% for size in sizes %}{% assign size_number = size | plus: 0 %}<option value="{{ size | raw_escape_string }}" {% if data.per == size_number %}selected{% endif %}>{{ size | raw_escape_string }}</option>{% endfor %}</select>
     <noscript><button type="submit" class="pos-button pos-button-small">{{ 'modules/support/team.apply' | t }}</button></noscript>
   </form>
   {% if list.pages > 1 %}
     <nav class="pos-support-team-pages" aria-label="{{ 'modules/support/team.pages' | t }}">
       {% if list.page > 1 %}
-        <a href="{{ base }}&page={{ before }}" rel="prev" aria-label="{{ 'modules/support/team.previous_page' | t }}">{% render 'modules/support/icon', name: 'chevron-left', size: null %}</a>
+        <a href="{{ base | raw_escape_string }}&page={{ before | raw_escape_string }}" rel="prev" aria-label="{{ 'modules/support/team.previous_page' | t }}">{% render 'modules/support/icon', name: 'chevron-left', size: null %}</a>
       {% endif %}
       {% assign last_shown = 0 %}
       {% for n in wanted %}
         {% assign gap = n | minus: last_shown %}
         {% if gap > 1 %}<span class="pos-support-team-gap" aria-hidden="true">…</span>{% endif %}
-        <a href="{{ base }}&page={{ n }}" {% if n == list.page %}aria-current="page"{% endif %} aria-label="{{ 'modules/support/team.page_n' | t: page: n }}">{{ n }}</a>
+        <a href="{{ base | raw_escape_string }}&page={{ n | raw_escape_string }}" {% if n == list.page %}aria-current="page"{% endif %} aria-label="{{ 'modules/support/team.page_n' | t: page: n | raw_escape_string }}">{{ n | raw_escape_string }}</a>
         {% assign last_shown = n %}
       {% endfor %}
       {% if list.page < list.pages %}
-        <a href="{{ base }}&page={{ after }}" rel="next" aria-label="{{ 'modules/support/team.next_page' | t }}">{% render 'modules/support/icon', name: 'chevron-right', size: null %}</a>
+        <a href="{{ base | raw_escape_string }}&page={{ after | raw_escape_string }}" rel="next" aria-label="{{ 'modules/support/team.next_page' | t }}">{% render 'modules/support/icon', name: 'chevron-right', size: null %}</a>
       {% endif %}
     </nav>
   {% endif %}

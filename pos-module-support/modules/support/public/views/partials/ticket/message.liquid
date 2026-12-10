@@ -41,15 +41,15 @@
   endif
 %}
 {% if is_automatic_email %}
-  <article class="{{ css }}" id="message-{{ message.id }}" aria-labelledby="message-{{ message.id }}-summary"{% if message.event_payload.kind == 'survey' %} data-support-survey-sent{% endif %}>
+  <article class="{{ css | raw_escape_string }}" id="message-{{ message.id }}" aria-labelledby="message-{{ message.id }}-summary"{% if message.event_payload.kind == 'survey' %} data-support-survey-sent{% endif %}>
     {% render 'modules/support/avatar', name: author, email: null, size: 'md', labelled: false, role: 'system', profile_id: null, presence: false %}
     <details class="pos-support-system">
-      <summary id="message-{{ message.id }}-summary"><strong>{{ author }}</strong> · {% if message.event_payload.kind == 'survey' %}{{ 'modules/support/surveys.sent_line' | t_escape: name: message.event_payload.survey_name, email: message.event_payload.recipient }} · {% endif %}{{ 'modules/support/ticket.delivery_' | append: message.delivery_state | t }} · {% render 'modules/support/time', time: message.created_at, style: 'relative' %} <span class="pos-support-muted">{{ 'modules/support/ticket.show' | t }}</span></summary>
+      <summary id="message-{{ message.id }}-summary"><strong>{{ author | raw_escape_string }}</strong> · {% if message.event_payload.kind == 'survey' %}{{ 'modules/support/surveys.sent_line' | t: name: message.event_payload.survey_name, email: message.event_payload.recipient | raw_escape_string }} · {% endif %}{{ 'modules/support/ticket.delivery_' | append: message.delivery_state | t }} · {% render 'modules/support/time', time: message.created_at, style: 'relative' %} <span class="pos-support-muted">{{ 'modules/support/ticket.show' | t }}</span></summary>
       {% render 'modules/support/ticket/message_card', message: message, attachments: attachments, author: author, author_email: author_email, is_note: is_note %}
     </details>
   </article>
 {% else %}
-  <article class="{{ css }}" id="message-{{ message.id }}" aria-labelledby="message-{{ message.id }}-author">
+  <article class="{{ css | raw_escape_string }}" id="message-{{ message.id }}" aria-labelledby="message-{{ message.id }}-author">
     {% if message.author_type == 'customer' %}
       {% render 'modules/support/avatar', name: author, email: author_email, size: 'md', labelled: false, role: 'customer', profile_id: null, presence: false %}
     {% elsif message.author_type == 'system' %}

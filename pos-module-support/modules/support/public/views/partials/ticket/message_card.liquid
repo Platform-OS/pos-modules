@@ -12,8 +12,8 @@
 {% endcapture -%}
 <div class="pos-support-message-card">
   <header class="pos-support-message-head">
-    <strong id="message-{{ message.id }}-author">{{ author }}</strong>
-    {% if author_email != blank and author_email != author %}<span class="pos-support-muted">{{ author_email }}</span>{% endif %}
+    <strong id="message-{{ message.id }}-author">{{ author | raw_escape_string }}</strong>
+    {% if author_email != blank and author_email != author %}<span class="pos-support-muted">{{ author_email | raw_escape_string }}</span>{% endif %}
     {% if is_note %}
       <span class="pos-support-message-meta">{% render 'modules/support/icon', name: 'lock', size: 'sm' %}{{ 'modules/support/ticket.internal_note' | t }}</span>
     {% elsif message.author_type == 'customer' %}
@@ -23,7 +23,7 @@
         <span class="pos-support-unverified" title="{{ 'modules/support/ticket.unverified_sender_hint' | t }}">{% render 'modules/support/icon', name: 'triangle-alert', size: 'sm' %}{{ 'modules/support/ticket.unverified_sender' | t }}</span>
       {% endif %}
     {% else %}
-      <span class="pos-support-message-meta pos-support-delivery pos-support-delivery-{{ message.delivery_state }}">{% render 'modules/support/icon', name: 'arrow-up-right', size: 'sm' %}{{ 'modules/support/ticket.delivery_' | append: message.delivery_state | t }}</span>
+      <span class="pos-support-message-meta pos-support-delivery pos-support-delivery-{{ message.delivery_state | raw_escape_string }}">{% render 'modules/support/icon', name: 'arrow-up-right', size: 'sm' %}{{ 'modules/support/ticket.delivery_' | append: message.delivery_state | t }}</span>
     {% endif %}
     {% render 'modules/support/time', time: message.created_at, style: 'datetime' %}
   </header>
@@ -33,7 +33,7 @@
       assign text = message.body_stripped | default: message.body_text | default: '' | replace_regex: '\r', ''
       assign lines = text | split: nl
     -%}
-    <div class="pos-support-message-body">{% for line in lines %}{{ line }}{% unless forloop.last %}<br>{% endunless %}{% endfor %}</div>
+    <div class="pos-support-message-body">{% for line in lines %}{{ line | raw_escape_string }}{% unless forloop.last %}<br>{% endunless %}{% endfor %}</div>
     {% if message.body_html != blank %}
       {%- liquid
         # inline (cid:) images were stored as links to the desk's attachment page,
@@ -69,14 +69,14 @@
       -%}
       <details class="pos-support-original">
         <summary>{{ 'modules/support/ticket.show_original' | t }}</summary>
-        <iframe class="pos-support-html-frame" sandbox="allow-popups" referrerpolicy="no-referrer" title="{{ 'modules/support/ticket.original_title' | t }}" srcdoc="<meta http-equiv=&quot;Content-Security-Policy&quot; content=&quot;{{ frame_policy }}&quot;><style>body{margin:0.75rem;font:14px/1.6 system-ui,-apple-system,'Segoe UI',sans-serif}</style><base target='_blank'>{{ original_html }}"></iframe>
+        <iframe class="pos-support-html-frame" sandbox="allow-popups" referrerpolicy="no-referrer" title="{{ 'modules/support/ticket.original_title' | t }}" srcdoc="<meta http-equiv=&quot;Content-Security-Policy&quot; content=&quot;{{ frame_policy | raw_escape_string }}&quot;><style>body{margin:0.75rem;font:14px/1.6 system-ui,-apple-system,'Segoe UI',sans-serif}</style><base target='_blank'>{{ original_html | raw_escape_string }}"></iframe>
       </details>
     {% elsif message.body_stripped != blank and message.body_text != blank and message.body_stripped != message.body_text %}
       {%- comment -%} a plain-text email: the quoted history cut from the body stays readable here {%- endcomment -%}
       {%- assign full_lines = message.body_text | replace_regex: '\r', '' | split: nl -%}
       <details class="pos-support-original">
         <summary>{{ 'modules/support/ticket.show_full_email' | t }}</summary>
-        <div class="pos-support-message-body pos-support-muted">{% for line in full_lines %}{{ line }}{% unless forloop.last %}<br>{% endunless %}{% endfor %}</div>
+        <div class="pos-support-message-body pos-support-muted">{% for line in full_lines %}{{ line | raw_escape_string }}{% unless forloop.last %}<br>{% endunless %}{% endfor %}</div>
       </details>
     {% endif %}
   {% else %}
@@ -84,7 +84,7 @@
   {% endif %}
   {% if message.delivery_state == 'failed' %}
     {% function delivery_error = 'modules/support/helpers/email/delivery_error', error: message.delivery_error %}
-    <p class="pos-support-error">{{ 'modules/support/ticket.not_delivered' | t }} {{ delivery_error }}</p>
+    <p class="pos-support-error">{{ 'modules/support/ticket.not_delivered' | t }} {{ delivery_error | raw_escape_string }}</p>
     {% unless attachments.size > 0 %}
       <form action="/support-desk/tickets/{{ message.ticket_id }}/update" method="post" class="pos-support-inline-form">
         <input type="hidden" name="authenticity_token" value="{{ context.authenticity_token }}">
@@ -103,9 +103,9 @@
           function size_label = 'modules/support/helpers/filesize', bytes: attachment.size
         %}
         {% if attachment.file.url == blank %}
-          <li class="pos-support-attachment-lost">{% render 'modules/support/icon', name: 'triangle-alert', size: 'sm' %}{{ attachment.filename }} <span>{{ size_label }} · {% if message.author_type == 'customer' %}{{ 'modules/support/ticket.attachment_not_stored' | t }}{% else %}{{ 'modules/support/ticket.own_attachment_not_stored' | t }}{% endif %}</span></li>
+          <li class="pos-support-attachment-lost">{% render 'modules/support/icon', name: 'triangle-alert', size: 'sm' %}{{ attachment.filename | raw_escape_string }} <span>{{ size_label | raw_escape_string }} · {% if message.author_type == 'customer' %}{{ 'modules/support/ticket.attachment_not_stored' | t }}{% else %}{{ 'modules/support/ticket.own_attachment_not_stored' | t }}{% endif %}</span></li>
         {% else %}
-          <li><a href="/support-desk/attachments/{{ attachment.id }}" rel="noopener">{% render 'modules/support/icon', name: 'paperclip', size: 'sm' %}{{ attachment.filename }} <span class="pos-support-muted">{{ size_label }}</span></a></li>
+          <li><a href="/support-desk/attachments/{{ attachment.id }}" rel="noopener">{% render 'modules/support/icon', name: 'paperclip', size: 'sm' %}{{ attachment.filename | raw_escape_string }} <span class="pos-support-muted">{{ size_label | raw_escape_string }}</span></a></li>
         {% endif %}
       {% endfor %}
     </ul>

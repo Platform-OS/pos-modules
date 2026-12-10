@@ -19,7 +19,7 @@
     assign at_risk = true
   endif
 %}
-<article class="pos-support-card{% if ticket.sla_state == 'overdue' %} pos-support-card-overdue{% endif %}" draggable="true" data-ticket-id="{{ ticket.id }}" data-status-key="{{ status.key }}" data-priority="{{ ticket.priority }}" data-created="{{ created }}" aria-labelledby="card-{{ ticket.id }}">
+<article class="pos-support-card{% if ticket.sla_state == 'overdue' %} pos-support-card-overdue{% endif %}" draggable="true" data-ticket-id="{{ ticket.id }}" data-status-key="{{ status.key | raw_escape_string }}" data-priority="{{ ticket.priority | raw_escape_string }}" data-created="{{ created | raw_escape_string }}" aria-labelledby="card-{{ ticket.id }}">
   <span class="pos-support-card-grip" aria-hidden="true">{% render 'modules/support/icon', name: 'grip-vertical', size: null %}</span>
   <p class="pos-support-card-meta">
     {% render 'modules/support/badges/priority', priority: ticket.priority %}
@@ -30,10 +30,10 @@
       {% render 'modules/support/badges/sla', state: ticket.sla_state %}
     {% endif %}
   </p>
-  <h3 id="card-{{ ticket.id }}" class="pos-support-card-title"><a href="/support-desk/tickets/{{ ticket.id }}">{{ ticket.subject }}</a></h3>
+  <h3 id="card-{{ ticket.id }}" class="pos-support-card-title"><a href="/support-desk/tickets/{{ ticket.id }}">{{ ticket.subject | raw_escape_string }}</a></h3>
   <p class="pos-support-card-meta">
     {% render 'modules/support/badges/department', department: department, variant: null %}
-    <span class="pos-support-card-requester">{{ requester.name | default: requester.emails.first }}</span>
+    <span class="pos-support-card-requester">{{ requester.name | default: requester.emails.first | raw_escape_string }}</span>
     {%- if assignee -%}
       {%- comment -%} the avatar inside is hidden, so its availability dot goes into the button's name {%- endcomment -%}
       {%- function card_roles = 'modules/support/helpers/member_roles' -%}
@@ -45,11 +45,11 @@
         {%- assign spoken_state = 'modules/support/availability.spoken' | t: state: state -%}
         {%- assign spoken_name = assignee_name | append: ' ' | append: spoken_state -%}
       {%- endif -%}
-      {%- assign assign_label = 'modules/support/board.assign_change' | t_escape: name: spoken_name -%}
+      {%- assign assign_label = 'modules/support/board.assign_change' | t: name: spoken_name -%}
     {%- else -%}
       {%- assign assign_label = 'modules/support/board.assign_none' | t -%}
     {%- endif %}
-    <a class="pos-support-card-assignee pos-support-card-assign" href="/support-desk/tickets/{{ ticket.id }}#pos-support-side-assignee" draggable="false" data-support-assign data-assignee-id="{{ ticket.assignee_id }}" data-department-id="{{ ticket.department_id }}" aria-label="{{ assign_label }}" title="{{ assign_label }}">
+    <a class="pos-support-card-assignee pos-support-card-assign" href="/support-desk/tickets/{{ ticket.id }}#pos-support-side-assignee" draggable="false" data-support-assign data-assignee-id="{{ ticket.assignee_id }}" data-department-id="{{ ticket.department_id }}" aria-label="{{ assign_label | raw_escape_string }}" title="{{ assign_label | raw_escape_string }}">
       {%- if assignee -%}
         {% render 'modules/support/avatar', name: assignee_name, email: assignee.email, size: 'xs', labelled: false, profile_id: ticket.assignee_id, presence: true, role: null %}
       {%- else -%}

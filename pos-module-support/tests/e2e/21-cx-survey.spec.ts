@@ -8,13 +8,13 @@ import fs from 'fs';
 import path from 'path';
 import { test, expect } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
-import { contentOf, contextFor, desk, liquid, recipients, unique, users, waitForStub } from './helpers';
+import { HOSTILE, contentOf, contextFor, desk, expectHostileInert, liquid, recipients, unique, users, waitForStub, watchDialogs } from './helpers';
 
 const state = () => JSON.parse(fs.readFileSync(path.join(__dirname, '.state.json'), 'utf8'));
 
 // A closed ticket in the E2E department with one agent reply, its survey
 // scheduled and sent in the same request (the delayed job then finds it sent).
-export function closedAndSurveyed(email: string, subject: string) {
+export function closedAndSurveyed(email: string, subject: string, name = 'Rafael Kaplan') {
   return liquid(`{% liquid
   assign on = true
   export on, namespace: 'cx_fake'
@@ -22,7 +22,7 @@ export function closedAndSurveyed(email: string, subject: string) {
   assign survey_props = { "survey_enabled": true, "survey_id": "fake-survey-live", "survey_delay_minutes": 0, "survey_cap_days": 30 }
   function props = 'modules/support/helpers/props', values: survey_props
   graphql u = 'modules/support/records/update', id: department_id, properties: props
-  function contact = 'modules/support/commands/contacts/find_or_create', email: '${email}', name: 'Rafael Kaplan'
+  function contact = 'modules/support/commands/contacts/find_or_create', email: '${email}', name: '${name}'
   assign object = { "channel": "email", "actor_type": "customer" }
   assign object.subject = '${subject}'
   assign object.department_id = department_id
@@ -127,6 +127,35 @@ test('a survey answer shows on the ticket and in the queue; a low score adds one
   await expect(page.locator('body')).not.toContainText('translation missing');
   const axe = await new AxeBuilder({ page }).include('[data-support-survey-answer]').include('[data-support-satisfaction]').include('[data-support-survey-sent]').analyze();
   expect(axe.violations).toEqual([]);
+  await context.close();
+});
+
+// CX-65 F1: a hostile customer name and survey comment stay text on the ticket
+// page and in the queue, also on a host that does not escape {{ }} output.
+test('a hostile customer name and survey comment stay text on the ticket and in the queue', async ({ browser }) => {
+  const email = `${unique('hostile')}@e2e.example`;
+  const out = closedAndSurveyed(email, 'Hostile survey answer', HOSTILE);
+  expect(out.sent).toBe('sent');
+  answer(out.ticket_id, 2, HOSTILE);
+  const { context, page } = await contextFor(browser, users.superadmin);
+  const dialogs = watchDialogs(page);
+
+  await page.goto(desk(`/support-desk/tickets/${out.ticket_id}`));
+  const card = page.locator('[data-support-survey-answer]');
+  await expect(card).toHaveCount(1);
+  await expectHostileInert(page, card.locator('.pos-support-cx-comment'));
+  // the side panel shortens the comment; what it shows is text
+  await expect(page.locator('[data-support-satisfaction]')).toContainText('"><img src=x onerror=alert(1)> x" onmouseover=');
+  await expectHostileInert(page, page.locator('.pos-support-ticket-side'));
+  const avatar = page.getByTitle(HOSTILE).first();
+  await expect(avatar).toBeVisible();
+  await avatar.hover();
+
+  await page.goto(desk(`/support-desk?view=closed&q=${out.number}`));
+  const row = page.locator(`tr[data-url*="${out.ticket_id}"]`);
+  await expect(row).toBeVisible();
+  await expectHostileInert(page, row);
+  expect(dialogs).toEqual([]);
   await context.close();
 });
 

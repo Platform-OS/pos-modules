@@ -45,7 +45,8 @@ Sources: platformOS Agent Playbook (`.claude/rules`, `.claude/knowledge`), pos-m
 - `{{ x | json }}` inside `<script>` is HTML-escaped → pass data through `data-*` attributes or a `format: json` endpoint (also noted in our BuildHub memory).
 - Partials: render by logical name (`'modules/support/queue/row'`), never by file path; declare params in `{% doc %}`; no `{% graphql %}` in partials.
 - Module references drop `public/` and `lib/`: `modules/support/commands/…`, `modules/support/queries/…`.
-- Translations: start each file with `en:`; one key in one file only; use `| t` / `| t_escape` (user values) / `| l`; quote boolean-looking keys.
+- Translations: start each file with `en:`; one key in one file only; use `| t` / `| l`, and `| t: name: value | raw_escape_string` when a value comes from a user (`t_escape` does not escape its arguments when the host's escaping is off); quote boolean-looking keys.
+- **Output escaping depends on the host** (CX-65 F1, measured on support-dev 2026-12-10): with `escape_output_instead_of_sanitize: true` (default) `{{ x }}` HTML-escapes; with `false` it only sanitises, so a `"` in a name breaks out of `title="…"` and `<b>`/`<img src>` render. `| escape` is wrong in both modes (doubled when on; with it off the sanitiser decodes `&quot;` back). `| raw_escape_string` escapes exactly once in both, so every `{{ }}` in views ends with it (`tests/check-escaping.mjs`); intended HTML goes through `| sanitize`. The example app runs with the flag off.
 
 ## GraphQL and data
 - Module tables are `modules/support/<table>` → a bare name fails writes and returns zero rows on reads.

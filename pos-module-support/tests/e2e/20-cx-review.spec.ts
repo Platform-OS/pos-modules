@@ -7,13 +7,15 @@ import fs from 'fs';
 import path from 'path';
 import { test, expect } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
-import { contextFor, desk, liquid, unique, users } from './helpers';
+import { HOSTILE, contextFor, desk, expectHostileInert, liquid, unique, users, watchDialogs } from './helpers';
 
 const state = () => JSON.parse(fs.readFileSync(path.join(__dirname, '.state.json'), 'utf8'));
 
-function createFromReview(reviewId: string, departmentId: string) {
+function createFromReview(reviewId: string, departmentId: string, customer = { name: 'Rafael Kaplan', email: 'rafael.kaplan@e2e.example' }) {
   return liquid(`{% liquid
-  assign review = { "score": 2, "score_max": 5, "topics": [{ "name": "Punctuality", "sentiment": "negative" }, { "name": "Technical knowledge", "sentiment": "positive" }], "customer": { "name": "Rafael Kaplan", "email": "rafael.kaplan@e2e.example" }, "agency": "Rock Creek <b>Code</b> Consultants", "inspector": "Marcus Brennan", "project_number": "906", "properties": { "inspection_type": "Building Framing", "permit": "B2610097" }, "url": "https://cx.example.com/cx-feedback/reviews?review=906", "day": "2026-12-08" }
+  assign review = { "score": 2, "score_max": 5, "topics": [{ "name": "Punctuality", "sentiment": "negative" }, { "name": "Technical knowledge", "sentiment": "positive" }], "customer": { "name": null, "email": null }, "agency": "Rock Creek <b>Code</b> Consultants", "inspector": "Marcus Brennan", "project_number": "906", "properties": { "inspection_type": "Building Framing", "permit": "B2610097" }, "url": "https://cx.example.com/cx-feedback/reviews?review=906", "day": "2026-12-08" }
+  assign review.customer.name = '${customer.name}'
+  assign review.customer.email = '${customer.email}'
   assign review.id = '${reviewId}'
   assign review.comment = 'Late <script>window.cxPwned = 1</script><img src=x onerror="window.cxPwned = 2"> and no call'
   assign params = { "survey": { "id": "s1", "name": "Inspection reviews" }, "priority": "p1", "category": null, "rule": { "id": "r1", "name": "Low scores to E2E" }, "actor": { "type": "system", "id": null, "name": null } }
@@ -62,5 +64,31 @@ test('a ticket from a CX review opens with the review card, escapes review text 
   await page.goto(desk(`/support-desk?view=all_open&q=${created.number}`));
   const row = page.locator('tr.pos-support-row', { hasText: `#${created.number}` });
   await expect(row.locator('[data-support-via-cx]')).toHaveText('via CX review');
+  await context.close();
+});
+
+// CX-65 F1: a customer name that breaks out of an attribute (the avatar's title
+// and aria-label) or renders as markup stays text on the ticket page and in the
+// queue row, also on a host that does not escape {{ }} output.
+test('a hostile customer name from a CX review stays text on the ticket page and in the queue', async ({ browser }) => {
+  const created = createFromReview(unique('e2e-review'), state().department_id, { name: HOSTILE, email: `${unique('hostile')}@e2e.example` });
+  expect(created.valid).toBe(true);
+  const { context, page } = await contextFor(browser, users.superadmin);
+  const dialogs = watchDialogs(page);
+
+  await page.goto(desk(`/support-desk/tickets/${created.ticket_id}`));
+  await expect(page.locator('[data-support-cx-review]')).toBeVisible();
+  await expectHostileInert(page, page.locator('[data-support-cx-review]'));
+  await expectHostileInert(page, page.locator('.pos-support-ticket-side'));
+  // the name is the avatar's title, as text
+  const avatar = page.getByTitle(HOSTILE).first();
+  await expect(avatar).toBeVisible();
+  await avatar.hover();
+
+  await page.goto(desk(`/support-desk?view=all_open&q=${created.number}`));
+  const row = page.locator('tr.pos-support-row', { hasText: `#${created.number}` });
+  await expect(row).toBeVisible();
+  await expectHostileInert(page, row);
+  expect(dialogs).toEqual([]);
   await context.close();
 });

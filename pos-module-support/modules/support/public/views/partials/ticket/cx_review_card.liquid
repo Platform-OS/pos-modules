@@ -3,7 +3,8 @@
   entry of the conversation: coloured score and stars, the comment,
   sentiment-coloured topic chips, customer, agency, inspector, inspection
   type, permit and a link to the review in CX. Every value is printed with
-  {{ }}, so review text stays text.
+  raw_escape_string, so review text stays text whatever the host's escaping
+  setting is.
   @param {object} message - The cx_review message; its event_payload holds the review (commands/tickets/create_from_review)
 {% enddoc %}
 {%- capture nl %}
@@ -50,20 +51,20 @@
   {% render 'modules/support/avatar', name: customer_name, email: review.customer.email, size: 'md', labelled: false, role: 'customer', profile_id: null, presence: false %}
   <div class="pos-support-message-card">
     <header class="pos-support-message-head">
-      <strong id="message-{{ message.id }}-author">{{ 'modules/support/cx.card_title' | t_escape: source: source }}</strong>
+      <strong id="message-{{ message.id }}-author">{{ 'modules/support/cx.card_title' | t: source: source | raw_escape_string }}</strong>
       {% if review.day != blank %}<span class="pos-support-muted">· {{ 'modules/support/cx.received' | t }} {% render 'modules/support/time', time: review.day, style: 'date' %}</span>{% endif %}
-      {% if review.url != blank %}<a href="{{ review.url }}" target="_blank" rel="noopener noreferrer">{{ 'modules/support/cx.open_in_cx' | t }} {% render 'modules/support/icon', name: 'external-link', size: 'sm' %}</a>{% endif %}
+      {% if review.url != blank %}<a href="{{ review.url | raw_escape_string }}" target="_blank" rel="noopener noreferrer">{{ 'modules/support/cx.open_in_cx' | t }} {% render 'modules/support/icon', name: 'external-link', size: 'sm' %}</a>{% endif %}
     </header>
     <div class="pos-support-cx-body">
-      <div class="pos-support-cx-score pos-support-cx-tone-{{ tone }}">
-        <b>{{ score }}</b>
-        <span class="pos-support-cx-stars" aria-hidden="true">{{ stars }}</span>
-        <span class="pos-support-sr-only">{{ 'modules/support/cx.score_of' | t: score: score, max: score_max }}</span>
+      <div class="pos-support-cx-score pos-support-cx-tone-{{ tone | raw_escape_string }}">
+        <b>{{ score | raw_escape_string }}</b>
+        <span class="pos-support-cx-stars" aria-hidden="true">{{ stars | raw_escape_string }}</span>
+        <span class="pos-support-sr-only">{{ 'modules/support/cx.score_of' | t: score: score, max: score_max | raw_escape_string }}</span>
       </div>
       <div>
-        <p class="pos-support-cx-meta"><strong>{{ customer_name }}</strong>{% if review.customer.email != blank %} · {{ review.customer.email }}{% endif %}{% if company != blank %} · {{ company }}{% endif %}</p>
+        <p class="pos-support-cx-meta"><strong>{{ customer_name | raw_escape_string }}</strong>{% if review.customer.email != blank %} · {{ review.customer.email | raw_escape_string }}{% endif %}{% if company != blank %} · {{ company | raw_escape_string }}{% endif %}</p>
         {% if comment != blank %}
-          <p class="pos-support-cx-comment">{% for line in lines %}{{ line }}{% unless forloop.last %}<br>{% endunless %}{% endfor %}</p>
+          <p class="pos-support-cx-comment">{% for line in lines %}{{ line | raw_escape_string }}{% unless forloop.last %}<br>{% endunless %}{% endfor %}</p>
         {% else %}
           <p class="pos-support-cx-comment pos-support-muted">{{ 'modules/support/cx.no_comment' | t }}</p>
         {% endif %}
@@ -77,15 +78,15 @@
                 endunless
                 assign sentiment_key = 'modules/support/cx.sentiment_' | append: sentiment
               -%}
-              <li class="pos-support-cx-chip pos-support-cx-chip-{{ sentiment }}">{{ topic.name }}<span class="pos-support-sr-only"> ({{ sentiment_key | t }})</span></li>
+              <li class="pos-support-cx-chip pos-support-cx-chip-{{ sentiment | raw_escape_string }}">{{ topic.name | raw_escape_string }}<span class="pos-support-sr-only"> ({{ sentiment_key | t }})</span></li>
             {% endfor %}
           </ul>
         {% endif %}
         <p class="pos-support-cx-meta pos-support-cx-facts">
-          {%- if review.agency != blank %}<span>{{ 'modules/support/cx.agency' | t }} <strong>{{ review.agency }}</strong></span>{% endif -%}
-          {%- if review.inspector != blank %}<span>{{ 'modules/support/cx.inspector' | t }} <strong>{{ review.inspector }}</strong></span>{% endif -%}
-          {%- if inspection_type != blank %}<span>{{ 'modules/support/cx.inspection_type' | t }} <strong>{{ inspection_type }}</strong></span>{% endif -%}
-          {%- if permit != blank %}<span>{{ 'modules/support/cx.permit' | t }} <strong>{{ permit }}</strong></span>{% endif -%}
+          {%- if review.agency != blank %}<span>{{ 'modules/support/cx.agency' | t }} <strong>{{ review.agency | raw_escape_string }}</strong></span>{% endif -%}
+          {%- if review.inspector != blank %}<span>{{ 'modules/support/cx.inspector' | t }} <strong>{{ review.inspector | raw_escape_string }}</strong></span>{% endif -%}
+          {%- if inspection_type != blank %}<span>{{ 'modules/support/cx.inspection_type' | t }} <strong>{{ inspection_type | raw_escape_string }}</strong></span>{% endif -%}
+          {%- if permit != blank %}<span>{{ 'modules/support/cx.permit' | t }} <strong>{{ permit | raw_escape_string }}</strong></span>{% endif -%}
           {%- if review.project_number != blank %}<span>{{ 'modules/support/cx.project' | t }} <strong>{{ review.project_number }}</strong></span>{% endif -%}
         </p>
       </div>

@@ -59,7 +59,7 @@
         <form action="/support-desk/rail" method="post" class="pos-support-rail-collapse" data-support-rail-toggle data-label-collapse="{{ 'modules/support/shell.collapse' | t }}" data-label-expand="{{ 'modules/support/shell.expand' | t }}">
           <input type="hidden" name="authenticity_token" value="{{ context.authenticity_token }}">
           <input type="hidden" name="rail" value="{% if rail_collapsed %}expanded{% else %}collapsed{% endif %}">
-          <input type="hidden" name="redirect_to" value="{{ here }}">
+          <input type="hidden" name="redirect_to" value="{{ here | raw_escape_string }}">
           <button type="submit" class="pos-support-rail-toggle" aria-controls="pos-support-rail" aria-expanded="{% if rail_collapsed %}false{% else %}true{% endif %}" aria-label="{% if rail_collapsed %}{{ 'modules/support/shell.expand' | t }}{% else %}{{ 'modules/support/shell.collapse' | t }}{% endif %}" data-support-tip="{% if rail_collapsed %}{{ 'modules/support/shell.expand' | t }}{% else %}{{ 'modules/support/shell.collapse' | t }}{% endif %}">
             {% render 'modules/support/icon', name: 'chevrons-left', size: null %}
           </button>
@@ -96,18 +96,18 @@
         <p class="pos-support-rail-label">{{ 'modules/support/shell.departments' | t }}</p>
         <ul class="pos-support-rail-items">
           <li>
-            <a href="/support-desk?{{ department_query }}" data-support-tip="{{ 'modules/support/shell.all_departments' | t }} · {{ nav.departments.all }}" {% if on_queue and current_department == blank %}aria-current="page"{% endif %}>
+            <a href="/support-desk?{{ department_query | raw_escape_string }}" data-support-tip="{{ 'modules/support/shell.all_departments' | t }} · {{ nav.departments.all | raw_escape_string }}" {% if on_queue and current_department == blank %}aria-current="page"{% endif %}>
               {% render 'modules/support/icon', name: 'building-2', size: null %}
               <span class="pos-support-rail-text">{{ 'modules/support/shell.all_departments' | t }}</span>
-              <span class="pos-support-count">{{ nav.departments.all }}</span>
+              <span class="pos-support-count">{{ nav.departments.all | raw_escape_string }}</span>
             </a>
           </li>
           {% for department in nav.departments.departments %}
             <li>
-              <a href="/support-desk?{{ department_query }}&department_id={{ department.id }}" data-support-tip="{{ department.name }} · {{ department.count }}" {% if on_queue and current_department == department.id %}aria-current="page"{% endif %}>
+              <a href="/support-desk?{{ department_query | raw_escape_string }}&department_id={{ department.id }}" data-support-tip="{{ department.name | raw_escape_string }} · {{ department.count | raw_escape_string }}" {% if on_queue and current_department == department.id %}aria-current="page"{% endif %}>
                 {% render 'modules/support/badges/department', department: department, variant: 'initial' %}
-                <span class="pos-support-rail-text">{{ department.name }}</span>
-                <span class="pos-support-count">{{ department.count }}</span>
+                <span class="pos-support-rail-text">{{ department.name | raw_escape_string }}</span>
+                <span class="pos-support-count">{{ department.count | raw_escape_string }}</span>
               </a>
             </li>
           {% endfor %}
@@ -124,13 +124,13 @@
         </ul>
       {% endif %}
       <div class="pos-support-rail-foot">
-        <a class="pos-support-rail-user" href="/support-desk/profile" data-support-tip="{{ me_name }}" {% if pathname == '/support-desk/profile' %}aria-current="page"{% endif %}>
+        <a class="pos-support-rail-user" href="/support-desk/profile" data-support-tip="{{ me_name | raw_escape_string }}" {% if pathname == '/support-desk/profile' %}aria-current="page"{% endif %}>
           <span class="pos-support-avatar-wrap">
             {% render 'modules/support/avatar', name: me_name, email: me_email, size: null, labelled: false, role: member.role, profile_id: null, presence: false %}
           </span>
           <span class="pos-support-rail-user-name">
-            <span>{{ me_name }}</span>
-            <span><span class="pos-support-presence-dot pos-support-presence-{{ presence }}"></span> {{ 'modules/support/availability.' | append: presence | t }}</span>
+            <span>{{ me_name | raw_escape_string }}</span>
+            <span><span class="pos-support-presence-dot pos-support-presence-{{ presence | raw_escape_string }}"></span> {{ 'modules/support/availability.' | append: presence | t }}</span>
           </span>
         </a>
         <form action="/sessions" method="post" class="pos-support-signout">

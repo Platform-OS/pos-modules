@@ -27,9 +27,9 @@
   -%}
   <section class="pos-card pos-support-step" aria-labelledby="pos-support-email-safety">
     <h2 id="pos-support-email-safety" class="pos-heading-3">{{ 'modules/support/email_safety.title' | t }}</h2>
-    <p class="pos-supplementary">{{ 'modules/support/email_safety.env_note' | t: environment: context.environment }}</p>
+    <p class="pos-supplementary">{{ 'modules/support/email_safety.env_note' | t: environment: context.environment | raw_escape_string }}</p>
     {% if redirect_to != blank %}
-      <p class="pos-support-ok">{{ 'modules/support/email_safety.state_redirect' | t: address: redirect_to }}</p>
+      <p class="pos-support-ok">{{ 'modules/support/email_safety.state_redirect' | t: address: redirect_to | raw_escape_string }}</p>
     {% elsif allow_external %}
       <p class="pos-support-error">{{ 'modules/support/email_safety.state_allow' | t }}</p>
     {% else %}
@@ -40,7 +40,7 @@
       <input type="hidden" name="step" value="safety">
       <fieldset>
         <label for="pos-support-email-redirect">{{ 'modules/support/email_safety.redirect_label' | t }}</label>
-        <input type="email" id="pos-support-email-redirect" name="redirect_to" value="{{ redirect_to }}" autocomplete="off">
+        <input type="email" id="pos-support-email-redirect" name="redirect_to" value="{{ redirect_to | raw_escape_string }}" autocomplete="off">
         <p class="pos-supplementary">{{ 'modules/support/email_safety.redirect_help' | t }}</p>
       </fieldset>
       <fieldset>
@@ -55,7 +55,7 @@
   <section class="pos-card pos-support-step" aria-labelledby="pos-support-email-step1">
     <h2 id="pos-support-email-step1" class="pos-heading-3">1. {{ 'modules/support/settings_email.step1.title' | t }}</h2>
     {% if status.key_last4 %}
-      <p>{{ 'modules/support/settings_email.step1.saved' | t: last4: status.key_last4 }}
+      <p>{{ 'modules/support/settings_email.step1.saved' | t: last4: status.key_last4 | raw_escape_string }}
         {% if status.key_ok == true %}<span class="pos-support-ok">{{ 'modules/support/settings_email.ok' | t }}</span>{% elsif status.key_ok == false %}<span class="pos-support-error">{{ 'modules/support/settings_email.failed' | t }}</span>{% endif %}
       </p>
       {% for problem in status.problems %}
@@ -66,10 +66,10 @@
             assign problem_text = 'modules/support/settings_email.problems.api_key_rejected' | t
           elsif problem contains 'missing_scope:'
             assign scope = problem | remove_first: 'missing_scope:'
-            assign problem_text = 'modules/support/settings_email.problems.missing_scope' | t_escape: scope: scope
+            assign problem_text = 'modules/support/settings_email.problems.missing_scope' | t: scope: scope
           endif
         -%}
-        <p class="pos-support-error">{{ problem_text }}</p>
+        <p class="pos-support-error">{{ problem_text | raw_escape_string }}</p>
       {% endfor %}
     {% endif %}
     <form action="/support-desk/settings/email" method="post" data-support-pending="{{ 'modules/support/settings_email.working' | t }}" class="pos-form">
@@ -115,7 +115,7 @@
           <label for="pos-support-sending-domain">{{ 'modules/support/settings_email.step2.domain' | t }}</label>
           <select id="pos-support-sending-domain" name="sending_domain">
             {% for domain in status.domains %}
-              <option value="{{ domain.domain }}" {% if settings.sending_domain == domain.domain %}selected{% endif %}>{{ domain.domain }}{% unless domain.valid %} ({{ 'modules/support/settings_email.step2.not_valid' | t }}){% endunless %}</option>
+              <option value="{{ domain.domain | raw_escape_string }}" {% if settings.sending_domain == domain.domain %}selected{% endif %}>{{ domain.domain | raw_escape_string }}{% unless domain.valid %} ({{ 'modules/support/settings_email.step2.not_valid' | t }}){% endunless %}</option>
             {% endfor %}
           </select>
         </fieldset>
@@ -127,21 +127,21 @@
   {% if settings.sending_domain != blank %}
     <section class="pos-card pos-support-step" aria-labelledby="pos-support-email-step3">
       <h2 id="pos-support-email-step3" class="pos-heading-3">3. {{ 'modules/support/settings_email.step3.title' | t }}</h2>
-      <p>{{ 'modules/support/settings_email.step3.help' | t: domain: settings.sending_domain }}</p>
+      <p>{{ 'modules/support/settings_email.step3.help' | t: domain: settings.sending_domain | raw_escape_string }}</p>
       {% if instructions.mx %}
         <div class="pos-support-table-wrap" tabindex="0" role="region" aria-labelledby="pos-support-email-step3">
           <table class="pos-support-table">
             <thead><tr><th scope="col">{{ 'modules/support/settings_email.dns.type' | t }}</th><th scope="col">{{ 'modules/support/settings_email.dns.host' | t }}</th><th scope="col">{{ 'modules/support/settings_email.dns.value' | t }}</th><th scope="col">{{ 'modules/support/settings_email.dns.priority' | t }}</th></tr></thead>
-            <tbody><tr><td>{{ instructions.mx.type }}</td><td><code>{{ instructions.mx.host }}</code></td><td><code>{{ instructions.mx.value }}</code></td><td>{{ instructions.mx.priority }}</td></tr></tbody>
+            <tbody><tr><td>{{ instructions.mx.type | raw_escape_string }}</td><td><code>{{ instructions.mx.host | raw_escape_string }}</code></td><td><code>{{ instructions.mx.value | raw_escape_string }}</code></td><td>{{ instructions.mx.priority | raw_escape_string }}</td></tr></tbody>
           </table>
         </div>
       {% endif %}
       {% if instructions.inbound_url_masked %}
         <p>{{ 'modules/support/settings_email.step3.url' | t }}
-          {% if reveal %}<code>{{ instructions.inbound_url }}</code>{% else %}<code>{{ instructions.inbound_url_masked }}</code> <a href="/support-desk/settings/email?reveal=1">{{ 'modules/support/settings_email.reveal' | t }}</a>{% endif %}
+          {% if reveal %}<code>{{ instructions.inbound_url | raw_escape_string }}</code>{% else %}<code>{{ instructions.inbound_url_masked | raw_escape_string }}</code> <a href="/support-desk/settings/email?reveal=1">{{ 'modules/support/settings_email.reveal' | t }}</a>{% endif %}
         </p>
         {% if status.rotation_pending_url %}
-          <p class="pos-support-error">{{ 'modules/support/settings_email.rotation_manual' | t }} <code>{{ status.rotation_pending_url }}</code></p>
+          <p class="pos-support-error">{{ 'modules/support/settings_email.rotation_manual' | t }} <code>{{ status.rotation_pending_url | raw_escape_string }}</code></p>
         {% endif %}
         <form action="/support-desk/settings/email" method="post" data-support-pending="{{ 'modules/support/settings_email.working' | t }}">
           <input type="hidden" name="authenticity_token" value="{{ context.authenticity_token }}">
@@ -151,13 +151,13 @@
         </form>
       {% endif %}
       {% if status.inbound_created == true %}<p class="pos-support-ok">{{ 'modules/support/settings_email.step3.created' | t }}</p>{% endif %}
-      {% if status.inbound_error %}<p class="pos-support-error">{{ status.inbound_error }}</p>{% endif %}
+      {% if status.inbound_error %}<p class="pos-support-error">{{ status.inbound_error | raw_escape_string }}</p>{% endif %}
       <form action="/support-desk/settings/email" method="post" data-support-pending="{{ 'modules/support/settings_email.working' | t }}" class="pos-form">
         <input type="hidden" name="authenticity_token" value="{{ context.authenticity_token }}">
         <input type="hidden" name="step" value="inbound">
         <fieldset>
           <label for="pos-support-inbound-domain">{{ 'modules/support/settings_email.step3.hostname' | t }}</label>
-          <input type="text" id="pos-support-inbound-domain" name="inbound_domain" value="{{ settings.inbound_domain }}" required>
+          <input type="text" id="pos-support-inbound-domain" name="inbound_domain" value="{{ settings.inbound_domain | raw_escape_string }}" required>
         </fieldset>
         <button type="submit" class="pos-button pos-button-primary">{{ 'modules/support/settings_email.step3.create' | t }}</button>
       </form>
@@ -173,7 +173,7 @@
           <thead><tr><th scope="col">{{ 'modules/support/settings_email.step4.department' | t }}</th><th scope="col">{{ 'modules/support/settings_email.step4.public' | t }}</th><th scope="col">{{ 'modules/support/settings_email.step4.forward_to' | t }}</th></tr></thead>
           <tbody>
             {% for department in departments %}
-              <tr><td>{{ department.name }}</td><td>{{ department.public_address | default: '—' }}</td><td><code>{{ department.inbound_local_part }}@{{ settings.inbound_domain }}</code></td></tr>
+              <tr><td>{{ department.name | raw_escape_string }}</td><td>{{ department.public_address | default: '—' | raw_escape_string }}</td><td><code>{{ department.inbound_local_part | raw_escape_string }}@{{ settings.inbound_domain | raw_escape_string }}</code></td></tr>
             {% endfor %}
           </tbody>
         </table>
@@ -182,7 +182,7 @@
 
     <section class="pos-card pos-support-step" aria-labelledby="pos-support-email-step5">
       <h2 id="pos-support-email-step5" class="pos-heading-3">5. {{ 'modules/support/settings_email.step5.title' | t }}</h2>
-      {% if status.test_ok == true %}<p class="pos-support-ok">{{ 'modules/support/settings_email.step5.sent' | t }}</p>{% elsif status.test_ok == false %}<p class="pos-support-error">{{ status.test_error }}</p>{% endif %}
+      {% if status.test_ok == true %}<p class="pos-support-ok">{{ 'modules/support/settings_email.step5.sent' | t }}</p>{% elsif status.test_ok == false %}<p class="pos-support-error">{{ status.test_error | raw_escape_string }}</p>{% endif %}
       <form action="/support-desk/settings/email" method="post" data-support-pending="{{ 'modules/support/settings_email.working' | t }}">
         <input type="hidden" name="authenticity_token" value="{{ context.authenticity_token }}">
         <input type="hidden" name="step" value="test">
@@ -199,7 +199,7 @@
     <section class="pos-card pos-support-step" aria-labelledby="pos-support-email-events">
       <h2 id="pos-support-email-events" class="pos-heading-3">{{ 'modules/support/settings_email.events_title' | t }}</h2>
       <p class="pos-supplementary">{{ 'modules/support/settings_email.events_help' | t }}</p>
-      {% if status.events_ok == true %}<p class="pos-support-ok">{{ 'modules/support/settings_email.ok' | t }}</p>{% elsif status.events_ok == false %}<p class="pos-support-error">{{ status.events_error }}</p>{% endif %}
+      {% if status.events_ok == true %}<p class="pos-support-ok">{{ 'modules/support/settings_email.ok' | t }}</p>{% elsif status.events_ok == false %}<p class="pos-support-error">{{ status.events_error | raw_escape_string }}</p>{% endif %}
       <form action="/support-desk/settings/email" method="post" data-support-pending="{{ 'modules/support/settings_email.working' | t }}">
         <input type="hidden" name="authenticity_token" value="{{ context.authenticity_token }}">
         <input type="hidden" name="step" value="events">

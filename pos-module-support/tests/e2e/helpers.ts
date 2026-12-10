@@ -47,6 +47,25 @@ const inboundSecret = () => process.env.E2E_INBOUND_SECRET || fs.readFileSync(pa
 
 export const unique = (prefix: string) => `${prefix}-${crypto.randomBytes(4).toString('hex')}`;
 
+// CX-65 F1: names and text that break out of an attribute or render as markup
+// when output is not escaped (a host with escape_output_instead_of_sanitize: false).
+export const HOSTILE = '"><img src=x onerror=alert(1)> x" onmouseover="alert(1) <b>bold</b>';
+
+// Records every alert() the page opens; a hostile value that ran shows up here.
+export function watchDialogs(page: Page): string[] {
+  const seen: string[] = [];
+  page.on('dialog', (dialog) => { seen.push(dialog.message()); dialog.dismiss().catch(() => {}); });
+  return seen;
+}
+
+// HOSTILE is shown as text inside `scope` and made no element or attribute.
+export async function expectHostileInert(page: Page, scope: Locator) {
+  await expect(scope.first()).toContainText('<b>bold</b>');
+  await expect(scope.first()).toContainText('x" onmouseover="alert(1)');
+  await expect(page.locator('img[src="x"], [onmouseover], [onerror]')).toHaveCount(0);
+  await expect(page.locator('b', { hasText: /^bold$/ })).toHaveCount(0);
+}
+
 // Runs Liquid on the instance and returns the JSON object it prints.
 export function liquid(code: string): any {
   // a large answer (or a long error) must not overflow the default 1 MB buffer (ENOBUFS)

@@ -14,16 +14,16 @@
   assign first_name = contact.name | split: ' ' | first
   assign sender = department.from_name | default: department.name
 -%}
-<p>{% if first_name != blank %}{{ 'modules/support/customer_emails.survey_greeting' | t_escape: name: first_name }}{% else %}{{ 'modules/support/customer_emails.survey_greeting_plain' | t }}{% endif %}</p>
-<p>{{ 'modules/support/customer_emails.survey_intro' | t_escape: number: ticket.number, subject: ticket.subject }}</p>
+<p>{% if first_name != blank %}{{ 'modules/support/customer_emails.survey_greeting' | t: name: first_name | raw_escape_string }}{% else %}{{ 'modules/support/customer_emails.survey_greeting_plain' | t }}{% endif %}</p>
+<p>{{ 'modules/support/customer_emails.survey_intro' | t: number: ticket.number, subject: ticket.subject | raw_escape_string }}</p>
 <p><strong>{{ 'modules/support/customer_emails.survey_question' | t }}</strong></p>
 {% if invite_html != blank %}
   {%- assign allowed = { "elements": ["a", "b", "strong", "em", "br", "p", "div", "span", "table", "tbody", "tr", "td"], "attributes": { "a": ["href", "title"], "all": ["style"] }, "protocols": { "a": { "href": ["http", "https"] } } } -%}
   {{ invite_html | sanitize: allowed }}
 {% else %}
   <p>
-    {% for link in links %}<a href="{{ link.url }}" style="display:inline-block;min-width:40px;padding:10px 0;margin:0 6px 6px 0;border:1px solid #9ca3af;border-radius:6px;text-align:center;font-weight:700;color:#1f2328;text-decoration:none;">{{ link.score }}</a>{% endfor %}
+    {% for link in links %}<a href="{{ link.url | raw_escape_string }}" style="display:inline-block;min-width:40px;padding:10px 0;margin:0 6px 6px 0;border:1px solid #9ca3af;border-radius:6px;text-align:center;font-weight:700;color:#1f2328;text-decoration:none;">{{ link.score | raw_escape_string }}</a>{% endfor %}
     <br><span style="color:#6b7280;font-size:13px;">{{ 'modules/support/customer_emails.survey_scale' | t }}</span>
   </p>
 {% endif %}
-<p style="color:#6b7280;font-size:13px;">{{ sender }} · {{ brand.support_email_name }}<br>{{ 'modules/support/customer_emails.survey_footer' | t: days: cap_days }}</p>
+<p style="color:#6b7280;font-size:13px;">{{ sender | raw_escape_string }} · {{ brand.support_email_name | raw_escape_string }}<br>{{ 'modules/support/customer_emails.survey_footer' | t: days: cap_days | raw_escape_string }}</p>
