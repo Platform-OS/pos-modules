@@ -56,12 +56,27 @@
       else
         continue
       endif
-      assign spec = { "key": null, "label": null, "status": null, "priority": null }
+      assign spec = { "key": null, "label": null, "status": null, "priority": null, "view": null }
       assign spec.key = s.key
       assign spec.label = s.label
       assign spec.status = s
       assign specs << spec
     endfor
+    # the Active board ends with a Closed column (newest first) so agents see
+    # what was just closed and can drag a ticket there; it is not counted in
+    # the view total, which stays "open + waiting"
+    if layout == 'board' and view == 'all_open' and filters.status_key == blank
+      for s in statuses.list
+        if s.active == false or s.category != 'closed' or s.key == 'spam'
+          continue
+        endif
+        assign spec = { "key": null, "label": null, "status": null, "priority": null, "view": "closed", "sort": "newest" }
+        assign spec.key = s.key
+        assign spec.label = s.label
+        assign spec.status = s
+        assign specs << spec
+      endfor
+    endif
   else
     assign priorities = ["p0", "p1", "p2", "p3"]
     for p in priorities
@@ -103,8 +118,9 @@
     assign group_filters = filters | hash_merge: {}
     # board cards keep their fixed order unless the agent picked a sort (D-26)
     if layout == 'board' and group_filters.sort == blank
-      assign group_filters.sort = 'board'
+      assign group_filters.sort = spec.sort | default: 'board'
     endif
+    assign group_view = spec.view | default: view
     if by == 'status'
       assign group_filters.status_key = spec.key
     else
@@ -128,12 +144,12 @@
     if lanes
       assign page = lanes[spec.key]
     else
-      function page = 'modules/support/queries/tickets/search', member: member, view: view, filters: group_filters, page: group_page, per_page: group_limit, skip_lookup: true
+      function page = 'modules/support/queries/tickets/search', member: member, view: group_view, filters: group_filters, page: group_page, per_page: group_limit, skip_lookup: true
       # a page past the end (an old link, tickets closed since) shows the last page instead of an empty lane
       assign last_page = page.total_entries | plus: group_limit | minus: 1 | divided_by: group_limit
       if expanded and group_page > last_page and last_page > 0
         assign group_page = last_page
-        function page = 'modules/support/queries/tickets/search', member: member, view: view, filters: group_filters, page: group_page, per_page: group_limit, skip_lookup: true
+        function page = 'modules/support/queries/tickets/search', member: member, view: group_view, filters: group_filters, page: group_page, per_page: group_limit, skip_lookup: true
       endif
     endif
     assign group = spec
@@ -145,7 +161,9 @@
     assign group.first = group_page | minus: 1 | times: group_limit | plus: 1
     assign group.last = group.first | plus: page.results.size | minus: 1
     assign result.groups << group
-    assign result.total = result.total | plus: page.total_entries
+    if spec.view == blank
+      assign result.total = result.total | plus: page.total_entries
+    endif
     assign all_tickets = all_tickets | concat: page.results
   endfor
   function lookup = 'modules/support/queries/tickets/lookup', tickets: all_tickets
