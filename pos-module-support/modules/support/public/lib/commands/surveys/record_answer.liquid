@@ -1,0 +1,128 @@
+{% doc %}
+  Stores a survey answer CX saved (CX-64, hook cx_feedback_response_saved)
+  on the ticket it was sent for: survey_score, survey_comment, survey_topics,
+  survey_url, survey_answered_at, survey_name, survey_state answered. The
+  answer counts only for the survey sent with the ticket (survey_id stored
+  at send) or, failing that, the department's survey. The first answer logs
+  survey_answered; a changed answer updates that entry instead of adding
+  one. A first answer of 2 or less adds one internal note for the lead
+  (activity low_score_note). The ticket's status never changes. Publishes
+  support_ticket_updated. Returns { stored, first, note }.
+  @param {object} params - { survey_id, survey_name, external_id (the ticket id), score, comment, topics: [{name, sentiment}] | null, url, answered_at }
+{% enddoc %}
+{% liquid
+  assign result = { "stored": false, "first": false, "note": false }
+  assign ticket_id = params.external_id | append: '' | strip
+  # a blank id would match the first ticket of the table
+  if ticket_id == blank
+    return result
+  endif
+  function ticket = 'modules/support/queries/tickets/find', id: ticket_id, number: null, member: null
+  if ticket == blank
+    return result
+  endif
+  assign survey_id = params.survey_id | append: '' | strip
+  if survey_id == blank
+    return result
+  endif
+  assign expected = ticket.survey_id
+  if expected == blank
+    graphql d = 'modules/support/departments/search', id: ticket.department_id, limit: 1
+    assign expected = d.records.results.first.survey_id
+  endif
+  if survey_id != expected
+    return result
+  endif
+  assign score_text = params.score | append: ''
+  assign score_ok = score_text | matches: '\A\d{1,2}\z'
+  unless score_ok
+    return result
+  endunless
+  assign score = score_text | plus: 0
+
+  assign topics = []
+  for topic in params.topics limit: 20
+    assign name = topic.name | append: '' | strip | truncate: 60, ''
+    if name == blank
+      continue
+    endif
+    assign item = { "name": null, "sentiment": "neutral" }
+    assign item.name = name
+    if topic.sentiment == 'positive' or topic.sentiment == 'negative'
+      assign item.sentiment = topic.sentiment
+    endif
+    assign topics << item
+  endfor
+  assign topics_holder = { "items": [] }
+  assign topics_holder.items = topics
+
+  assign values = { "survey_state": "answered", "survey_skip_reason": null, "survey_id": null }
+  assign values.survey_id = survey_id
+  assign values.survey_score = score
+  assign values.survey_comment = params.comment | append: '' | strip | truncate: 5000, ''
+  assign values.survey_topics = topics_holder | json
+  assign values.survey_name = params.survey_name | append: '' | strip | default: ticket.survey_name
+  assign url = params.url | append: '' | strip
+  assign url_ok = url | matches: '\Ahttps?://[^\s"<>]+\z'
+  if url_ok
+    assign values.survey_url = url
+  endif
+  assign values.survey_answered_at = 'now' | to_time
+  if params.answered_at != blank
+    assign values.survey_answered_at = params.answered_at | to_time
+  endif
+
+  assign first = true
+  if ticket.survey_state == 'answered' or ticket.survey_answered_at != blank
+    assign first = false
+  endif
+  assign changed = true
+  if first == false and ticket.survey_score == score and ticket.survey_comment == values.survey_comment
+    assign changed = false
+  endif
+
+  if first
+    function saved = 'modules/support/commands/tickets/set_survey', ticket: ticket, values: values, event_type: 'survey_answered', to_value: score, reason: null
+  else
+    function saved = 'modules/support/commands/tickets/set_survey', ticket: ticket, values: values, event_type: null, to_value: null, reason: null
+    if changed
+      # the one survey_answered entry follows the latest score
+      graphql events = 'modules/support/records/find_by', table: 'modules/support/ticket_event', name: 'ticket_id', value: ticket.id, limit: 200
+      assign answered_event = null
+      for e in events.records.results
+        if e.properties.event_type == 'survey_answered'
+          assign answered_event = e
+          break
+        endif
+      endfor
+      if answered_event
+        assign event_values = { "to_value": null, "reason": "updated" }
+        assign event_values.to_value = score | append: ''
+        function props = 'modules/support/helpers/props', values: event_values
+        graphql u = 'modules/support/records/update', id: answered_event.id, properties: props
+      endif
+    endif
+  endif
+
+  if first and score <= 2
+    assign note = { "author_type": "system", "visibility": "internal", "channel": "system", "kind": "note", "body_html": null }
+    assign note.ticket_id = ticket.id
+    assign note_text = 'modules/support/surveys.low_score_note' | t: score: score
+    assign note.body_text = note_text
+    assign note.body_stripped = note_text
+    assign note.body_html = '<p>' | append: note_text | append: '</p>'
+    function props = 'modules/support/helpers/props', values: note
+    graphql m = 'modules/support/records/create_one', table: 'modules/support/message', properties: props
+    function _ = 'modules/support/commands/ticket_events/log', ticket_id: ticket.id, actor_type: 'system', actor_id: null, event_type: 'low_score_note', from_value: null, to_value: m.record.id, reason: null
+    assign result.note = true
+  endif
+
+  if changed
+    assign payload = { "ticket_id": null, "actor_id": null }
+    assign payload.ticket_id = ticket.id
+    function _ = 'modules/core/commands/events/publish', type: 'support_ticket_updated', object: payload, delay: null, max_attempts: null
+  endif
+  assign result.stored = true
+  assign result.first = first
+  return result
+%}

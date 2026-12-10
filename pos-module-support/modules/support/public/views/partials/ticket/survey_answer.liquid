@@ -1,0 +1,69 @@
+{% doc %}
+  The customer's answer to the satisfaction survey (CX-64, prototype S14),
+  from the ticket's survey fields: coloured score and stars, the comment,
+  topic chips and Open in CX.
+  @param {object} ticket - The ticket (survey_score, survey_comment, survey_topics, survey_name, survey_url, survey_answered_at)
+{% enddoc %}
+{%- capture nl %}
+{% endcapture -%}
+{%- liquid
+  assign score = ticket.survey_score | plus: 0
+  assign tone = 'neutral'
+  if score <= 2
+    assign tone = 'negative'
+  elsif score >= 4
+    assign tone = 'positive'
+  endif
+  assign stars = ''
+  for i in (1..5)
+    if i <= score
+      assign stars = stars | append: '★'
+    else
+      assign stars = stars | append: '☆'
+    endif
+  endfor
+  assign comment = ticket.survey_comment | default: '' | replace_regex: '\r', ''
+  assign lines = comment | split: nl
+  assign sentiments = "positive,neutral,negative" | split: ','
+  assign survey_name = ticket.survey_name | default: ''
+  assign source = 'modules/support/cx.card_source_default' | t
+-%}
+<article class="pos-support-message pos-support-cx-card pos-support-survey-answer" id="survey-answer" aria-labelledby="survey-answer-title" data-support-survey-answer>
+  {% render 'modules/support/avatar', name: source, email: null, size: 'md', labelled: false, role: 'system', profile_id: null, presence: false %}
+  <div class="pos-support-message-card">
+    <header class="pos-support-message-head">
+      <strong id="survey-answer-title">{{ 'modules/support/surveys.answer_title' | t }}</strong>
+      {% if survey_name != blank %}<span class="pos-support-muted">· {{ survey_name }}</span>{% endif %}
+      {% if ticket.survey_answered_at != blank %}<span class="pos-support-muted">· {% render 'modules/support/time', time: ticket.survey_answered_at, style: 'datetime' %}</span>{% endif %}
+      {% if ticket.survey_url != blank %}<a href="{{ ticket.survey_url }}" target="_blank" rel="noopener noreferrer">{{ 'modules/support/cx.open_in_cx' | t }} {% render 'modules/support/icon', name: 'external-link', size: 'sm' %}</a>{% endif %}
+    </header>
+    <div class="pos-support-cx-body">
+      <div class="pos-support-cx-score pos-support-cx-tone-{{ tone }}">
+        <b>{{ score }}</b>
+        <span class="pos-support-cx-stars" aria-hidden="true">{{ stars }}</span>
+        <span class="pos-support-sr-only">{{ 'modules/support/surveys.score_of' | t: score: score }}</span>
+      </div>
+      <div>
+        {% if comment != blank %}
+          <p class="pos-support-cx-comment">{% for line in lines %}{{ line }}{% unless forloop.last %}<br>{% endunless %}{% endfor %}</p>
+        {% else %}
+          <p class="pos-support-cx-comment pos-support-muted">{{ 'modules/support/cx.no_comment' | t }}</p>
+        {% endif %}
+        {% if ticket.survey_topics.items.size > 0 %}
+          <ul class="pos-support-cx-topics" aria-label="{{ 'modules/support/cx.topics' | t }}">
+            {% for topic in ticket.survey_topics.items %}
+              {%- liquid
+                assign sentiment = topic.sentiment
+                unless sentiments contains sentiment
+                  assign sentiment = 'neutral'
+                endunless
+                assign sentiment_key = 'modules/support/cx.sentiment_' | append: sentiment
+              -%}
+              <li class="pos-support-cx-chip pos-support-cx-chip-{{ sentiment }}">{{ topic.name }}<span class="pos-support-sr-only"> ({{ sentiment_key | t }})</span></li>
+            {% endfor %}
+          </ul>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+</article>

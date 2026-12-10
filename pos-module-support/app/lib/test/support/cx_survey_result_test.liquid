@@ -1,0 +1,101 @@
+{% doc %}
+  @param {object} contract - The test contract object
+{% enddoc %}
+{% liquid
+  # CX-64: CX fires cx_feedback_response_saved through core; the desk stores
+  # the answer on the ticket (fakes the CX side by firing the hook as CX does)
+  function f = 'support_test_helpers/ticket_fixture', label: 'cxresult'
+  function closed = 'modules/support/commands/tickets/change_status', ticket: f.ticket, status_key: 'closed', actor: f.actor
+  function ticket = 'modules/support/queries/tickets/find', id: f.ticket.id, number: null, member: null
+  assign sent = { "survey_state": "sent", "survey_id": "fake-survey-live", "survey_name": "Support feedback", "survey_url": "https://cx.example.com/r/tok123" }
+  assign sent.survey_sent_at = 'now' | to_time
+  function ticket = 'modules/support/commands/tickets/set_survey', ticket: ticket, values: sent, event_type: null, to_value: null, reason: null
+
+  # a blank external id must not reach the first ticket of the table
+  assign params = { "survey_id": "fake-survey-live", "survey_name": "Support feedback", "external_id": "", "score": 2, "comment": "x", "topics": null, "url": "https://cx.example.com/r/a", "answered_at": null }
+  function r = 'modules/support/commands/surveys/record_answer', params: params
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: r.stored, expected: false, field_name: 'blank external_id ignored'
+  # another survey's answer
+  assign params.external_id = ticket.id
+  assign params.survey_id = 'other-survey'
+  function r = 'modules/support/commands/surveys/record_answer', params: params
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: r.stored, expected: false, field_name: 'answer to another survey ignored'
+
+  # the first answer, through the hook as CX fires it
+  assign params = { "survey_id": "fake-survey-live", "survey_name": "Support feedback", "score": 2, "comment": "Took three days\n<script>alert(1)</script>", "topics": [{ "name": "Response speed", "sentiment": "negative" }, { "name": "Communication", "sentiment": "odd" }], "url": "https://cx.example.com/cx-feedback/responses/77", "answered_at": "2026-12-09T14:41:00Z" }
+  assign params.external_id = ticket.id
+  function results = 'modules/core/commands/hook/fire', hook: 'cx_feedback_response_saved', params: params, merge_to_object: false
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: results.size, expected: 0, field_name: 'the hook returns null'
+  function ticket = 'modules/support/queries/tickets/find', id: f.ticket.id, number: null, member: null
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: ticket.survey_state, expected: 'answered', field_name: 'state answered'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: ticket.survey_score, expected: 2, field_name: 'score stored'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: ticket.survey_url, expected: 'https://cx.example.com/cx-feedback/responses/77', field_name: 'url stored'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: ticket.survey_topics.items.size, expected: 2, field_name: 'topics stored'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: ticket.survey_topics.items.last.sentiment, expected: 'neutral', field_name: 'unknown sentiment made neutral'
+  function contract = 'modules/tests/assertions/presence', contract: contract, field_name: 'survey_answered_at', object: ticket
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: ticket.category, expected: 'closed', field_name: 'ticket stays closed'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: ticket.status_id, expected: closed.ticket.status_id, field_name: 'status unchanged'
+
+  # a changed answer, then the same answer again
+  assign params.score = 1
+  assign params.comment = 'Worse on reflection'
+  function r = 'modules/support/commands/surveys/record_answer', params: params
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: r.first, expected: false, field_name: 'second save is not the first'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: r.note, expected: false, field_name: 'no second note'
+  function r = 'modules/support/commands/surveys/record_answer', params: params
+  function ticket = 'modules/support/queries/tickets/find', id: f.ticket.id, number: null, member: null
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: ticket.survey_score, expected: 1, field_name: 'score updated'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: ticket.survey_comment, expected: 'Worse on reflection', field_name: 'comment updated'
+
+  graphql ev = 'modules/support/records/find_by', table: 'modules/support/ticket_event', name: 'ticket_id', value: ticket.id, limit: 200
+  assign answered_events = []
+  assign note_events = 0
+  for e in ev.records.results
+    if e.properties.event_type == 'survey_answered'
+      assign answered_events << e
+    elsif e.properties.event_type == 'low_score_note'
+      assign note_events = note_events | plus: 1
+    endif
+  endfor
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: answered_events.size, expected: 1, field_name: 'one survey_answered entry'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: answered_events.first.properties.to_value, expected: '1', field_name: 'the entry follows the latest score'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: note_events, expected: 1, field_name: 'one low_score_note entry'
+
+  graphql m = 'modules/support/messages/search', ticket_id: ticket.id, limit: 50
+  assign notes = []
+  for message in m.records.results
+    if message.author_type == 'system' and message.visibility == 'internal'
+      assign notes << message
+    endif
+  endfor
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: notes.size, expected: 1, field_name: 'one internal note'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: notes.first.body_text, expected: 'Low satisfaction score (2). Lead: please review.', field_name: 'note text'
+
+  # what agents see: thread card, side block, queue cell
+  capture page
+    render 'modules/support/ticket/survey_answer', ticket: ticket
+  endcapture
+  assign has_card = false
+  if page contains 'data-support-survey-answer' and page contains 'Open in CX' and page contains 'Response speed'
+    assign has_card = true
+  endif
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: has_card, expected: true, field_name: 'answer card'
+  capture row
+    render 'modules/support/queue/row_markup', ticket: ticket, requester: null, organization: null, assignee: null, department: null, status: null, category: null, url: '/x', requester_name: 'R', assignee_name: null
+  endcapture
+  assign has_cell = false
+  if row contains 'data-support-csat="1"'
+    assign has_cell = true
+  endif
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: has_cell, expected: true, field_name: 'queue cell'
+
+  # a good first score adds no note
+  function g = 'support_test_helpers/ticket_fixture', label: 'cxresult5'
+  function good = 'modules/support/queries/tickets/find', id: g.ticket.id, number: null, member: null
+  function good = 'modules/support/commands/tickets/set_survey', ticket: good, values: sent, event_type: null, to_value: null, reason: null
+  assign params.external_id = good.id
+  assign params.score = 5
+  function r = 'modules/support/commands/surveys/record_answer', params: params
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: r.stored, expected: true, field_name: 'good score stored'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: r.note, expected: false, field_name: 'no note for a good score'
+%}

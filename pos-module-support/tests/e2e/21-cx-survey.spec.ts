@@ -7,7 +7,8 @@
 import fs from 'fs';
 import path from 'path';
 import { test, expect } from '@playwright/test';
-import { contentOf, liquid, recipients, unique, waitForStub } from './helpers';
+import AxeBuilder from '@axe-core/playwright';
+import { contentOf, contextFor, desk, liquid, recipients, unique, users, waitForStub } from './helpers';
 
 const state = () => JSON.parse(fs.readFileSync(path.join(__dirname, '.state.json'), 'utf8'));
 
@@ -68,4 +69,63 @@ test('closing a ticket sends one survey email with the 1–5 links, from the dep
   await new Promise((r) => setTimeout(r, 5000));
   const { stubBodies } = await import('./helpers');
   expect(stubBodies().filter((b) => recipients(b).includes(email)).length).toBe(1);
+});
+
+// CX saves an answer and fires cx_feedback_response_saved, as CX does.
+function answer(ticketId: string, score: number, comment: string) {
+  return liquid(`{% liquid
+  assign params = { "survey_id": "fake-survey-live", "survey_name": "Support feedback", "topics": [{ "name": "Response <b>speed</b>", "sentiment": "negative" }, { "name": "Communication", "sentiment": "negative" }], "url": "https://cx.example.com/cx-feedback/responses/e2e", "answered_at": null }
+  assign params.external_id = '${ticketId}'
+  assign params.score = ${score}
+  assign params.comment = '${comment}'
+  function results = 'modules/core/commands/hook/fire', hook: 'cx_feedback_response_saved', params: params, merge_to_object: false
+  assign out = { "ok": true }
+  echo out | json | html_safe
+%}`);
+}
+
+test('a survey answer shows on the ticket and in the queue; a low score adds one note and the ticket stays closed', async ({ browser }) => {
+  const email = `${unique('answer')}@e2e.example`;
+  const out = closedAndSurveyed(email, 'Survey answer on the ticket');
+  expect(out.sent).toBe('sent');
+  const { context, page } = await contextFor(browser, users.superadmin);
+
+  // the queue row updates live when the answer arrives
+  await page.goto(desk(`/support-desk?view=closed&q=${out.number}`));
+  const row = page.locator(`tr[data-url*="${out.ticket_id}"]`);
+  await expect(row).toBeVisible();
+  await expect(row.locator('[data-support-csat]')).toHaveCount(0);
+  answer(out.ticket_id, 2, 'Took three days <script>window.surveyPwned = 1</script><img src=x onerror="window.surveyPwned = 2">');
+  await expect(row.locator('[data-support-csat="2"]')).toBeVisible({ timeout: 20000 });
+  await expect(row.locator('[data-support-csat]')).toContainText('★ 2');
+
+  // a second save with another comment: updated, not duplicated
+  answer(out.ticket_id, 2, 'Took three days <script>window.surveyPwned = 1</script><img src=x onerror="window.surveyPwned = 2"> and twice');
+
+  await page.goto(desk(`/support-desk/tickets/${out.ticket_id}`));
+  await expect(page.locator('[data-support-survey-sent]')).toContainText(`Survey “Support feedback” sent to ${email}`);
+  const card = page.locator('[data-support-survey-answer]');
+  await expect(card).toHaveCount(1);
+  await expect(card.locator('.pos-support-cx-score b')).toHaveText('2');
+  await expect(card.locator('.pos-support-cx-score')).toHaveClass(/pos-support-cx-tone-negative/);
+  await expect(card.locator('.pos-support-cx-chip-negative').first()).toContainText('Response <b>speed</b>');
+  await expect(card.locator('.pos-support-cx-comment')).toContainText('<script>window.surveyPwned = 1</script>');
+  await expect(card.locator('.pos-support-cx-comment')).toContainText('and twice');
+  await expect(card.locator('script, img, .pos-support-cx-chip b')).toHaveCount(0);
+  await expect(card.locator('a', { hasText: 'Open in CX' })).toHaveAttribute('href', 'https://cx.example.com/cx-feedback/responses/e2e');
+  expect(await page.evaluate(() => (window as any).surveyPwned)).toBeUndefined();
+  // the survey email comes before the answer, the lead's note after it, once
+  const order = await page.locator('.pos-support-thread > article').evaluateAll((els) => els.map((e) => (e.hasAttribute('data-support-survey-sent') ? 'sent' : e.hasAttribute('data-support-survey-answer') ? 'answer' : e.textContent?.includes('Low satisfaction score') ? 'note' : 'other')));
+  expect(order.filter((o) => o !== 'other')).toEqual(['sent', 'answer', 'note']);
+  await expect(page.locator('.pos-support-thread')).toContainText('Low satisfaction score (2). Lead: please review.');
+  // still closed; side panel Satisfaction block
+  await expect(page.locator('.pos-support-ticket-layout')).toContainText('Closed');
+  const side = page.locator('[data-support-satisfaction]');
+  await expect(side).toContainText('2');
+  await expect(side).toContainText('Took three days');
+  await expect(side.locator('a', { hasText: 'View in CX' })).toHaveAttribute('href', 'https://cx.example.com/cx-feedback/responses/e2e');
+  await expect(page.locator('body')).not.toContainText('translation missing');
+  const axe = await new AxeBuilder({ page }).include('[data-support-survey-answer]').include('[data-support-satisfaction]').include('[data-support-survey-sent]').analyze();
+  expect(axe.violations).toEqual([]);
+  await context.close();
 });

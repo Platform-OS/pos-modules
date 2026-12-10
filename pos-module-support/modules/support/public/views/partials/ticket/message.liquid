@@ -13,7 +13,14 @@
     assign is_note = true
   endif
   assign author_email = null
-  if message.author_type == 'system'
+  assign is_automatic_email = false
+  if message.author_type == 'system' and message.visibility == 'public'
+    assign is_automatic_email = true
+  endif
+  if message.author_type == 'system' and is_note
+    # a note the desk wrote itself (the low satisfaction score note, CX-64)
+    assign author = 'modules/support/ticket.system' | t
+  elsif message.author_type == 'system'
     assign author = 'modules/support/ticket.automatic_email' | t
   elsif message.author_type == 'customer'
     assign author = message.from_email | default: requester.name
@@ -33,11 +40,11 @@
     assign css = css | append: ' pos-support-message-note'
   endif
 %}
-{% if message.author_type == 'system' %}
-  <article class="{{ css }}" id="message-{{ message.id }}" aria-labelledby="message-{{ message.id }}-summary">
+{% if is_automatic_email %}
+  <article class="{{ css }}" id="message-{{ message.id }}" aria-labelledby="message-{{ message.id }}-summary"{% if message.event_payload.kind == 'survey' %} data-support-survey-sent{% endif %}>
     {% render 'modules/support/avatar', name: author, email: null, size: 'md', labelled: false, role: 'system', profile_id: null, presence: false %}
     <details class="pos-support-system">
-      <summary id="message-{{ message.id }}-summary"><strong>{{ author }}</strong> · {{ 'modules/support/ticket.delivery_' | append: message.delivery_state | t }} · {% render 'modules/support/time', time: message.created_at, style: 'relative' %} <span class="pos-support-muted">{{ 'modules/support/ticket.show' | t }}</span></summary>
+      <summary id="message-{{ message.id }}-summary"><strong>{{ author }}</strong> · {% if message.event_payload.kind == 'survey' %}{{ 'modules/support/surveys.sent_line' | t_escape: name: message.event_payload.survey_name, email: message.event_payload.recipient }} · {% endif %}{{ 'modules/support/ticket.delivery_' | append: message.delivery_state | t }} · {% render 'modules/support/time', time: message.created_at, style: 'relative' %} <span class="pos-support-muted">{{ 'modules/support/ticket.show' | t }}</span></summary>
       {% render 'modules/support/ticket/message_card', message: message, attachments: attachments, author: author, author_email: author_email, is_note: is_note %}
     </details>
   </article>
@@ -45,6 +52,8 @@
   <article class="{{ css }}" id="message-{{ message.id }}" aria-labelledby="message-{{ message.id }}-author">
     {% if message.author_type == 'customer' %}
       {% render 'modules/support/avatar', name: author, email: author_email, size: 'md', labelled: false, role: 'customer', profile_id: null, presence: false %}
+    {% elsif message.author_type == 'system' %}
+      {% render 'modules/support/avatar', name: author, email: null, size: 'md', labelled: false, role: 'system', profile_id: null, presence: false %}
     {% else %}
       {% render 'modules/support/avatar', name: author, email: author_email, size: 'md', labelled: false, role: null, profile_id: message.author_id, presence: false %}
     {% endif %}

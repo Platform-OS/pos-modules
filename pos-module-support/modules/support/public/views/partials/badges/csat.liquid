@@ -1,0 +1,17 @@
+{% doc %}
+  A survey score on the 1–5 scale (CX-64): "★ n" coloured by tone (1–2
+  negative, 3 neutral, 4–5 positive), with the full wording for screen
+  readers. Renders nothing without a score.
+  @param {number} [score] - The ticket's survey_score
+{% enddoc %}
+{%- if score != blank -%}
+  {%- liquid
+    assign tone = 'neutral'
+    if score <= 2
+      assign tone = 'negative'
+    elsif score >= 4
+      assign tone = 'positive'
+    endif
+  -%}
+  <span class="pos-support-csat pos-support-cx-tone-{{ tone }}" data-support-csat="{{ score }}"><span aria-hidden="true">★ {{ score }}</span><span class="pos-support-sr-only">{{ 'modules/support/surveys.score_of' | t: score: score }}</span></span>
+{%- endif -%}
