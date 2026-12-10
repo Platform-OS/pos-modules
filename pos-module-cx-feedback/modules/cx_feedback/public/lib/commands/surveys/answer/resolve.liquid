@@ -1,6 +1,6 @@
 {% doc %}
-  Answer page lookup (CX-61): verifies the token, loads the survey, the
-  invite and the answer saved so far.
+  Answer page lookup (CX-61): verifies the opaque token, loads the invite by
+  its key, then the invite's survey and the answer saved so far.
   Returns { status: ok | invalid | expired | closed, verified (helpers/survey_token/verify),
   survey, invite, review }. invalid: bad signature or no invite; expired:
   past the token's expiry; closed: the survey is missing, not live or not
@@ -16,14 +16,14 @@
   if v.status == 'invalid'
     return out
   endif
-  function invite = 'modules/cx_feedback/queries/survey_invites/find', survey_id: v.survey_id, external_id: v.external_id
+  function invite = 'modules/cx_feedback/queries/survey_invites/find', key: v.invite_key
   if invite == null
     assign out.status = 'invalid'
     return out
   endif
   assign out.invite = invite
   # fresh read: the per-request survey memo could hold an older status
-  function survey = 'modules/cx_feedback/queries/surveys/find', id: v.survey_id
+  function survey = 'modules/cx_feedback/queries/surveys/find', id: invite.survey_id
   assign out.survey = survey
   if v.status == 'expired'
     return out
@@ -32,8 +32,8 @@
     assign out.status = 'closed'
     return out
   endif
-  function review = 'modules/cx_feedback/queries/reviews/find_by_external', source: 'support_desk', external_id: v.external_id, survey_id: v.survey_id
-  if review and review.survey_id == v.survey_id
+  function review = 'modules/cx_feedback/queries/reviews/find_by_external', source: 'support_desk', external_id: invite.external_id, survey_id: invite.survey_id
+  if review and review.survey_id == invite.survey_id
     assign out.review = review
   endif
   return out

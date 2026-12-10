@@ -363,14 +363,16 @@ agent, category, priority, sla_met }, context: { ticket_number, subject }, brand
 `{ valid, links: [{ score, url }], html, text, expires_at, errors }`. Only **live native** surveys
 are sent (draft, closed, imported and unknown surveys are refused). The invite (recipient,
 properties, context, brand) is stored in `cx_survey_invite`, one row per (survey, ticket): a new
-invite for the same ticket replaces it. The five links are
+invite for the same ticket updates it (same key, new expiry). The five links are
 `https://<host>/cx/s/<token>?r=1` … `?r=5`. The HTML is inline-styled, uses links only (no form),
 and escapes every text (greeting, ticket subject, question, labels); `text` is the plain-text
 version. Support adds the header, branding and footer.
 
-Token: `base64url(JSON { s: survey_id, e: external_id, m: email, x: expires unix })` (no padding),
-`.`, then the HMAC SHA-256 of that payload (base64url, 43 characters) keyed with the constant
-`CX_FEEDBACK_SURVEY_SECRET` (`helpers/survey_token/sign|verify|mac`). The signature is checked
+Token (opaque): `base64url(JSON { k: invite_key, x: expires unix })` (no padding), `.`, then the
+HMAC SHA-256 of that payload (base64url, 43 characters) keyed with the constant
+`CX_FEEDBACK_SURVEY_SECRET` (`helpers/survey_token/sign|verify|mac`). `invite_key` is a random
+key of the `cx_survey_invite` row (kept when the ticket is invited again); the ticket id, survey
+and email are never in the link, the page loads them from the invite. The signature is checked
 before the payload is decoded, in constant time (the SHA-256 digests of both MACs are compared).
 The secret is read only by `helpers/survey_token/secret` (`tests/ci-static.sh` rule 7) and never
 printed. The installer creates it; to set it by hand (rotating it invalidates every link sent):

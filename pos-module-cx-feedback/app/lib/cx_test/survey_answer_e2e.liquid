@@ -10,15 +10,19 @@
 {% liquid
   assign keys = 'ut-e2e-answer,ut-e2e-closed' | split: ','
   if part == 'cleanup'
+    assign ids = []
     for k in keys
       function s = 'modules/cx_feedback/queries/surveys/find', key: k
       if s
         function _ = 'cx_test/survey_answers_cleanup', survey_id: s.id
-        assign f = { "table": { "value": "modules/cx_feedback/cx_survey" }, "id": { "value": null } }
-        assign f.id.value = s.id
-        graphql _ = 'modules/cx_feedback/records/delete_all', table: 'modules/cx_feedback/cx_survey', filter: f
+        assign ids << s.id
       endif
     endfor
+    if ids.size > 0
+      assign f = { "table": { "value": "modules/cx_feedback/cx_survey" }, "id": { "value_in": null } }
+      assign f.id.value_in = ids
+      graphql _ = 'modules/cx_feedback/records/delete_all', table: 'modules/cx_feedback/cx_survey', filter: f
+    endif
     return 'cleaned'
   endif
 
@@ -35,7 +39,8 @@
   assign out.errors = inv.errors
   assign out.token = inv.links.first.url | split: '/cx/s/' | last | split: '?' | first
   assign past = 'now' | to_time | strftime: '%s' | plus: 0 | minus: 3600
-  function e = 'modules/cx_feedback/helpers/survey_token/sign', survey_id: live.id, external_id: ext, email: 'e2e-customer@example.com', expires_unix: past
+  function live_inv = 'modules/cx_feedback/queries/survey_invites/find', survey_id: live.id, external_id: ext
+  function e = 'modules/cx_feedback/helpers/survey_token/sign', invite_key: live_inv.invite_key, expires_unix: past
   assign out.expired_token = e.token
   assign p.survey_id = closed.id
   function inv2 = 'modules/cx_feedback/commands/surveys/invite', object: p

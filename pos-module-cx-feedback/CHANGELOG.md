@@ -10,8 +10,9 @@
   for native survey answers (`_none`); translations `survey_answer.yml`; ci-static rule 1 lets
   the public pages through when they verify the token.
 - Survey invites (CX-60): constant `CX_FEEDBACK_SURVEY_SECRET` (created by `install/apply`,
-  read only by `helpers/survey_token/secret`, ci-static rule 7); signed tokens
-  `helpers/survey_token/sign|verify|mac`; table `cx_survey_invite`; `commands/surveys/invite`
+  read only by `helpers/survey_token/secret`, ci-static rule 7); opaque signed tokens
+  `helpers/survey_token/sign|verify|mac` (payload: random invite key + expiry); table
+  `cx_survey_invite` (`queries/survey_invites/find`); `commands/surveys/invite`
   (5 links, inline-styled email HTML and text) and the hook `support_survey_invite`.
 - Iteration 3, surveys data model (CX-47):
   - table `cx_survey`; `queries/surveys/find|all|resolve`, `commands/surveys/create|update|set_status`

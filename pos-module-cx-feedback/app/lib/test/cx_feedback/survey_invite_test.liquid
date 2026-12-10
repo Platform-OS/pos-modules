@@ -23,12 +23,27 @@
   assign last_ok = last.url | matches: '\?r=5$'
   function contract = 'modules/tests/assertions/equal', contract: contract, given: last_ok, expected: true, field_name: 'last link r=5'
 
-  # token binds survey, ticket and email
+  # opaque token: no ticket id or email in the payload; the invite key resolves them
   assign token = first.url | split: '/cx/s/' | last | split: '?' | first
   function v = 'modules/cx_feedback/helpers/survey_token/verify', token: token
   function contract = 'modules/tests/assertions/equal', contract: contract, given: v.status, expected: 'ok', field_name: 'link token valid'
-  function contract = 'modules/tests/assertions/equal', contract: contract, given: v.external_id, expected: 'ut-ticket-1', field_name: 'token ticket'
-  function contract = 'modules/tests/assertions/equal', contract: contract, given: v.email, expected: 'rafael@example.com', field_name: 'token email'
+  assign payload = token | split: '.' | first
+  assign rem = payload.size | modulo: 4
+  if rem == 2
+    assign payload = payload | append: '=='
+  elsif rem == 3
+    assign payload = payload | append: '='
+  endif
+  assign decoded = payload | base64_url_safe_decode
+  assign leaks = false
+  if decoded contains 'ut-ticket-1' or decoded contains 'example.com'
+    assign leaks = true
+  endif
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: leaks, expected: false, field_name: 'token is opaque'
+  function by_key = 'modules/cx_feedback/queries/survey_invites/find', key: v.invite_key
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: by_key.external_id, expected: 'ut-ticket-1', field_name: 'key resolves ticket'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: by_key.survey_id, expected: survey.id, field_name: 'key resolves survey'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: by_key.email, expected: 'rafael@example.com', field_name: 'key resolves email'
 
   # html: escaped, links only
   assign has_raw_script = false
@@ -86,6 +101,10 @@
   function inv2 = 'modules/cx_feedback/queries/survey_invites/find', survey_id: survey.id, external_id: 'ut-ticket-1'
   function contract = 'modules/tests/assertions/equal', contract: contract, given: inv2.id, expected: inv.id, field_name: 'same invite row'
   function contract = 'modules/tests/assertions/equal', contract: contract, given: inv2.brand_name, expected: 'Harbor City 2', field_name: 'invite updated'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: inv2.invite_key, expected: inv.invite_key, field_name: 'key kept on a new invite'
+  assign t2 = r2.links.first.url | split: '/cx/s/' | last | split: '?' | first
+  function v2 = 'modules/cx_feedback/helpers/survey_token/verify', token: t2
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: v2.invite_key, expected: inv.invite_key, field_name: 'new link, same invite'
 
   # hook
   function results = 'modules/core/commands/hook/fire', hook: 'support_survey_invite', params: p

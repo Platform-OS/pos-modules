@@ -38,7 +38,8 @@ description: Work with the platformOS cx_feedback module — sync host reviews, 
    `commands/topics/add_support_starter` (once).
    Survey invites (CX-60): hook `support_survey_invite` → `commands/surveys/invite` (live native
    surveys only; 5 links `/cx/s/<token>?r=1..5`, email `html` + `text`; invite stored in
-   `cx_survey_invite`). Tokens: `helpers/survey_token/sign|verify` (HMAC SHA-256, 30 days).
+   `cx_survey_invite`). Opaque tokens: `helpers/survey_token/sign(invite_key)|verify` ({k,x} + HMAC SHA-256, 30 days);
+   `queries/survey_invites/find` (key, or survey_id + external_id).
    Answer page (CX-61): public `/cx/s/<token>` → `commands/surveys/answer` (upsert source
    `support_desk`, one answer per ticket; native answers need no agency_id) → hook
    `cx_feedback_response_saved` (again with topics after analysis). Rate limit 20/min per session

@@ -1,7 +1,7 @@
 {% doc %}
-  Survey link token (CX-60): sign / verify round trip, expiry, tampered
-  payload or signature, a payload of another survey with the original
-  signature, malformed tokens. Needs the constant CX_FEEDBACK_SURVEY_SECRET
+  Survey link token (CX-60): opaque (only the invite key and the expiry),
+  sign / verify round trip, expiry, tampered payload or signature, another
+  invite's key with the original signature, malformed tokens. Needs the constant CX_FEEDBACK_SURVEY_SECRET
   (install/apply creates it).
   @param {object} contract - The test contract object
 {% enddoc %}
@@ -14,7 +14,9 @@
   assign secret = null
   function contract = 'modules/tests/assertions/equal', contract: contract, given: has_secret, expected: true, field_name: 'secret is set'
 
-  function s = 'modules/cx_feedback/helpers/survey_token/sign', survey_id: '101', external_id: 'T-55', email: ' Rafael@Example.com '
+  function s = 'modules/cx_feedback/helpers/survey_token/sign', invite_key: 'k101abc'
+  function blank_key = 'modules/cx_feedback/helpers/survey_token/sign', invite_key: ''
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: blank_key, expected: null, field_name: 'blank key refused'
   assign shape = s.token | matches: '^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{43}$'
   function contract = 'modules/tests/assertions/equal', contract: contract, given: shape, expected: true, field_name: 'token shape'
   assign short = false
@@ -26,9 +28,9 @@
   # round trip, default lifetime 30 days
   function v = 'modules/cx_feedback/helpers/survey_token/verify', token: s.token
   function contract = 'modules/tests/assertions/equal', contract: contract, given: v.status, expected: 'ok', field_name: 'verify ok'
-  function contract = 'modules/tests/assertions/equal', contract: contract, given: v.survey_id, expected: '101', field_name: 'survey_id'
-  function contract = 'modules/tests/assertions/equal', contract: contract, given: v.external_id, expected: 'T-55', field_name: 'external_id'
-  function contract = 'modules/tests/assertions/equal', contract: contract, given: v.email, expected: 'rafael@example.com', field_name: 'email lower-cased'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: v.invite_key, expected: 'k101abc', field_name: 'invite key'
+  assign decoded_keys = v | hash_keys | sort | join: ','
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: decoded_keys, expected: 'expires_unix,invite_key,status', field_name: 'opaque: key and expiry only'
   assign now = 'now' | to_time | strftime: '%s' | plus: 0
   assign life = v.expires_unix | minus: now
   assign life_ok = false
@@ -39,7 +41,7 @@
 
   # expiry
   assign past = now | minus: 60
-  function e = 'modules/cx_feedback/helpers/survey_token/sign', survey_id: '101', external_id: 'T-55', email: 'r@example.com', expires_unix: past
+  function e = 'modules/cx_feedback/helpers/survey_token/sign', invite_key: 'k101abc', expires_unix: past
   function v = 'modules/cx_feedback/helpers/survey_token/verify', token: e.token
   function contract = 'modules/tests/assertions/equal', contract: contract, given: v.status, expected: 'expired', field_name: 'expired token'
   assign later = s.expires_unix | plus: 1
@@ -56,32 +58,32 @@
   assign bad_sig = s.token | slice: 0, cut | append: swap
   function v = 'modules/cx_feedback/helpers/survey_token/verify', token: bad_sig
   function contract = 'modules/tests/assertions/equal', contract: contract, given: v.status, expected: 'invalid', field_name: 'tampered signature'
-  function contract = 'modules/tests/assertions/blank', contract: contract, object: v, field_name: 'survey_id'
+  function contract = 'modules/tests/assertions/blank', contract: contract, object: v, field_name: 'invite_key'
 
-  # other survey / ticket / expiry in the payload with the original signature
+  # another invite / later expiry in the payload with the original signature
   assign parts = s.token | split: '.'
-  assign forged = { "s": "102", "e": "T-55", "m": "rafael@example.com", "x": null }
+  assign forged = { "k": "k102xyz", "x": null }
   assign forged.x = s.expires_unix
   assign forged_payload = forged | json | base64_url_safe_encode | remove: '='
   assign forged_token = forged_payload | append: '.' | append: parts[1]
   function v = 'modules/cx_feedback/helpers/survey_token/verify', token: forged_token
-  function contract = 'modules/tests/assertions/equal', contract: contract, given: v.status, expected: 'invalid', field_name: 'other survey refused'
-  assign forged.s = '101'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: v.status, expected: 'invalid', field_name: 'other invite refused'
+  assign forged.k = 'k101abc'
   assign forged.x = s.expires_unix | plus: 86400
   assign forged_payload = forged | json | base64_url_safe_encode | remove: '='
   assign forged_token = forged_payload | append: '.' | append: parts[1]
   function v = 'modules/cx_feedback/helpers/survey_token/verify', token: forged_token
   function contract = 'modules/tests/assertions/equal', contract: contract, given: v.status, expected: 'invalid', field_name: 'extended expiry refused'
 
-  # a token of another survey is valid only for that survey
-  function o = 'modules/cx_feedback/helpers/survey_token/sign', survey_id: '102', external_id: 'T-55', email: 'r@example.com'
+  # a token of another invite resolves to that invite only
+  function o = 'modules/cx_feedback/helpers/survey_token/sign', invite_key: 'k102xyz'
   function v = 'modules/cx_feedback/helpers/survey_token/verify', token: o.token
-  function contract = 'modules/tests/assertions/equal', contract: contract, given: v.survey_id, expected: '102', field_name: 'other survey token carries its survey'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: v.invite_key, expected: 'k102xyz', field_name: 'other invite token carries its key'
   assign same = false
   if o.token == s.token
     assign same = true
   endif
-  function contract = 'modules/tests/assertions/equal', contract: contract, given: same, expected: false, field_name: 'tokens differ per survey'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: same, expected: false, field_name: 'tokens differ per invite'
 
   # malformed
   assign bad = 'x,abc,,..,not-a-token,<script>alert(1)</script>' | split: ','

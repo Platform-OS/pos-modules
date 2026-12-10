@@ -3,16 +3,16 @@
   payload is decoded (an untrusted payload is never parsed) and compared in
   constant time: the SHA-256 digests of the expected and the given MAC are
   compared, so the time does not depend on how many leading characters match.
-  Returns { status: ok | invalid | expired, survey_id, external_id, email,
-  expires_unix }. Expired tokens keep their (signed) fields so the page can
-  name the survey; invalid ones carry nothing.
+  Returns { status: ok | invalid | expired, invite_key, expires_unix }.
+  Expired tokens keep their (signed) key so the page can show the brand;
+  invalid ones carry nothing. The caller loads the invite by the key.
   @param {string} token - The token from the URL
   @param {number} [now_unix] - Current time, unix seconds (tests)
 {% enddoc %}
 {% liquid
-  assign out = { "status": "invalid", "survey_id": null, "external_id": null, "email": null, "expires_unix": null }
+  assign out = { "status": "invalid", "invite_key": null, "expires_unix": null }
   assign t = token | append: '' | strip
-  if t.size < 10 or t.size > 1200
+  if t.size < 10 or t.size > 400
     return out
   endif
   assign shape_ok = t | matches: '^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{43}$'
@@ -41,9 +41,7 @@
     assign padded = payload | append: '='
   endif
   assign h = padded | base64_url_safe_decode | parse_json
-  assign out.survey_id = h.s | append: ''
-  assign out.external_id = h.e | append: ''
-  assign out.email = h.m | append: ''
+  assign out.invite_key = h.k | append: ''
   assign out.expires_unix = h.x | plus: 0
   assign now = now_unix
   if now == blank

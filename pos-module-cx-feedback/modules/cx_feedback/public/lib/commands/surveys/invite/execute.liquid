@@ -1,18 +1,12 @@
 {% doc %}
-  Stores the invite (one per survey and host item: a new invite for the same
-  ticket replaces recipient, properties, context, brand and expiry), signs
-  the token and renders the five links, the email HTML (inline styles,
+  Stores the invite (one per survey and host item, with a random key: a new
+  invite for the same ticket replaces recipient, properties, context, brand
+  and expiry and keeps the key), signs the opaque token and renders the five links, the email HTML (inline styles,
   links only: email clients drop forms; every text escaped) and plain text.
   @param {object} object - Output of check
 {% enddoc %}
 {% liquid
   assign out = { "valid": false, "links": [], "html": null, "text": null, "expires_at": null, "errors": {} }
-  function signed = 'modules/cx_feedback/helpers/survey_token/sign', survey_id: object.survey.id, external_id: object.external_id, email: object.email, days: object.days
-  if signed == null
-    assign out.errors = { "secret": ["CX_FEEDBACK_SURVEY_SECRET is not set"] }
-    return out
-  endif
-
   assign v = { "survey_id": null, "external_id": null, "email": null, "name": null, "brand_name": null, "properties": null, "context": null, "expires_at": null }
   assign v.survey_id = object.survey.id | append: ''
   assign v.external_id = object.external_id
@@ -21,9 +15,21 @@
   assign v.brand_name = object.brand_name
   assign v.properties = object.properties
   assign v.context = object.context
+  # the random key keeps the token opaque; a new invite for the same ticket keeps it
+  function existing = 'modules/cx_feedback/queries/survey_invites/find', survey_id: v.survey_id, external_id: v.external_id
+  if existing and existing.invite_key != blank
+    assign invite_key = existing.invite_key
+  else
+    assign invite_key = '' | uuid | remove: '-'
+    assign v.invite_key = invite_key
+  endif
+  function signed = 'modules/cx_feedback/helpers/survey_token/sign', invite_key: invite_key, days: object.days
+  if signed == null
+    assign out.errors = { "secret": ["CX_FEEDBACK_SURVEY_SECRET is not set"] }
+    return out
+  endif
   assign v.expires_at = signed.expires_at
   function props = 'modules/cx_feedback/helpers/props', values: v
-  function existing = 'modules/cx_feedback/queries/survey_invites/find', survey_id: v.survey_id, external_id: v.external_id
   if existing
     graphql r = 'modules/cx_feedback/records/update', id: existing.id, properties: props
   else
