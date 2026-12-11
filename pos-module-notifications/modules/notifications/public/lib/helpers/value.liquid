@@ -1,0 +1,36 @@
+{% doc %}
+  The payload's value at a dotted path, e.g. inspection.address:
+  `{ present, value }`. present is false when a key on the way is missing; a
+  key holding null is present.
+
+  @param {object} payload - A trigger payload
+  @param {string} path - Keys joined with dots
+
+  @example
+  {% function found = 'modules/notifications/helpers/value', payload: payload, path: 'inspection.address' %}
+{% enddoc %}
+{% liquid
+  assign parts = path | split: '.'
+  assign current = payload
+  assign present = true
+  for part in parts
+    assign shape = current | json | slice: 0, 1
+    if shape != '{'
+      assign present = false
+      break
+    endif
+    assign keys = current | hash_keys
+    unless keys contains part
+      assign present = false
+      break
+    endunless
+    assign current = current[part]
+  endfor
+
+  if present == false
+    assign current = null
+  endif
+  assign found = { "present": present, "value": current }
+
+  return found
+%}

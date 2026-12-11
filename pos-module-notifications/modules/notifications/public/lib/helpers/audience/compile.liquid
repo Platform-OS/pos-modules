@@ -1,0 +1,80 @@
+{% doc %}
+  Turns the checked filters of a record condition
+  (modules/notifications/helpers/audience/check_records) into GraphQL
+  PropertyFilterInput conditions for modules/notifications/queries/records/search:
+  equality by the property's type (value_int, value_float, value_boolean),
+  ranges, lists, contains, exists, array overlap; days_ago values become the
+  date that many days before now (UTC).
+
+  @param {object[]} filters - The checked filters
+  @param {object} types - The table's `{ "<property>": "<type>" }`
+
+  @example
+  {% function properties = 'modules/notifications/helpers/audience/compile', filters: condition.filters, types: tables[condition.table] %}
+{% enddoc %}
+{% liquid
+  assign inputs = []
+  for item in filters
+    assign type = types[item.property]
+    assign input = { "name": item.property }
+    assign value = item.value
+    if item.value_kind == 'days_ago'
+      assign shift = item.value | plus: 0 | times: -1
+      assign at = 'now' | to_time | add_to_time: shift, 'days'
+      if type == 'date'
+        assign value = at | strftime: '%Y-%m-%d', 'UTC'
+      else
+        assign value = at | strftime: '%Y-%m-%dT%H:%M:%SZ', 'UTC'
+      endif
+    endif
+    assign flag = false
+    if value == 'true'
+      assign flag = true
+    endif
+
+    case item.operator
+      when 'eq'
+        case type
+          when 'integer'
+            assign input["value_int"] = value | plus: 0
+          when 'float'
+            assign input["value_float"] = value | times: 1.0
+          when 'boolean'
+            assign input["value_boolean"] = flag
+          else
+            assign input["value"] = value
+        endcase
+      when 'not_eq'
+        case type
+          when 'integer'
+            assign input["not_value_int"] = value | plus: 0
+          when 'float'
+            assign input["not_value_float"] = value | times: 1.0
+          when 'boolean'
+            assign input["not_value_boolean"] = flag
+          else
+            assign input["not_value"] = value
+        endcase
+      when 'in'
+        assign input["value_in"] = item.values
+      when 'not_in'
+        assign input["not_value_in"] = item.values
+      when 'gt', 'gte', 'lt', 'lte'
+        assign range = {}
+        assign range[item.operator] = value
+        assign input["range"] = range
+      when 'contains'
+        assign input["contains"] = value
+      when 'exists'
+        assign input["exists"] = true
+      when 'not_exists'
+        assign input["exists"] = false
+      when 'includes_any'
+        assign input["array_overlaps"] = item.values
+      when 'includes_all'
+        assign input["array_contains"] = item.values
+    endcase
+    assign inputs << input
+  endfor
+  return inputs
+%}

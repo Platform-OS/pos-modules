@@ -1,0 +1,43 @@
+{% doc %}
+  Background job of an audience run: resolves the audience and counts the
+  users per channel after their preferences and suppressions
+  (modules/notifications/helpers/campaigns/summary), then stores the run as
+  done with every matched user id and, for an imported list matched to
+  users, the rows that match no user; or as failed with the error (a query
+  the database refuses, for example). A run that is not running is left
+  alone. Returns the stored changes.
+
+  @param {string} run_id - The run
+  @param {object} [settings] - modules/notifications/helpers/settings; loaded when blank
+  @param {object} [definitions] - modules/notifications/helpers/definitions; loaded when blank
+
+  @example
+  {% background _ = 'modules/notifications/commands/audience_runs/evaluate', run_id: run.id %}
+{% enddoc %}
+{% liquid
+  function run = 'modules/notifications/queries/audience_runs/find', id: run_id
+  if run.run_state != 'running'
+    return null
+  endif
+  if settings == blank
+    function settings = 'modules/notifications/helpers/settings'
+  endif
+  if definitions == blank
+    function definitions = 'modules/notifications/helpers/definitions'
+  endif
+
+  assign none = []
+  assign no_counts = {}
+  assign finished_at = 'now' | strftime: '%Y-%m-%dT%H:%M:%SZ', 'UTC'
+  assign draft = { "audience": run.audience, "campaign_channels": run.run_channels }
+  try
+    function summary = 'modules/notifications/helpers/campaigns/summary', campaign: draft, settings: settings, definitions: definitions
+    assign changes = { "id": run.id, "run_state": "done", "error": null, "run_total": summary.total, "user_ids": summary.user_ids, "channel_counts": summary.channels, "run_nobody": summary.none, "run_suppressed": summary.suppressed, "run_unmatched": summary.unmatched, "unmatched_rows": summary.unmatched_rows, "finished_at": finished_at }
+  catch err
+    assign message = err.message | append: '' | truncate: 500
+    assign changes = { "id": run.id, "run_state": "failed", "error": message, "run_total": 0, "user_ids": none, "channel_counts": no_counts, "run_nobody": 0, "run_suppressed": 0, "run_unmatched": 0, "unmatched_rows": none, "finished_at": finished_at }
+    log changes, type: 'ERROR: modules/notifications/commands/audience_runs/evaluate'
+  endtry
+  function _ = 'modules/core/commands/execute', mutation_name: 'modules/notifications/audience_runs/update', object: changes, selection: 'record'
+  return changes
+%}

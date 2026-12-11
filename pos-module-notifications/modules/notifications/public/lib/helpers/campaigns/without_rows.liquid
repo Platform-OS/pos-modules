@@ -1,0 +1,22 @@
+{% doc %}
+  A campaign for the API: an imported list's rows (up to 10,000) are left
+  out of audience.list, which gets row_count instead; any other campaign,
+  or anything else, is returned as it is.
+
+  @param {object} campaign - A campaign (modules/notifications/queries/campaigns/find), or a command's result
+
+  @example
+  {% function object = 'modules/notifications/helpers/campaigns/without_rows', campaign: object %}
+{% enddoc %}
+{% liquid
+  if campaign.audience.list == blank
+    return campaign
+  endif
+  assign none = []
+  assign rows = campaign.audience.list.rows | default: none
+  assign row_count = rows.size
+  assign list = campaign.audience.list | hash_merge: rows: none, row_count: row_count
+  assign audience = { "list": list }
+  assign shown = campaign | hash_merge: audience: audience
+  return shown
+%}

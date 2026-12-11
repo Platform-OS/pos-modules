@@ -1,0 +1,142 @@
+{% doc %}
+  Delivery log, daily digest and quiet hours with test definitions (rolled
+  back): every attempt is logged per channel and found by user and by
+  trigger; a group the user gets as a digest holds its email (not a p1 or
+  required one) until the digest is sent; a group whose triggers are all p3
+  defaults to the digest; quiet hours are counted on the recipient's clock
+  and push in them is held, then released.
+
+  @param {object} contract - test contract passed in by the modules/tests runner
+{% enddoc %}
+{% liquid
+  echo '=== notification deliveries ==='
+
+  # quiet hours on a fixed clock
+  assign hours = { "start": "21:00", "end": "08:00" }
+  function wait = 'modules/notifications/helpers/quiet_hours', time_zone: 'UTC', quiet_hours: hours, now: '2026-12-01T22:30:00Z'
+  function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'quiet_at_night', given: wait, expected: 570
+  function wait = 'modules/notifications/helpers/quiet_hours', time_zone: 'UTC', quiet_hours: hours, now: '2026-12-01T07:59:00Z'
+  function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'quiet_until_morning', given: wait, expected: 1
+  function wait = 'modules/notifications/helpers/quiet_hours', time_zone: 'UTC', quiet_hours: hours, now: '2026-12-01T12:00:00Z'
+  function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'not_quiet_at_noon', given: wait, expected: 0
+  function wait = 'modules/notifications/helpers/quiet_hours', time_zone: 'America/New_York', quiet_hours: hours, now: '2026-12-01T12:00:00Z'
+  function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'quiet_on_recipient_clock', given: wait, expected: 60
+  function wait = 'modules/notifications/helpers/quiet_hours', time_zone: 'UTC', quiet_hours: null, now: '2026-12-01T22:30:00Z'
+  function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'no_quiet_hours', given: wait, expected: 0
+
+  assign rules = { "in_app": ["people"], "email": ["people"], "push": ["people"] }
+  assign variables = { "item.id": "required", "url": "required" }
+  assign test_metadata = { "label": "Test", "group": "test_group", "variables": variables, "recipients": ["people"], "default_rules": rules }
+  assign urgent_metadata = { "label": "Urgent", "group": "test_group", "priority": "p1", "variables": variables, "recipients": ["people"], "default_rules": rules }
+  assign required_metadata = { "label": "Required", "group": "test_group", "variables": variables, "recipients": ["people"], "default_rules": rules, "required": { "email": ["people"] } }
+  assign low_metadata = { "label": "Low", "group": "low_group", "priority": "p3", "variables": variables, "recipients": ["people"], "default_rules": rules }
+  assign title = 'Item #{{ item.id }}'
+  assign texts = { "in_app": { "title": title, "body": "Body" }, "email": { "subject": title, "heading": "Heading", "body": "<p>Body</p>", "button": "Open" } }
+  assign path = 'modules/notifications/tests/fixtures/trigger'
+  assign definitions = {
+    "triggers": {
+      "test_trigger": { "key": "test_trigger", "path": path, "metadata": test_metadata },
+      "urgent_trigger": { "key": "urgent_trigger", "path": path, "metadata": urgent_metadata },
+      "required_trigger": { "key": "required_trigger", "path": path, "metadata": required_metadata },
+      "low_trigger": { "key": "low_trigger", "path": path, "metadata": low_metadata }
+    },
+    "recipients": { "people": { "key": "people", "path": "modules/notifications/tests/fixtures/people", "metadata": {} } },
+    "groups": {
+      "test_group": { "key": "test_group", "metadata": { "label": "Test", "defaults": { "email": true, "push": true } } },
+      "low_group": { "key": "low_group", "metadata": { "label": "Low", "defaults": { "email": true, "push": true } } }
+    },
+    "templates": {
+      "test_trigger/en": { "key": "test_trigger/en", "metadata": texts },
+      "urgent_trigger/en": { "key": "urgent_trigger/en", "metadata": texts },
+      "required_trigger/en": { "key": "required_trigger/en", "metadata": texts },
+      "low_trigger/en": { "key": "low_trigger/en", "metadata": texts }
+    }
+  }
+  function settings = 'modules/notifications/helpers/settings'
+  assign settings.quiet_hours = null
+
+  assign s = 8 | random_string | downcase
+  assign user_id = 'deliveries-user-' | append: s
+  assign email = 'e2e-deliveries-' | append: s | append: '@example.com'
+  assign person = { "user_id": user_id, "email": email, "name": "Pat" }
+  assign people = [person]
+
+  function low_default = 'modules/notifications/helpers/preferences/digest_default', group: 'low_group', definitions: definitions
+  function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'p3_group_digest_by_default', given: low_default, expected: true
+  function test_default = 'modules/notifications/helpers/preferences/digest_default', group: 'test_group', definitions: definitions
+  function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'p2_group_immediate_by_default', given: test_default, expected: false
+
+  transaction
+    # every channel the user gets is logged, found by trigger and by user (no push device: no push)
+    function fired = 'modules/notifications/tests/fixtures/trigger', key: 'test_trigger', item_id: '7', item_name: null, item_date: null, url: '/items/7', people: people, admins: null, skip: false, drop_date: false, actor_user_id: null, definitions: definitions, settings: settings
+    function log = 'modules/notifications/queries/deliveries/search', recipient_id: null, email: email, trigger_key: 'test_trigger', campaign_id: null, delivery_status: null, sort_order: null, page: 1, limit: 10
+    assign statuses = log.results | map: 'delivery_status' | sort | join: ','
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'logged_per_channel', given: statuses, expected: 'sent,stored'
+    assign in_app_row = log.results | where: 'channel', 'in_app' | first
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'in_app_notification_id', given: in_app_row.notification_id, expected: fired.results.first.notification.id
+    function by_user = 'modules/notifications/queries/deliveries/search', recipient_id: user_id, email: null, trigger_key: null, campaign_id: null, delivery_status: null, sort_order: null, page: 1, limit: 10
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'found_by_user', given: by_user.total_entries, expected: 2
+
+    # the user takes the group as a daily digest
+    assign choice = { "digest": { "test_group": "true" } }
+    function saved = 'modules/notifications/commands/preferences/save', object: choice, preference: null, user_id: user_id, definitions: definitions
+    function contract = 'modules/tests/assertions/valid_object', contract: contract, field_name: 'digest_saved', object: saved
+    function preference = 'modules/notifications/queries/preferences/find', user_id: user_id
+    assign roles = ["superadmin"]
+    assign available = { "in_app": true, "email": true, "push": false, "sms": false }
+    function groups = 'modules/notifications/helpers/preferences/settings', roles: roles, preference: preference, available: available, definitions: definitions, settings: settings
+    assign test_group = groups | where: 'group', 'test_group' | first
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'digest_shown_chosen', given: test_group.digest, expected: true
+    assign low_group = groups | where: 'group', 'low_group' | first
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'digest_shown_default', given: low_group.digest, expected: true
+    assign wrong = { "digest": { "no_such_group": "true" } }
+    function refused = 'modules/notifications/commands/preferences/save', object: wrong, preference: preference, user_id: user_id, definitions: definitions
+    function contract = 'modules/tests/assertions/not_valid_object', contract: contract, field_name: 'digest_unknown_group_refused', object: refused
+
+    function fired = 'modules/notifications/tests/fixtures/trigger', key: 'test_trigger', item_id: '7', item_name: null, item_date: null, url: '/items/7', people: people, admins: null, skip: false, drop_date: false, actor_user_id: null, definitions: definitions, settings: settings
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'email_held_for_digest', given: fired.results.first.email.digest, expected: true
+    function urgent = 'modules/notifications/tests/fixtures/trigger', key: 'urgent_trigger', item_id: '7', item_name: null, item_date: null, url: '/items/7', people: people, admins: null, skip: false, drop_date: false, actor_user_id: null, definitions: definitions, settings: settings
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'p1_not_in_digest', given: urgent.results.first.email.valid, expected: true
+    function required = 'modules/notifications/tests/fixtures/trigger', key: 'required_trigger', item_id: '7', item_name: null, item_date: null, url: '/items/7', people: people, admins: null, skip: false, drop_date: false, actor_user_id: null, definitions: definitions, settings: settings
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'required_not_in_digest', given: required.results.first.email.valid, expected: true
+    function held = 'modules/notifications/queries/deliveries/search', recipient_id: null, email: email, trigger_key: null, campaign_id: null, delivery_status: 'digest', sort_order: null, page: 1, limit: 10
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'one_held', given: held.total_entries, expected: 1
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'digest_item', given: held.results.first.digest_item.heading, expected: 'Heading'
+
+    # the daily digest sends it and marks it sent
+    function digest = 'modules/notifications/commands/digest/send'
+    assign digest_sent = false
+    if digest.emails > 0
+      assign digest_sent = true
+    endif
+    function contract = 'modules/tests/assertions/true', contract: contract, field_name: 'digest_sent', object: null, value: digest_sent
+    function held = 'modules/notifications/queries/deliveries/search', recipient_id: null, email: email, trigger_key: null, campaign_id: null, delivery_status: 'digest', sort_order: null, page: 1, limit: 10
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'nothing_held_after', given: held.total_entries, expected: 0
+    function sent = 'modules/notifications/queries/deliveries/search', recipient_id: null, email: email, trigger_key: 'test_trigger', campaign_id: null, delivery_status: 'sent', sort_order: null, page: 1, limit: 10
+    assign digested = 0
+    for row in sent.results
+      if row.digest_item != blank and row.sent_at != blank
+        assign digested = digested | plus: 1
+      endif
+    endfor
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'digest_marked_sent', given: digested, expected: 1
+
+    # quiet hours all day: push held, then released
+    assign endpoint = 'https://fcm.googleapis.com/fcm/send/' | append: s
+    assign subscription = { "endpoint": endpoint, "keys": { "p256dh": "BPushTestKey", "auth": "pushTestAuth" } }
+    function _ = 'modules/notifications/commands/push_subscriptions/create', object: subscription, user_id: user_id
+    function quiet_settings = 'modules/notifications/helpers/settings'
+    assign quiet_settings.quiet_hours = { "start": "00:00", "end": "23:59" }
+    assign quiet_settings.time_zone = 'UTC'
+    function fired = 'modules/notifications/tests/fixtures/trigger', key: 'urgent_trigger', item_id: '7', item_name: null, item_date: null, url: '/items/7', people: people, admins: null, skip: false, drop_date: false, actor_user_id: null, definitions: definitions, settings: quiet_settings
+    function contract = 'modules/tests/assertions/presence', contract: contract, field_name: 'held_until', object: fired.results.first.push
+    function delivery_rows = 'modules/notifications/queries/deliveries/search', recipient_id: user_id, email: null, trigger_key: 'urgent_trigger', campaign_id: null, delivery_status: 'held', sort_order: null, page: 1, limit: 10
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'push_held', given: delivery_rows.total_entries, expected: 1
+    assign push_payload = { "title": "T", "body": "B", "url": "/items/7", "tag": "urgent_trigger:7", "notification_id": null }
+    function released = 'modules/notifications/commands/push/release', delivery_id: delivery_rows.results.first.id, user_id: user_id, payload: push_payload
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'push_released', given: released.delivery_status, expected: 'queued'
+    rollback
+  endtransaction
+
+  echo '=== done ==='
+%}

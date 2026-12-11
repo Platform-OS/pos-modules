@@ -1,0 +1,154 @@
+{% doc %}
+  The admin's trigger list (pages notifications/admin): a search by name or
+  key (q) and a filter by the channels a trigger is sent by (channels, all
+  of them), both applied here and again live in the browser, then per group
+  a table of its triggers with the channels they reach and how many texts
+  and rules an admin changed. Texts from modules/notifications/ui.admin.
+
+  @param {object} list - From modules/notifications/helpers/admin/triggers
+  @param {string[]} channels - settings.channels
+  @param {string} [q] - The search
+  @param {string[]} [selected] - The channels filtered by
+{% enddoc %}
+{% liquid
+  assign q = q | append: '' | strip
+  assign needle = q | downcase
+  assign selected = selected | join: ',' | split: ','
+
+  assign visible_keys = []
+  for trigger in list.triggers
+    assign haystack = trigger.label | append: ' ' | append: trigger.key | downcase
+    assign text_match = false
+    if needle == blank or haystack contains needle
+      assign text_match = true
+    endif
+    assign channel_match = true
+    for channel in selected
+      unless trigger.channels contains channel
+        assign channel_match = false
+      endunless
+    endfor
+    if text_match and channel_match
+      assign visible_keys << trigger.key
+    endif
+  endfor
+%}
+<div class="na-page-head">
+  <h1>{{ 'modules/notifications/ui.admin.triggers' | t }}</h1>
+  <p class="na-muted">{{ 'modules/notifications/ui.admin.intro' | t }}</p>
+</div>
+<form method="get" action="/notifications/admin" class="na-filters" role="search" data-trigger-filters>
+  <div class="na-search">
+    <label for="trigger-search" class="na-sr">{{ 'modules/notifications/ui.admin.search.label' | t }}</label>
+    <input type="search" id="trigger-search" name="q" value="{{ q }}" placeholder="{{ 'modules/notifications/ui.admin.search.placeholder' | t }}" autocomplete="off" data-trigger-search>
+  </div>
+  <fieldset class="na-toggles">
+    <legend class="na-muted">{{ 'modules/notifications/ui.admin.list.reaches' | t }}</legend>
+    {% for channel in channels %}
+      {% assign label_key = 'modules/notifications/ui.channels.' | append: channel %}
+      <label class="na-toggle">
+        <input type="checkbox" name="channels[]" value="{{ channel }}" {% if selected contains channel %}checked{% endif %} data-trigger-channel>
+        <span>{{ label_key | t }}</span>
+      </label>
+    {% endfor %}
+  </fieldset>
+  <button type="submit" class="na-btn na-btn-small" data-no-js>{{ 'modules/notifications/ui.admin.search.submit' | t }}</button>
+</form>
+<section class="na-panel na-groups">
+  {% for group in list.groups %}
+    {% liquid
+      assign triggers = list.triggers | where: 'group', group.key
+      assign group_keys = triggers | map: 'key'
+      assign group_visible = false
+      for key in group_keys
+        if visible_keys contains key
+          assign group_visible = true
+        endif
+      endfor
+    %}
+    {% if triggers.size > 0 %}
+      <div class="na-group" data-trigger-group {% unless group_visible %}hidden{% endunless %}>
+        <h2>{{ group.label }}</h2>
+        <div class="na-table-wrap">
+          <table class="na-table">
+            <thead>
+              <tr>
+                <th scope="col" style="width: 45%;">{{ 'modules/notifications/ui.admin.list.notification' | t }}</th>
+                <th scope="col">{{ 'modules/notifications/ui.admin.list.reaches' | t }}</th>
+                <th scope="col"><span class="na-sr">{{ 'modules/notifications/ui.admin.customized' | t }}</span></th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for trigger in triggers %}
+                {% liquid
+                  assign haystack = trigger.label | append: ' ' | append: trigger.key | downcase
+                  assign trigger_channels = trigger.channels | join: ' '
+                %}
+                <tr data-trigger-row="{{ haystack }}" data-trigger-channels="{{ trigger_channels }}" {% unless visible_keys contains trigger.key %}hidden{% endunless %}>
+                  <td>
+                    <a href="/notifications/admin/triggers/{{ trigger.key }}">{{ trigger.label }}</a>
+                    <div class="na-muted" style="font-size: .75rem;">{{ trigger.key }}</div>
+                  </td>
+                  <td>
+                    <span class="na-chips">
+                      {% for channel in trigger.channels %}
+                        {% assign label_key = 'modules/notifications/ui.channels.' | append: channel %}
+                        <span class="na-chip">{{ label_key | t }}</span>
+                      {% endfor %}
+                      {% if trigger.reaches_anybody == false %}<span class="na-chip na-chip-alert">{{ 'modules/notifications/ui.admin.reaches_nobody' | t }}</span>{% endif %}
+                    </span>
+                  </td>
+                  <td>
+                    <span class="na-chips">
+                      {% if trigger.customized_texts > 0 %}<span class="na-chip na-chip-changed">{{ 'modules/notifications/ui.admin.texts_count' | t: count: trigger.customized_texts }}</span>{% endif %}
+                      {% if trigger.customized_rules > 0 %}<span class="na-chip na-chip-changed">{{ 'modules/notifications/ui.admin.rules_count' | t: count: trigger.customized_rules }}</span>{% endif %}
+                    </span>
+                  </td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    {% endif %}
+  {% endfor %}
+  <p class="na-muted" data-trigger-none {% if visible_keys.size > 0 %}hidden{% endif %}>{{ 'modules/notifications/ui.admin.search.none' | t }}</p>
+</section>
+{% raw %}
+<script>
+  window.addEventListener('DOMContentLoaded', function () {
+    var form = document.querySelector('[data-trigger-filters]');
+    if (!form) return;
+    var input = form.querySelector('[data-trigger-search]');
+    var boxes = Array.prototype.slice.call(form.querySelectorAll('[data-trigger-channel]'));
+    form.querySelector('[data-no-js]').hidden = true;
+    form.addEventListener('submit', function (event) { event.preventDefault(); });
+    var filter = function () {
+      var needle = input.value.trim().toLowerCase();
+      var selected = boxes.filter(function (box) { return box.checked; }).map(function (box) { return box.value; });
+      var shown = 0;
+      document.querySelectorAll('[data-trigger-group]').forEach(function (group) {
+        var visible = 0;
+        group.querySelectorAll('[data-trigger-row]').forEach(function (row) {
+          var channels = row.getAttribute('data-trigger-channels').split(' ');
+          var textMatch = needle === '' || row.getAttribute('data-trigger-row').indexOf(needle) !== -1;
+          var channelMatch = selected.every(function (channel) { return channels.indexOf(channel) !== -1; });
+          row.hidden = !(textMatch && channelMatch);
+          if (!row.hidden) visible += 1;
+        });
+        group.hidden = visible === 0;
+        shown += visible;
+      });
+      document.querySelector('[data-trigger-none]').hidden = shown > 0;
+      var url = new URL(window.location.href);
+      url.searchParams.delete('q');
+      url.searchParams.delete('channels[]');
+      if (needle) url.searchParams.set('q', input.value.trim());
+      selected.forEach(function (channel) { url.searchParams.append('channels[]', channel); });
+      window.history.replaceState(null, '', url);
+    };
+    input.addEventListener('input', filter);
+    boxes.forEach(function (box) { box.addEventListener('change', filter); });
+  });
+</script>
+{% endraw %}

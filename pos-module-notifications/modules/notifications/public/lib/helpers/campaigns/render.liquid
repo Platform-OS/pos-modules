@@ -1,0 +1,88 @@
+{% doc %}
+  A campaign's texts rendered for one recipient (helpers/render: never as
+  Liquid; placeholders recipient.first_name, recipient.full_name and
+  recipient.email): `{ in_app: {
+  title, body, body_html, url }, push: { title, body, url }, email: {
+  subject, html, text } }`; email.html is the whole email: the shared
+  layout (modules/notifications/emails/campaign) with the unsubscribe link
+  and the postal address, or for format html the admin's own HTML, not
+  sanitized, with its placeholders (also unsubscribe_url) replaced. Its
+  plain text is texts.email.text, else made from the HTML without its
+  head, styles and scripts; the text always ends with the unsubscribe link
+  and the postal address. For a batch the recipient is SendGrid substitution tokens
+  (%recipient_first_name%, %recipient_full_name%, %recipient_email%,
+  %unsubscribe_url%), filled in per
+  recipient by SendGrid. Each channel opens its own url (texts.<channel>.url),
+  else the campaign's older texts.url; the email's is made absolute.
+
+  @param {object} campaign - The campaign
+  @param {object} recipient - `{ first_name, full_name, email, unsubscribe_url }`
+  @param {object} settings - modules/notifications/helpers/settings
+
+  @example
+  {% function rendered = 'modules/notifications/helpers/campaigns/render', campaign: campaign, recipient: recipient, settings: settings %}
+{% enddoc %}
+{%- capture newline %}
+{% endcapture -%}
+{% liquid
+  assign texts = campaign.campaign_texts
+  assign variables = ["recipient.first_name", "recipient.full_name", "recipient.email"]
+  assign email_variables = ["recipient.first_name", "recipient.full_name", "recipient.email", "unsubscribe_url"]
+  assign none = []
+  assign recipient_values = { "first_name": recipient.first_name, "full_name": recipient.full_name, "email": recipient.email }
+  assign payload = { "recipient": recipient_values }
+  assign base_url = settings.base_url
+  assign in_app_url = texts.in_app.url | default: texts.url | default: null
+  assign push_url = texts.push.url | default: texts.url | default: null
+  assign link = texts.email.url | default: texts.url | default: null
+  unless link == blank or link contains '://'
+    assign link = base_url | append: link
+  endunless
+
+  function in_app_title = 'modules/notifications/helpers/render', text: texts.in_app.title, payload: payload, variables: variables, html_variables: none, format: 'text', allowlist: null
+  function in_app_body = 'modules/notifications/helpers/render', text: texts.in_app.body, payload: payload, variables: variables, html_variables: none, format: 'text', allowlist: null
+  function in_app_html = 'modules/notifications/helpers/render', text: texts.in_app.body, payload: payload, variables: variables, html_variables: none, format: 'html', allowlist: settings.allowlists.in_app, base_url: base_url
+  assign push_source_title = texts.push.title | default: texts.in_app.title
+  assign push_source_body = texts.push.body | default: texts.in_app.body
+  function push_title = 'modules/notifications/helpers/render', text: push_source_title, payload: payload, variables: variables, html_variables: none, format: 'text', allowlist: null
+  function push_body = 'modules/notifications/helpers/render', text: push_source_body, payload: payload, variables: variables, html_variables: none, format: 'text', allowlist: null
+
+  function subject = 'modules/notifications/helpers/render', text: texts.email.subject, payload: payload, variables: variables, html_variables: none, format: 'text', allowlist: null
+  function heading = 'modules/notifications/helpers/render', text: texts.email.heading, payload: payload, variables: variables, html_variables: none, format: 'text', allowlist: null
+  function button = 'modules/notifications/helpers/render', text: texts.email.button, payload: payload, variables: variables, html_variables: none, format: 'text', allowlist: null
+  function body_html = 'modules/notifications/helpers/render', text: texts.email.body, payload: payload, variables: variables, html_variables: none, format: 'html', allowlist: settings.allowlists.email, base_url: base_url
+  function body_text = 'modules/notifications/helpers/render', text: texts.email.body, payload: payload, variables: variables, html_variables: none, format: 'text', allowlist: null
+
+  if texts.email.format == 'html'
+    assign email_payload = { "recipient": recipient_values, "unsubscribe_url": recipient.unsubscribe_url }
+    function own_html = 'modules/notifications/helpers/render', text: texts.email.html, payload: email_payload, variables: email_variables, html_variables: none, format: 'html', allowlist: null, base_url: base_url
+    assign email_html = own_html.output
+    assign text_source = texts.email.text
+    if text_source == blank
+      assign text_source = texts.email.html | replace_regex: '<(head|style|script)[^>]*>[\s\S]*?</(head|style|script)>', '', 'i'
+    endif
+    function own_text = 'modules/notifications/helpers/render', text: text_source, payload: email_payload, variables: email_variables, html_variables: none, format: 'text', allowlist: null
+    assign email_text = own_text.output
+  else
+    assign data = { "heading": heading.output, "title": subject.output, "html": body_html.output, "button": button.output, "url": link, "unsubscribe_url": recipient.unsubscribe_url, "postal_address": settings.postal_address }
+    capture email_html
+      render 'modules/notifications/emails/campaign', data: data
+    endcapture
+    assign email_text = body_text.output
+  endif
+  if link != blank
+    assign email_text = email_text | append: newline | append: newline | append: link
+  endif
+  assign footer = 'modules/notifications/email.campaign.unsubscribe_text' | t: url: recipient.unsubscribe_url
+  assign email_text = email_text | append: newline | append: newline | append: footer
+  if settings.postal_address != blank
+    assign email_text = email_text | append: newline | append: settings.postal_address
+  endif
+
+  assign rendered = {
+    "in_app": { "title": in_app_title.output, "body": in_app_body.output, "body_html": in_app_html.output, "url": in_app_url },
+    "push": { "title": push_title.output, "body": push_body.output, "url": push_url },
+    "email": { "subject": subject.output, "html": email_html, "text": email_text }
+  }
+  return rendered
+%}

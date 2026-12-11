@@ -1,0 +1,21 @@
+{% doc %}
+  The instance's tables as campaign audiences may use them: `{ "<table>": {
+  "<property>": "<type>" } }` (types: string, text, integer, float,
+  boolean, date, datetime, array, ...). Only the schema, never record data
+  (modules/notifications/queries/tables/search).
+
+  @example
+  {% function tables = 'modules/notifications/helpers/audience/tables' %}
+{% enddoc %}
+{% liquid
+  function list = 'modules/notifications/queries/tables/search'
+  assign tables = {}
+  for table in list
+    assign types = {}
+    for property in table.properties
+      assign types[property.name] = property.attribute_type
+    endfor
+    assign tables[table.parameterized_name] = types
+  endfor
+  return tables
+%}

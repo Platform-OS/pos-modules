@@ -1,0 +1,66 @@
+{% doc %}
+  The inbox (rolled back): a notification is found by id and only its
+  recipient may read it (helpers/notifications/can_manage); mark_read sets
+  read_at once, mark_all_read reads the rest; purge deletes the ones read
+  more than purge_after_days (90) ago and keeps newer and unread ones.
+
+  @param {object} contract - test contract passed in by the modules/tests runner
+{% enddoc %}
+{% liquid
+  echo '=== notifications inbox ==='
+
+  assign s = 8 | random_string | downcase
+  assign user_id = 'inbox-user-' | append: s
+  assign other_id = 'inbox-other-' | append: s
+  assign requester = { "roles": ["authenticated"], "user": { "id": user_id } }
+  assign stranger = { "roles": ["authenticated"], "user": { "id": other_id } }
+
+  transaction
+    assign row = { "recipient_id": user_id, "notification_type": "test", "notification_group": "test_group", "title": "First", "body": null, "body_html": null, "url": null, "record_type": null, "record_id": null, "actor_id": null }
+    function first = 'modules/core/commands/execute', mutation_name: 'modules/notifications/notifications/create', object: row, selection: 'record'
+    assign row.title = 'Second'
+    function _ = 'modules/core/commands/execute', mutation_name: 'modules/notifications/notifications/create', object: row, selection: 'record'
+
+    function found = 'modules/notifications/queries/notifications/find', id: first.id
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'found', given: found.title, expected: 'First'
+    function can = 'modules/notifications/helpers/notifications/can_manage', requester: requester, entity: found
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'recipient_can', given: can, expected: true
+    function can = 'modules/notifications/helpers/notifications/can_manage', requester: stranger, entity: found
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'stranger_cannot', given: can, expected: false
+
+    function unread = 'modules/notifications/queries/notifications/search', recipient_id: user_id, unread: true, page: 1, limit: 10
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'unread_two', given: unread.total_entries, expected: 2
+    function read = 'modules/notifications/commands/notifications/mark_read', notification: found
+    function contract = 'modules/tests/assertions/presence', contract: contract, object: read, field_name: 'read_at'
+    function again = 'modules/notifications/commands/notifications/mark_read', notification: read
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'read_once', given: again.read_at, expected: read.read_at
+    function unread = 'modules/notifications/queries/notifications/search', recipient_id: user_id, unread: true, page: 1, limit: 10
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'unread_one', given: unread.total_entries, expected: 1
+    function all_read = 'modules/notifications/commands/notifications/mark_all_read', user_id: user_id
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'mark_all_count', given: all_read.count, expected: 1
+    function unread = 'modules/notifications/queries/notifications/search', recipient_id: user_id, unread: true, page: 1, limit: 10
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'unread_none', given: unread.total_entries, expected: 0
+
+    # purge: read more than 90 days ago goes; read 10 days ago and unread stay
+    assign purged_id = 'inbox-purge-' | append: s
+    assign long_ago = 'now' | to_time | add_to_time: -100, 'days' | date: '%Y-%m-%dT%H:%M:%S%z'
+    assign lately = 'now' | to_time | add_to_time: -10, 'days' | date: '%Y-%m-%dT%H:%M:%S%z'
+    assign read_times = [long_ago, lately, null]
+    for read_at in read_times
+      assign row = { "recipient_id": purged_id, "notification_type": "test", "notification_group": "test_group", "title": "Purge", "body": null, "body_html": null, "url": null, "record_type": null, "record_id": null, "actor_id": null }
+      function created = 'modules/core/commands/execute', mutation_name: 'modules/notifications/notifications/create', object: row, selection: 'record'
+      if read_at != blank
+        assign read = { "id": created.id, "read_at": read_at }
+        function _ = 'modules/core/commands/execute', mutation_name: 'modules/notifications/notifications/mark_read', object: read, selection: 'record'
+      endif
+    endfor
+    function _ = 'modules/notifications/commands/notifications/purge'
+    function left = 'modules/notifications/queries/notifications/search', recipient_id: purged_id, unread: null, page: 1, limit: 10
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'purge_keeps_two', given: left.total_entries, expected: 2
+    function unread = 'modules/notifications/queries/notifications/search', recipient_id: purged_id, unread: true, page: 1, limit: 10
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'purge_keeps_unread', given: unread.total_entries, expected: 1
+    rollback
+  endtransaction
+
+  echo '=== done ==='
+%}

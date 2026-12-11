@@ -1,0 +1,26 @@
+---
+slug: api/notifications/v1/admin/audience_runs/:id
+format: json
+layout: ''
+---
+{% doc %}
+  One audience run with a page of the users it matched (page, 25 a page;
+  modules/notifications/helpers/audience_runs/page) under `model`; 404 for
+  an unknown id. run_state is running until the background job is done
+  (counts and people filled in) or failed (error). Superadmins only
+  (notifications.campaigns); a guest gets 401, anybody else 403.
+{% enddoc %}
+{% liquid
+  function current_profile = 'modules/user/helpers/current_profile'
+  # platformos-check-disable DeprecatedTag
+  include 'modules/user/helpers/can_do_or_unauthorized', requester: current_profile, do: 'notifications.campaigns', entity: null, access_callback: null, forbidden_partial: 'modules/notifications/api/forbidden', anonymous_return_to: null, redirect_anonymous_to_login: null
+  # platformos-check-enable DeprecatedTag
+
+  function run = 'modules/notifications/queries/audience_runs/find', id: context.params.id
+  assign object = null
+  if run != blank
+    function object = 'modules/notifications/helpers/audience_runs/page', run: run, page: context.params.page
+  endif
+
+  render 'modules/notifications/api/response', object: object, key: null
+%}

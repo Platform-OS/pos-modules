@@ -1,0 +1,21 @@
+---
+slug: api/notifications/v1/inbox/unread_count
+format: json
+layout: ''
+---
+{% doc %}
+  How many unread notifications the current user has, `{ unread_count }`
+  under `model`. Every signed-in user (notifications.view_own); a guest
+  gets 401.
+{% enddoc %}
+{% liquid
+  function current_profile = 'modules/user/helpers/current_profile'
+  # platformos-check-disable DeprecatedTag
+  include 'modules/user/helpers/can_do_or_unauthorized', requester: current_profile, do: 'notifications.view_own', entity: null, access_callback: null, forbidden_partial: 'modules/notifications/api/forbidden', anonymous_return_to: null, redirect_anonymous_to_login: null
+  # platformos-check-enable DeprecatedTag
+
+  function unread = 'modules/notifications/queries/notifications/search', recipient_id: current_profile.user.id, unread: true, page: 1, limit: 1
+  assign object = { "unread_count": unread.total_entries }
+
+  render 'modules/notifications/api/response', object: object, key: null
+%}

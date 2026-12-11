@@ -1,0 +1,36 @@
+---
+slug: notifications/admin/transfer
+method: post
+layout: modules/notifications/admin
+---
+{% doc %}
+  Imports a pasted export (transfer[data],
+  modules/notifications/commands/transfer/import) and renders the export
+  and import page with the outcome; refused data stays in the form. An
+  invalid CSRF token is refused; superadmins only (notifications.manage), a
+  guest is sent to sign in.
+{% enddoc %}
+{% liquid
+  unless context.csrf_request_valid
+    response_status 403
+    echo 'modules/notifications/ui.errors.session' | t
+    break
+  endunless
+
+  function current_profile = 'modules/user/helpers/current_profile'
+  # platformos-check-disable DeprecatedTag
+  include 'modules/user/helpers/can_do_or_unauthorized', requester: current_profile, do: 'notifications.manage', entity: null, access_callback: null, forbidden_partial: null, anonymous_return_to: '/notifications/admin/transfer', redirect_anonymous_to_login: true
+  # platformos-check-enable DeprecatedTag
+
+  assign data = context.params.transfer.data
+  function imported = 'modules/notifications/commands/transfer/import', data: data, user_id: current_profile.user.id, definitions: null
+  assign message = null
+  assign errors = null
+  if imported.valid
+    assign message = 'modules/notifications/ui.admin.transfer.imported' | t: templates: imported.templates, rules: imported.rules
+    assign data = null
+  else
+    assign errors = imported.errors
+  endif
+%}
+{% render 'modules/notifications/admin/transfer', data: data, message: message, errors: errors %}

@@ -1,0 +1,81 @@
+{% doc %}
+  Notification settings with test definitions (rolled back): locks (a
+  channel every trigger of a group requires is locked, otherwise its
+  triggers are listed in always_for), the settings listed per role in the
+  groups' position order with defaults, choices and availability, and
+  saving choices: unknown groups, in_app, locked channels and values other
+  than true or false are refused; choices merge into the saved ones.
+
+  @param {object} contract - test contract passed in by the modules/tests runner
+{% enddoc %}
+{% liquid
+  echo '=== notification preferences ==='
+
+  assign everyone = { "label": "Alerts", "position": 2, "roles": ["client"], "defaults": { "email": true, "push": false } }
+  assign staff = { "label": "Staff", "position": 1, "roles": ["admin"], "defaults": { "email": false } }
+  assign unused = { "label": "Unused", "position": 3, "roles": ["client"] }
+  assign one = { "group": "alerts", "label": "One", "required": { "email": ["people"] } }
+  assign two = { "group": "alerts", "label": "Two", "required": {} }
+  assign three = { "group": "staff", "label": "Three", "required": { "push": ["admins"] } }
+  assign definitions = {
+    "triggers": { "one": { "key": "one", "metadata": one }, "two": { "key": "two", "metadata": two }, "three": { "key": "three", "metadata": three } },
+    "recipients": {},
+    "groups": { "alerts": { "key": "alerts", "metadata": everyone }, "staff": { "key": "staff", "metadata": staff }, "unused": { "key": "unused", "metadata": unused } },
+    "templates": {}
+  }
+  function settings = 'modules/notifications/helpers/settings'
+
+  function locks = 'modules/notifications/helpers/preferences/locks', definitions: definitions
+  function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'partly_required_not_locked', given: locks.alerts.email.locked, expected: false
+  assign given = locks.alerts.email.always_for | join: ','
+  function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'always_for', given: given, expected: 'one'
+  function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'all_required_locked', given: locks.staff.push.locked, expected: true
+
+  assign available = { "in_app": true, "email": true, "push": false, "sms": false }
+  assign client_roles = ["client", "authenticated"]
+  function groups = 'modules/notifications/helpers/preferences/settings', roles: client_roles, preference: null, available: available, definitions: definitions, settings: settings
+  assign given = groups | map: 'group' | join: ','
+  function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'client_groups', given: given, expected: 'alerts'
+  assign email = groups.first.channels.first
+  function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'email_default_on', given: email.enabled, expected: true
+  function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'always_for_label', given: email.always_for_labels.first, expected: 'One'
+  assign push = groups.first.channels[1]
+  function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'push_unavailable', given: push.available, expected: false
+  assign given = groups.first.channels | map: 'channel' | join: ','
+  function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'no_in_app', given: given, expected: 'email,push,sms'
+
+  assign superadmin = ["superadmin"]
+  function groups = 'modules/notifications/helpers/preferences/settings', roles: superadmin, preference: null, available: available, definitions: definitions, settings: settings
+  assign given = groups | map: 'group' | join: ','
+  function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'superadmin_by_position', given: given, expected: 'staff,alerts'
+  function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'locked_shown_on', given: groups.first.channels[1].enabled, expected: true
+
+  assign preference = { "channels": { "alerts": { "email": false } } }
+  function groups = 'modules/notifications/helpers/preferences/settings', roles: client_roles, preference: preference, available: available, definitions: definitions, settings: settings
+  function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'choice_applies', given: groups.first.channels.first.enabled, expected: false
+
+  assign s = 8 | random_string | downcase
+  assign user_id = 'preferences-' | append: s
+  assign refused = [{ "nope": { "email": "true" } }, { "alerts": { "in_app": "false" } }, { "staff": { "push": "false" } }, { "alerts": { "email": "maybe" } }]
+  for channels in refused
+    assign params = { "channels": channels }
+    function object = 'modules/notifications/commands/preferences/save', object: params, preference: null, user_id: user_id, definitions: definitions
+    assign field_name = 'refused_' | append: forloop.index
+    function contract = 'modules/tests/assertions/not_valid_object', contract: contract, field_name: field_name, object: object
+  endfor
+
+  transaction
+    assign params = { "channels": { "alerts": { "email": "false" } } }
+    function saved = 'modules/notifications/commands/preferences/save', object: params, preference: null, user_id: user_id, definitions: definitions
+    function contract = 'modules/tests/assertions/valid_object', contract: contract, field_name: 'saved', object: saved
+    function preference = 'modules/notifications/queries/preferences/find', user_id: user_id
+    assign params = { "channels": { "alerts": { "push": true } } }
+    function _ = 'modules/notifications/commands/preferences/save', object: params, preference: preference, user_id: user_id, definitions: definitions
+    function preference = 'modules/notifications/queries/preferences/find', user_id: user_id
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'merged_email', given: preference.channels.alerts.email, expected: false
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'merged_push', given: preference.channels.alerts.push, expected: true
+    rollback
+  endtransaction
+
+  echo '=== done ==='
+%}

@@ -1,0 +1,50 @@
+{% doc %}
+  The user ids a checked audience filter (modules/notifications/helpers/audience/check)
+  matches now: `{ all: [...] }` every condition, `{ any: [...] }` at least
+  one; groups nest (modules/notifications/helpers/audience/resolve_conditions).
+  An imported list matched to users (mode users) gives the users with its
+  rows' ids or addresses (the user module's profiles); a list used as it
+  is (mode emails) has no users, so none.
+
+  @param {object} filter - The checked filter
+  @param {object} definitions - modules/notifications/helpers/definitions
+
+  @example
+  {% function user_ids = 'modules/notifications/helpers/audience/resolve', filter: campaign.audience, definitions: definitions %}
+{% enddoc %}
+{% liquid
+  assign none = []
+  if filter.list != blank
+    if filter.list.mode != 'users'
+      return none
+    endif
+    assign rows = filter.list.rows | default: none
+    assign ids = rows | map: 'user_id' | array_compact
+    assign emails = rows | map: 'email' | array_compact
+    assign found = []
+    assign id_groups = ids | array_in_groups_of: 500
+    for group in id_groups
+      assign wanted = group | array_compact
+      function people = 'modules/notifications/queries/people/search', user_ids: wanted, emails: null
+      assign found = found | concat: people
+    endfor
+    assign email_groups = emails | array_in_groups_of: 500
+    for group in email_groups
+      assign wanted = group | array_compact
+      function people = 'modules/notifications/queries/people/search', user_ids: null, emails: wanted
+      assign found = found | concat: people
+    endfor
+    assign user_ids = found | map: 'user_id' | uniq
+    return user_ids
+  endif
+
+  assign match = 'all'
+  assign conditions = filter.all
+  if filter.all == blank and filter.any != blank
+    assign match = 'any'
+    assign conditions = filter.any
+  endif
+  assign conditions = conditions | default: none
+  function resolved = 'modules/notifications/helpers/audience/resolve_conditions', conditions: conditions, match: match, definitions: definitions, tables: null
+  return resolved.user_ids
+%}

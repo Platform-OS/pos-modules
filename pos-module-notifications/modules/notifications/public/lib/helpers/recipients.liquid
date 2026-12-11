@@ -1,0 +1,86 @@
+{% doc %}
+  The recipients of a fired trigger: per channel, the resolvers its
+  effective rules name (modules/notifications/helpers/rules/effective: an
+  admin rule, else default_rules, plus the required ones) are called with
+  the payload (each once), and the people they return are merged by user
+  id, else email address. Returns `{ recipients, errors }`; each recipient
+  `{ user_id, email, first_name, full_name, locale, candidate, forced }`
+  with the channels rules name them for and the required ones. Resolvers
+  return `{ user_id, email, first_name, full_name, locale }`; `name` is
+  still read when first_name or full_name is missing.
+
+  @param {object} effective - From modules/notifications/helpers/rules/effective
+  @param {object} payload - The trigger's payload
+  @param {object} resolvers - definitions.recipients (modules/notifications/helpers/definitions)
+  @param {string[]} channels - settings.channels
+
+  @example
+  {% function found = 'modules/notifications/helpers/recipients', effective: effective, payload: payload, resolvers: definitions.recipients, channels: settings.channels %}
+{% enddoc %}
+{% liquid
+  assign none = []
+  assign errors = []
+  assign resolved = {}
+  assign entries = {}
+  assign order = []
+
+  for channel in channels
+    assign names = effective[channel].resolvers | default: none
+    assign required = effective[channel].required | default: none
+    for name in names
+      assign people = resolved[name]
+      if people == nil
+        assign resolver = resolvers[name]
+        if resolver == blank
+          assign message = 'Unknown recipient resolver: ' | append: name
+          assign errors << message
+          assign resolved[name] = none
+          continue
+        endif
+        function people = resolver.path, payload: payload
+        assign people = people | default: none
+        assign resolved[name] = people
+      endif
+
+      for person in people
+        assign key = person.user_id | append: '' | strip
+        if key == blank
+          assign key = person.email | append: '' | downcase | strip
+        endif
+        if key == blank
+          continue
+        endif
+
+        assign entry = entries[key]
+        if entry == nil
+          assign user_id = person.user_id | append: '' | strip | default: null
+          assign email = person.email | append: '' | strip | default: null
+          assign first_name = person.first_name | default: person.name
+          assign full_name = person.full_name | default: person.name | default: first_name
+          assign entry = { "user_id": user_id, "email": email, "first_name": first_name, "full_name": full_name, "locale": person.locale, "candidate": [], "forced": [] }
+          assign entries[key] = entry
+          assign order << key
+        endif
+        if entry.email == blank and person.email != blank
+          assign entry.email = person.email
+        endif
+        unless entry.candidate contains channel
+          assign entry.candidate = entry.candidate | array_add: channel
+        endunless
+        if required contains name
+          unless entry.forced contains channel
+            assign entry.forced = entry.forced | array_add: channel
+          endunless
+        endif
+      endfor
+    endfor
+  endfor
+
+  assign recipients = []
+  for key in order
+    assign recipients << entries[key]
+  endfor
+  assign found = { "recipients": recipients, "errors": errors }
+
+  return found
+%}

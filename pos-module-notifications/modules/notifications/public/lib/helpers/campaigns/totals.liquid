@@ -1,0 +1,21 @@
+{% doc %}
+  How a campaign's deliveries stand: the number of deliveries in each
+  status (modules/notifications/queries/deliveries/search), `{ stored,
+  queued, sent, delivered, opened, clicked, failed, bounced, complained,
+  unsubscribed }`. Email deliveries move on from sent as SendGrid reports
+  them (commands/sendgrid/events).
+
+  @param {string} campaign_id - The campaign
+
+  @example
+  {% function totals = 'modules/notifications/helpers/campaigns/totals', campaign_id: campaign.id %}
+{% enddoc %}
+{% liquid
+  assign statuses = ["stored", "queued", "sent", "delivered", "opened", "clicked", "failed", "bounced", "complained", "unsubscribed"]
+  assign totals = {}
+  for status in statuses
+    function found = 'modules/notifications/queries/deliveries/search', ids: null, recipient_id: null, recipient_ids: null, email: null, trigger_key: null, campaign_id: campaign_id, delivery_status: status, sort_order: null, page: 1, limit: 1
+    assign totals[status] = found.total_entries
+  endfor
+  return totals
+%}

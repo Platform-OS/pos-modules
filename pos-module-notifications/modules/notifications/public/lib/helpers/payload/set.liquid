@@ -1,0 +1,41 @@
+{% doc %}
+  Sets a value at a dotted path of a payload (up to three keys, e.g.
+  inspection.client.name), creating the hashes on the way. Returns the
+  payload.
+
+  @param {object} payload - The payload
+  @param {string} path - Keys joined with dots
+  @param {string} [value] - The value
+
+  @example
+  {% function payload = 'modules/notifications/helpers/payload/set', payload: payload, path: 'inspection.id', value: '7' %}
+{% enddoc %}
+{% liquid
+  assign parts = path | split: '.'
+  if parts.size == 1
+    assign payload[parts[0]] = value
+  elsif parts.size == 2
+    assign child = payload[parts[0]]
+    assign shape = child | json | slice: 0, 1
+    if shape != '{'
+      assign child = {}
+    endif
+    assign child[parts[1]] = value
+    assign payload[parts[0]] = child
+  else
+    assign child = payload[parts[0]]
+    assign shape = child | json | slice: 0, 1
+    if shape != '{'
+      assign child = {}
+    endif
+    assign grandchild = child[parts[1]]
+    assign shape = grandchild | json | slice: 0, 1
+    if shape != '{'
+      assign grandchild = {}
+    endif
+    assign grandchild[parts[2]] = value
+    assign child[parts[1]] = grandchild
+    assign payload[parts[0]] = child
+  endif
+  return payload
+%}

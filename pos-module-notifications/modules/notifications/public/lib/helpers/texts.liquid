@@ -1,0 +1,66 @@
+{% doc %}
+  The texts of a trigger for a locale, per channel:
+  `{ in_app: { title, body }, email: { subject, heading, body, button, notice }, push: { title, body }, sms: { body } }`.
+  Each comes from the admin's template (modules/notifications/notification_template:
+  the locale's, else the default locale's), else the default template file
+  (`<key>/<locale>`, else `<key>/<default_locale>`). Email and push
+  without texts of their own use the in_app title and body; an email
+  without a body of its own is the notice (email.notice true, see
+  modules/notifications/emails/notification). The email heading and button
+  label are drawn by that partial around the body. SMS uses the push body.
+  A text that is missing everywhere is null.
+
+  @param {object} templates - definitions.templates (modules/notifications/helpers/definitions)
+  @param {string} key - The trigger key
+  @param {string} locale - The recipient's locale
+  @param {string} default_locale - settings.default_locale
+  @param {object[]} [admin_templates] - The trigger's admin templates, from modules/notifications/queries/templates/search
+
+  @example
+  {% function texts = 'modules/notifications/helpers/texts', templates: definitions.templates, key: key, locale: locale, default_locale: settings.default_locale, admin_templates: admin_templates %}
+{% enddoc %}
+{% liquid
+  assign file_key = key | append: '/' | append: locale
+  assign file = templates[file_key]
+  if file == blank
+    assign file_key = key | append: '/' | append: default_locale
+    assign file = templates[file_key]
+  endif
+  assign meta = file.metadata
+
+  assign admin = {}
+  for row in admin_templates
+    if row.locale == locale
+      assign admin[row.channel] = row
+    endif
+  endfor
+  for row in admin_templates
+    if row.locale == default_locale and admin[row.channel] == blank
+      assign admin[row.channel] = row
+    endif
+  endfor
+
+  assign in_app_title = admin.in_app.title | default: meta.in_app.title | default: null
+  assign in_app_body = admin.in_app.body | default: meta.in_app.body | default: null
+  assign email_subject = admin.email.title | default: meta.email.subject | default: in_app_title
+  assign email_heading = admin.email.heading | default: meta.email.heading | default: null
+  assign email_button = admin.email.button | default: meta.email.button | default: null
+  assign own_email_body = admin.email.body | default: meta.email.body | default: null
+  assign notice = true
+  if own_email_body != blank
+    assign notice = false
+  endif
+  assign email_body = own_email_body | default: in_app_body
+  assign push_title = admin.push.title | default: meta.push.title | default: in_app_title
+  assign push_body = admin.push.body | default: meta.push.body | default: in_app_body
+  assign sms_body = admin.sms.body | default: meta.sms.body | default: push_body
+
+  assign texts = {
+    "in_app": { "title": in_app_title, "body": in_app_body },
+    "email": { "subject": email_subject, "heading": email_heading, "body": email_body, "button": email_button, "notice": notice },
+    "push": { "title": push_title, "body": push_body },
+    "sms": { "body": sms_body }
+  }
+
+  return texts
+%}

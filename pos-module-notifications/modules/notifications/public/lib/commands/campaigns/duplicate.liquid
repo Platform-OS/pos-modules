@@ -1,0 +1,24 @@
+{% doc %}
+  Copies a campaign into a new draft: its title with " (copy)", its
+  channels, texts, audience and audience sentence, saved through
+  modules/notifications/commands/campaigns/save, so the copy is checked as
+  any draft is. The schedule, state and deliveries are not copied. Returns
+  the new campaign or the invalid object.
+
+  @param {object} campaign - The campaign to copy (modules/notifications/queries/campaigns/find)
+  @param {string} [user_id] - Who copies it
+  @param {object} [definitions] - modules/notifications/helpers/definitions; loaded when blank
+  @param {object} [settings] - modules/notifications/helpers/settings; loaded when blank
+
+  @example
+  {% function object = 'modules/notifications/commands/campaigns/duplicate', campaign: campaign, user_id: current_profile.user.id, definitions: null, settings: null %}
+{% enddoc %}
+{% liquid
+  assign title = campaign.title | append: ' (copy)'
+  assign object = { "title": title, "channels": campaign.campaign_channels, "texts": campaign.campaign_texts, "audience": campaign.audience, "audience_sentence": campaign.audience_sentence }
+  function result = 'modules/notifications/commands/campaigns/save', object: object, campaign: null, user_id: user_id, definitions: definitions, settings: settings
+  unless result.valid
+    log result, type: 'ERROR: modules/notifications/commands/campaigns/duplicate invalid object'
+  endunless
+  return result
+%}

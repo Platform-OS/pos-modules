@@ -1,0 +1,131 @@
+{% doc %}
+  The notifications engine with test definitions (fixtures under
+  modules/notifications/tests/fixtures, the trigger file fired by its path):
+  commands/fire refuses an unknown key, a missing variable key and a blank
+  required variable, and skips a null payload; recipients are merged by
+  user, the actor and email-only recipients with email off get nothing, a
+  required email ignores the group default; texts are escaped and sanitized,
+  links in emails made absolute, unknown placeholders reported.
+
+  @param {object} contract - test contract passed in by the modules/tests runner
+{% enddoc %}
+{% liquid
+  echo '=== notifications engine ==='
+
+  assign trigger_metadata = {
+    "label": "Test",
+    "group": "test_group",
+    "record_type": "item",
+    "variables": { "item.id": "required", "item.name": "required", "item.date": "optional", "url": "required" },
+    "recipients": ["people", "admins"],
+    "default_rules": { "in_app": ["people"], "email": ["people"], "push": [] },
+    "required": { "email": ["admins"] }
+  }
+  # single quotes: double-quoted strings would interpolate the placeholders
+  assign in_app_title = 'Hello {{ recipient.first_name }} ({{ recipient.full_name }}) #{{ item.id }}'
+  assign in_app_body = '<p onclick="x()">Item <strong>{{ item.name }}</strong> on {{ item.date | default: "no date" }}</p><script>bad()</script>'
+  assign email_subject = 'Item #{{ item.id }}'
+  assign email_heading = 'Ready #{{ item.id }}'
+  assign email_body = '<p><a href="{{ url }}">Open</a> {{ undeclared.x }}</p>'
+  assign templates = {
+    "test_trigger/en": {
+      "key": "test_trigger/en",
+      "metadata": {
+        "in_app": { "title": in_app_title, "body": in_app_body },
+        "email": { "subject": email_subject, "heading": email_heading, "body": email_body, "button": "Open item" }
+      }
+    }
+  }
+  assign definitions = {
+    "triggers": { "test_trigger": { "key": "test_trigger", "path": "modules/notifications/tests/fixtures/trigger", "metadata": trigger_metadata } },
+    "recipients": {
+      "people": { "key": "people", "path": "modules/notifications/tests/fixtures/people", "metadata": {} },
+      "admins": { "key": "admins", "path": "modules/notifications/tests/fixtures/admins", "metadata": {} }
+    },
+    "groups": { "test_group": { "key": "test_group", "metadata": { "defaults": { "email": false, "push": false } } } },
+    "templates": templates
+  }
+
+  # refusals
+  function result = 'modules/notifications/tests/fixtures/trigger', key: 'no_such_trigger', item_id: '7', item_name: 'Box', item_date: null, url: '/items/7', people: null, admins: null, skip: false, drop_date: false, actor_user_id: null, definitions: definitions, settings: null
+  function contract = 'modules/tests/assertions/not_valid_object', contract: contract, field_name: 'unknown_key', object: result
+  function contract = 'modules/tests/assertions/presence', contract: contract, field_name: 'key', object: result.errors
+  function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'unknown_key_nothing_sent', given: result.results, expected: null
+
+  function result = 'modules/notifications/tests/fixtures/trigger', key: 'test_trigger', item_id: '7', item_name: null, item_date: null, url: null, people: null, admins: null, skip: true, drop_date: false, actor_user_id: null, definitions: definitions, settings: null
+  function contract = 'modules/tests/assertions/valid_object', contract: contract, field_name: 'skipped_valid', object: result
+  function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'skipped', given: result.skipped, expected: true
+  function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'skipped_nothing_sent', given: result.results, expected: null
+
+  function result = 'modules/notifications/tests/fixtures/trigger', key: 'test_trigger', item_id: '7', item_name: 'Box', item_date: null, url: '/items/7', people: null, admins: null, skip: false, drop_date: true, actor_user_id: null, definitions: definitions, settings: null
+  function contract = 'modules/tests/assertions/not_valid_object', contract: contract, field_name: 'missing_variable_key', object: result
+  assign missing = result.missing_variables | join: ','
+  function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'missing_variable_listed', given: missing, expected: 'item.date'
+
+  function result = 'modules/notifications/tests/fixtures/trigger', key: 'test_trigger', item_id: '7', item_name: '', item_date: null, url: '/items/7', people: null, admins: null, skip: false, drop_date: false, actor_user_id: null, definitions: definitions, settings: null
+  function contract = 'modules/tests/assertions/not_valid_object', contract: contract, field_name: 'blank_required_variable', object: result
+  assign blanks = result.blank_variables | join: ','
+  function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'blank_required_listed', given: blanks, expected: 'item.name'
+
+  # a send: Ann (account) twice, Bob (email only), Cy the actor; Ann is also an admin
+  assign ann = { "user_id": "930301", "email": "e2e-engine-ann@example.com", "first_name": "Ann", "full_name": "Ann Archer" }
+  assign bob = { "user_id": null, "email": "e2e-engine-bob@example.com", "name": "Bob" }
+  assign cy = { "user_id": "930303", "email": "e2e-engine-cy@example.com", "name": "Cy" }
+  assign people = [ann, bob, cy, ann]
+  assign admins = [ann]
+  function result = 'modules/notifications/tests/fixtures/trigger', key: 'test_trigger', item_id: '7', item_name: 'Box <&> Co', item_date: null, url: '/items/7', people: people, admins: admins, skip: false, drop_date: false, actor_user_id: '930303', definitions: definitions, settings: null
+  function contract = 'modules/tests/assertions/valid_object', contract: contract, field_name: 'sent_valid', object: result
+  function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'recipients_merged', given: result.results.size, expected: 3
+
+  assign ann_result = result.results[0]
+  assign ann_channels = ann_result.channels | join: ','
+  function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'ann_in_app_and_required_email', given: ann_channels, expected: 'in_app,email'
+  assign bob_channels = result.results[1].channels | join: ','
+  function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'bob_email_off_by_group_default', given: bob_channels, expected: ''
+  assign cy_channels = result.results[2].channels | join: ','
+  function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'actor_nothing', given: cy_channels, expected: ''
+
+  assign stored = ann_result.notification
+  function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'in_app_title', given: stored.title, expected: 'Hello Ann (Ann Archer) #7'
+  function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'in_app_body_text', given: stored.body, expected: 'Item Box <&> Co on no date'
+  function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'in_app_body_html', given: stored.body_html, expected: '<p>Item <strong>Box &lt;&amp;&gt; Co</strong> on no date</p>'
+  function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'in_app_url', given: stored.url, expected: '/items/7'
+  function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'in_app_record', given: stored.record_type, expected: 'item'
+
+  function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'email_subject', given: ann_result.email.subject, expected: 'Item #7'
+  function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'email_heading', given: ann_result.email.data.heading, expected: 'Ready #7'
+  function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'email_button', given: ann_result.email.data.button, expected: 'Open item'
+  function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'email_greets_first_name', given: ann_result.email.data.name, expected: 'Ann'
+  assign base = 'https://' | append: context.location.host
+  assign expected_html = '<p><a href="' | append: base | append: '/items/7">Open</a> </p>'
+  function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'email_html_absolute_link', given: ann_result.email.data.html, expected: expected_html
+  assign unknown = ann_result.unknown | join: ','
+  function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'unknown_placeholder', given: unknown, expected: 'undeclared.x'
+
+  # a javascript: URL arriving through a value is removed
+  function settings = 'modules/notifications/helpers/settings'
+  assign evil_payload = { "url": "javascript:alert(1)" }
+  assign evil_variables = ["url"]
+  assign evil_text = '<p><a href="{{ url }}">Open</a></p>'
+  function rendered = 'modules/notifications/helpers/render', text: evil_text, payload: evil_payload, variables: evil_variables, format: 'html', allowlist: settings.allowlists.email, base_url: settings.base_url
+  function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'javascript_url_removed', given: rendered.output, expected: '<p><a>Open</a></p>'
+
+  # html variables: inserted as they are and then sanitized in html, converted to text in text
+  assign html_payload = { "name": "<b>Ann</b>", "list_html": "<ul><li>One</li><li>Two &amp; <i>three</i></li></ul><script>bad()</script>" }
+  assign html_paths = ["name", "list_html"]
+  assign html_only = ["list_html"]
+  assign html_source = '<p>{{ name }}</p>{{ list_html }}'
+  function rendered = 'modules/notifications/helpers/render', text: html_source, payload: html_payload, variables: html_paths, html_variables: html_only, format: 'html', allowlist: settings.allowlists.email, base_url: settings.base_url
+  function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'html_variable_inserted_and_sanitized', given: rendered.output, expected: '<p>&lt;b&gt;Ann&lt;/b&gt;</p><ul><li>One</li><li>Two &amp; <i>three</i></li></ul>'
+  assign text_payload = { "name": "Ann", "list_html": "<ul><li>One</li><li>Two</li></ul>" }
+  assign text_source = '{{ name }}: {{ list_html }}'
+  function rendered = 'modules/notifications/helpers/render', text: text_source, payload: text_payload, variables: html_paths, html_variables: html_only, format: 'text', allowlist: null
+  function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'html_variable_as_text', given: rendered.output, expected: 'Ann: One Two'
+
+  # an email without a body of its own is the notice
+  function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'own_email_body_not_notice', given: ann_result.email.data.notice, expected: false
+  assign notice_templates = { "a/en": { "key": "a/en", "metadata": { "in_app": { "title": "T", "body": "B" } } } }
+  function texts = 'modules/notifications/helpers/texts', templates: notice_templates, key: 'a', locale: 'en', default_locale: 'en'
+  function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'notice_without_email_body', given: texts.email.notice, expected: true
+  function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'notice_body_is_in_app_body', given: texts.email.body, expected: 'B'
+%}

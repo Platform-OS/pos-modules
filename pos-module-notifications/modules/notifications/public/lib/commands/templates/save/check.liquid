@@ -1,0 +1,32 @@
+{% doc %}
+  A template needs a known trigger and channel, a title, text, heading or
+  button label, and only placeholders that are variables of the trigger.
+
+  @param {object} object - From modules/notifications/commands/templates/save/build
+{% enddoc %}
+{% liquid
+  assign c = { "errors": {}, "valid": true }
+
+  unless object.known_trigger
+    assign message = 'There is no such notification trigger: ' | append: object.trigger_key
+    function c = 'modules/core/helpers/register_error', contract: c, field_name: 'trigger_key', message: message, key: null
+  endunless
+  unless object.known_channel
+    assign message = 'Unknown channel: ' | append: object.channel
+    function c = 'modules/core/helpers/register_error', contract: c, field_name: 'channel', message: message, key: null
+  endunless
+  for path in object.unknown
+    assign message = 'Unknown placeholder ' | append: path | append: ': it is not a variable of this notification'
+    function c = 'modules/core/helpers/register_error', contract: c, field_name: 'body', message: message, key: null
+  endfor
+  if object.title == blank and object.body == blank
+    if object.heading == blank and object.button == blank
+      function c = 'modules/core/helpers/register_error', contract: c, field_name: 'body', message: 'Enter a title or a text.', key: null
+    endif
+  endif
+
+  assign object.valid = c.valid
+  assign object.errors = c.errors
+
+  return object
+%}

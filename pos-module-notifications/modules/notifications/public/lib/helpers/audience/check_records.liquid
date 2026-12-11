@@ -1,0 +1,132 @@
+{% doc %}
+  Checks one record condition of a campaign audience against the instance's
+  tables (modules/notifications/helpers/audience/tables): the table, the
+  property that links a record to a user, the match (any, none, at_least
+  with min_count) and each filter's property, operator for its type and
+  value. Returns `{ errors, condition }` with the condition normalized.
+
+  Filters: `{ property, operator, value, values, value_kind }`; operators eq,
+  not_eq, in, not_in, gt, gte, lt, lte, contains, exists, not_exists,
+  includes_any, includes_all (by type); value_kind literal or days_ago
+  (value days before the evaluation, for date and datetime ranges).
+
+  @param {object} condition - `{ type: records, table, user_property, match, min_count, filters }`
+  @param {object} tables - From modules/notifications/helpers/audience/tables
+
+  @example
+  {% function checked = 'modules/notifications/helpers/audience/check_records', condition: condition, tables: tables %}
+{% enddoc %}
+{% liquid
+  assign none = []
+  assign errors = []
+  assign table = condition.table | append: '' | strip
+  assign types = tables[table]
+  if types == blank
+    assign message = 'Unknown table: ' | append: table
+    assign errors << message
+    assign result = { "errors": errors, "condition": null }
+    return result
+  endif
+
+  assign user_property = condition.user_property | append: '' | strip
+  if types[user_property] == blank
+    assign message = 'The ' | append: table | append: ' table has no property ' | append: user_property | append: ' to link it to users'
+    assign errors << message
+  endif
+
+  assign matches = ["any", "none", "at_least"]
+  assign match = condition.match | append: '' | strip | default: 'any'
+  unless matches contains match
+    assign message = 'Unknown match: ' | append: match
+    assign errors << message
+  endunless
+  assign min_count = condition.min_count | to_positive_integer: 1
+
+  assign comparisons = ["gt", "gte", "lt", "lte"]
+  function by_type = 'modules/notifications/helpers/audience/operators'
+  assign other_operators = by_type.other
+  assign with_value = ["eq", "not_eq", "contains", "gt", "gte", "lt", "lte"]
+  assign with_values = ["in", "not_in", "includes_any", "includes_all"]
+
+  assign given = condition.filters | default: none
+  if given.size > 10
+    assign errors << 'Use at most 10 filters per table.'
+  endif
+  assign filters = []
+  for item in given
+    assign property = item.property | append: '' | strip
+    assign type = types[property]
+    if type == blank
+      assign message = 'The ' | append: table | append: ' table has no property ' | append: property
+      assign errors << message
+      continue
+    endif
+    assign operator = item.operator | append: '' | strip
+    assign allowed = by_type[type] | default: other_operators
+    unless allowed contains operator
+      assign message = 'Operator ' | append: operator | append: ' does not apply to ' | append: property | append: ' (' | append: type | append: ')'
+      assign errors << message
+      continue
+    endunless
+
+    assign value_kind = item.value_kind | append: '' | strip | default: 'literal'
+    assign value = item.value | append: '' | strip
+    assign values = item.values | default: none
+    assign as_json = values | json
+    assign is_text = as_json | matches: '^"'
+    if is_text
+      assign values = values | split: ','
+    endif
+
+    assign label = property | append: ' ' | append: operator
+    if value_kind == 'days_ago'
+      assign dated = false
+      if type == 'date' or type == 'datetime'
+        assign dated = true
+      endif
+      assign ranged = false
+      if comparisons contains operator
+        assign ranged = true
+      endif
+      assign whole = value | matches: '^\d+$'
+      unless dated and ranged and whole
+        assign message = 'A number of days ago needs a date property, gt, gte, lt or lte, and a whole number: ' | append: label
+        assign errors << message
+        continue
+      endunless
+    elsif value_kind != 'literal'
+      assign message = 'Unknown value kind: ' | append: value_kind
+      assign errors << message
+      continue
+    elsif with_value contains operator
+      assign ok = true
+      if value == blank
+        assign ok = false
+      elsif type == 'integer'
+        assign ok = value | matches: '^-?\d+$'
+      elsif type == 'float'
+        assign ok = value | matches: '^-?\d+(\.\d+)?$'
+      elsif type == 'boolean'
+        assign ok = value | matches: '^(true|false)$'
+      elsif type == 'date' or type == 'datetime'
+        assign ok = value | matches: '^\d{4}-\d{2}-\d{2}'
+      endif
+      unless ok
+        assign message = 'Not a valid ' | append: type | append: ' for ' | append: label | append: ': ' | append: value
+        assign errors << message
+        continue
+      endunless
+    endif
+    if with_values contains operator and values.size == 0
+      assign message = 'Give at least one value for ' | append: label
+      assign errors << message
+      continue
+    endif
+    assign normalized = { "property": property, "operator": operator, "value": value, "values": values, "value_kind": value_kind }
+    assign filters << normalized
+  endfor
+
+  assign normalized_condition = { "type": "records", "table": table, "user_property": user_property, "match": match, "min_count": min_count, "filters": filters }
+  assign result = { "errors": errors, "condition": normalized_condition }
+  return result
+%}

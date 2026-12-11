@@ -1,0 +1,49 @@
+{% doc %}
+  Layout of the module's admin pages (notifications/admin...): common-styling's
+  reset and colours, the module's admin.css, Quill 2 from a CDN for the HTML
+  texts (common-styling has only a markdown editor) and a menu of the admin
+  pages. An application changes the look by overriding this layout or the
+  modules/notifications/admin/* partials.
+{% enddoc %}
+{% liquid
+  assign path = context.location.pathname
+  assign section = 'triggers'
+  if path contains '/notifications/admin/changes'
+    assign section = 'changes'
+  elsif path contains '/notifications/admin/deliveries'
+    assign section = 'deliveries'
+  elsif path contains '/notifications/admin/campaigns'
+    assign section = 'campaigns'
+  elsif path contains '/notifications/admin/transfer'
+    assign section = 'transfer'
+  endif
+%}
+<!DOCTYPE html>
+<html lang="en" class="pos-app">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>{{ 'modules/notifications/ui.admin.title' | t }}</title>
+    {% render 'modules/common-styling/init', reset: true %}
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/quill@2.0.3/dist/quill.snow.css">
+    <link rel="stylesheet" href="{{ 'modules/notifications/admin.css' | asset_url }}">
+    <script src="https://cdn.jsdelivr.net/npm/quill@2.0.3/dist/quill.js" defer></script>
+  </head>
+  <body class="na-admin">
+    <header class="na-header">
+      <div class="na-header-inner">
+        <span class="na-brand">{{ 'modules/notifications/ui.admin.title' | t }}</span>
+        <nav class="na-nav" aria-label="{{ 'modules/notifications/ui.admin.title' | t }}">
+          <a href="/notifications/admin" {% if section == 'triggers' %}aria-current="page"{% endif %}>{{ 'modules/notifications/ui.admin.triggers' | t }}</a>
+          <a href="/notifications/admin/deliveries" {% if section == 'deliveries' %}aria-current="page"{% endif %}>{{ 'modules/notifications/ui.admin.deliveries.title' | t }}</a>
+          <a href="/notifications/admin/campaigns" {% if section == 'campaigns' %}aria-current="page"{% endif %}>{{ 'modules/notifications/ui.admin.campaigns.title' | t }}</a>
+          <a href="/notifications/admin/changes" {% if section == 'changes' %}aria-current="page"{% endif %}>{{ 'modules/notifications/ui.admin.changes.title' | t }}</a>
+          <a href="/notifications/admin/transfer" {% if section == 'transfer' %}aria-current="page"{% endif %}>{{ 'modules/notifications/ui.admin.transfer.title' | t }}</a>
+        </nav>
+      </div>
+    </header>
+    <main class="na-main">
+      {{ content_for_layout }}
+    </main>
+  </body>
+</html>

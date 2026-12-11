@@ -1,0 +1,108 @@
+{% doc %}
+  Campaign tools (rolled back; email in SendGrid sandbox mode): Duplicate
+  copies a scheduled campaign into a new draft without its schedule;
+  SendGrid accepts a message with open and click tracking; SendGrid events
+  keep a delivery's first open and click when a later event changes its
+  status, a click also counts as an open, an event from another site is
+  ignored, and the email funnel counts each email once.
+
+  @param {object} contract - test contract passed in by the modules/tests runner
+{% enddoc %}
+{% liquid
+  echo '=== campaign tools ==='
+
+  function settings = 'modules/notifications/helpers/settings'
+  assign settings.sendgrid_sandbox = true
+  function definitions = 'modules/notifications/helpers/definitions'
+  assign operators = ["in"]
+  assign field_metadata = { "label": "Test users", "operators": operators }
+  assign field = { "key": "test_users", "path": "modules/notifications/tests/fixtures/audience", "metadata": field_metadata }
+  assign audience_fields = definitions.audience | default: {}
+  assign audience_fields["test_users"] = field
+  assign definitions.audience = audience_fields
+
+  transaction
+    assign s = 8 | random_string | downcase
+    assign email = 'e2e-tools-' | append: s | append: '@example.com'
+    function user = 'modules/user/commands/user/create', first_name: 'Tess', last_name: 'Test', email: email, password: 'Secret123', hook_params: null, roles: ["client"]
+    assign user_id = user.id | append: ''
+
+    # Duplicate: a new draft with the texts, channels and audience, without the schedule
+    assign condition = { "field": "test_users", "operator": "in", "value": [user_id] }
+    assign audience = { "all": [condition] }
+    assign texts = { "email": { "subject": "Hello", "heading": "News", "body": "<p>Hi</p>", "button": "Open", "url": "/notifications" } }
+    assign channels = ["email"]
+    assign draft = { "title": "Monthly news", "channels": channels, "texts": texts, "audience": audience, "audience_sentence": "Tess" }
+    function original = 'modules/notifications/commands/campaigns/save', object: draft, campaign: null, user_id: user_id, definitions: definitions, settings: settings
+    assign tomorrow = 'now' | date: '%s' | plus: 86400 | date: '%Y-%m-%d'
+    assign later = { "when": "later", "date": tomorrow, "time": "10:00", "time_zone": "UTC" }
+    function original = 'modules/notifications/commands/campaigns/schedule', campaign: original, object: later, user_id: user_id, settings: settings
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'original_scheduled', given: original.campaign_state, expected: 'scheduled'
+
+    function copy = 'modules/notifications/commands/campaigns/duplicate', campaign: original, user_id: user_id, definitions: definitions, settings: settings
+    function contract = 'modules/tests/assertions/valid_object', contract: contract, field_name: 'duplicate_saved', object: copy
+    assign is_new = false
+    if copy.id != blank and copy.id != original.id
+      assign is_new = true
+    endif
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'duplicate_is_new', given: is_new, expected: true
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'duplicate_title', given: copy.title, expected: 'Monthly news (copy)'
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'duplicate_draft', given: copy.campaign_state, expected: 'draft'
+    assign has_schedule = false
+    if copy.send_at != blank or copy.schedule_token != blank
+      assign has_schedule = true
+    endif
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'duplicate_no_schedule', given: has_schedule, expected: false
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'duplicate_texts', given: copy.campaign_texts.email.subject, expected: 'Hello'
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'duplicate_channels', given: copy.campaign_channels, expected: channels
+    assign copy_audience = copy.audience | json
+    assign original_audience = original.audience | json
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'duplicate_audience', given: copy_audience, expected: original_audience
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'duplicate_sentence', given: copy.audience_sentence, expected: 'Tess'
+
+    # SendGrid accepts a message with open and click tracking (sandbox: checked, not delivered)
+    assign args = { "delivery_id": "1", "campaign_id": original.id, "site": settings.base_url }
+    assign to = { "to_email": email, "to_name": "Tess", "substitutions": null, "unsubscribe_url": "https://example.com/unsubscribe", "custom_args": args }
+    assign tracked = { "from": settings.campaign_from, "from_name": null, "subject": "Tracked", "html": "<p>Hi <a href='https://example.com'>link</a></p>", "text": "Hi", "personalizations": [to], "sandbox": true, "category": "campaign", "tracking": true }
+    function sent = 'modules/notifications/commands/email/sendgrid', object: tracked
+    function contract = 'modules/tests/assertions/valid_object', contract: contract, field_name: 'tracking_accepted', object: sent
+
+    # events: the first open is kept after an unsubscribe; a click is also an open; another site's event is ignored
+    assign entry = { "campaign_id": original.id, "notification_group": settings.campaign_group, "channel": "email", "recipient_id": user_id, "email": email, "delivery_status": "sent" }
+    function first = 'modules/notifications/commands/deliveries/log', object: entry
+    function second = 'modules/notifications/commands/deliveries/log', object: entry
+    assign opened = { "event": "open", "email": email, "delivery_id": first.id, "campaign_id": original.id, "timestamp": 1765000000, "site": settings.base_url }
+    assign unsubscribed = { "event": "unsubscribe", "email": email, "delivery_id": first.id, "campaign_id": original.id, "timestamp": 1765000100 }
+    assign foreign = { "event": "click", "email": email, "delivery_id": first.id, "campaign_id": original.id, "site": "https://another.example.com" }
+    assign clicked = { "event": "click", "email": email, "delivery_id": second.id, "campaign_id": original.id, "timestamp": 1765000200 }
+    assign events = [opened, unsubscribed, foreign, clicked]
+    function applied = 'modules/notifications/commands/sendgrid/events', events: events, settings: settings
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'events_ignored', given: applied.ignored, expected: 1
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'events_updated', given: applied.updated, expected: 3
+
+    function rows = 'modules/notifications/queries/deliveries/search', ids: [first.id, second.id], recipient_id: null, recipient_ids: null, email: null, trigger_key: null, campaign_id: null, delivery_status: null, sort_order: null, page: 1, limit: 2
+    for row in rows.results
+      if row.id == first.id
+        assign first_row = row
+      else
+        assign second_row = row
+      endif
+    endfor
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'unsubscribed_status', given: first_row.delivery_status, expected: 'unsubscribed'
+    assign opened_seconds = first_row.opened_at | to_time | strftime: '%s'
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'opened_at_kept', given: opened_seconds, expected: '1765000000'
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'foreign_click_ignored', given: first_row.clicked_at, expected: null
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'click_status', given: second_row.delivery_status, expected: 'clicked'
+    assign click_seconds = second_row.clicked_at | to_time | strftime: '%s'
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'clicked_at_set', given: click_seconds, expected: '1765000200'
+    assign click_open_seconds = second_row.opened_at | to_time | strftime: '%s'
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'click_is_open', given: click_open_seconds, expected: '1765000200'
+
+    function totals = 'modules/notifications/helpers/campaigns/totals', campaign_id: original.id
+    function funnel = 'modules/notifications/helpers/campaigns/email_funnel', campaign_id: original.id, totals: totals
+    assign expected_funnel = { "sent": 2, "delivered": 2, "opened": 2, "clicked": 1 }
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'email_funnel', given: funnel, expected: expected_funnel
+  endtransaction
+
+  return contract
+%}

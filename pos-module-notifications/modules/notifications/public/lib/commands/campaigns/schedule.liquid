@@ -1,0 +1,76 @@
+{% doc %}
+  Schedules a draft (or reschedules a scheduled) campaign: now, or at a
+  date and time in a time zone. A background job (commands/campaigns/start)
+  is set for that time; it resolves the audience then, so who gets it is
+  decided at send time. A new schedule replaces the old one (schedule_token).
+  Email needs the postal address (settings.postal_address) unless SendGrid
+  sandbox mode is on, and the constant modules/notifications/SIGNING_SECRET
+  for its unsubscribe links. Returns the campaign with valid, or `{ valid:
+  false, errors }`.
+
+  @param {object} campaign - From modules/notifications/queries/campaigns/find
+  @param {object} object - `{ when: now | later, date: YYYY-MM-DD, time: HH:MM, time_zone }`
+  @param {string} [user_id] - Who schedules it
+  @param {object} [settings] - modules/notifications/helpers/settings; loaded when blank
+
+  @example
+  {% function object = 'modules/notifications/commands/campaigns/schedule', campaign: campaign, object: context.params.schedule, user_id: current_profile.user.id, settings: null %}
+{% enddoc %}
+{% liquid
+  if settings == blank
+    function settings = 'modules/notifications/helpers/settings'
+  endif
+  assign c = { "errors": {}, "valid": true }
+
+  assign schedulable = ["draft", "scheduled"]
+  unless schedulable contains campaign.campaign_state
+    function c = 'modules/core/helpers/register_error', contract: c, field_name: 'base', message: 'Only a draft or a scheduled campaign can be scheduled.', key: null
+  endunless
+  if campaign.campaign_channels contains 'email'
+    if settings.postal_address == blank and settings.sendgrid_sandbox != true
+      function c = 'modules/core/helpers/register_error', contract: c, field_name: 'base', message: 'Set the postal address (constant modules/notifications/POSTAL_ADDRESS) before sending email.', key: null
+    endif
+    assign signing_secret = context.constants['modules/notifications/SIGNING_SECRET']
+    if signing_secret == blank
+      function c = 'modules/core/helpers/register_error', contract: c, field_name: 'base', message: 'Set the signing secret (constant modules/notifications/SIGNING_SECRET) before sending email.', key: null
+    endif
+  endif
+
+  assign time_zone = object.time_zone | append: '' | strip | default: settings.time_zone
+  assign now_seconds = 'now' | strftime: '%s' | plus: 0
+  assign delay = 0
+  assign send_at = 'now' | strftime: '%Y-%m-%dT%H:%M:%SZ', 'UTC'
+  if object.when == 'later'
+    assign date = object.date | append: '' | strip
+    assign time = object.time | append: '' | strip
+    assign date_ok = date | matches: '^\d{4}-\d{2}-\d{2}$'
+    assign time_ok = time | matches: '^\d{2}:\d{2}$'
+    if date_ok and time_ok
+      assign local = date | append: ' ' | append: time
+      assign at = local | to_time: time_zone
+      assign at_seconds = at | strftime: '%s' | plus: 0
+      assign delay = at_seconds | minus: now_seconds | divided_by: 60
+      assign send_at = at | strftime: '%Y-%m-%dT%H:%M:%SZ', 'UTC'
+      if delay < 1
+        function c = 'modules/core/helpers/register_error', contract: c, field_name: 'send_at', message: 'Choose a time in the future.', key: null
+      endif
+    else
+      function c = 'modules/core/helpers/register_error', contract: c, field_name: 'send_at', message: 'Choose a date and a time.', key: null
+    endif
+  endif
+
+  unless c.valid
+    assign result = { "valid": false, "errors": c.errors }
+    log result, type: 'ERROR: modules/notifications/commands/campaigns/schedule invalid object'
+    return result
+  endunless
+
+  assign token = 16 | random_string
+  assign changes = { "id": campaign.id, "campaign_state": "scheduled", "send_at": send_at, "time_zone": time_zone, "schedule_token": token, "sent_at": null, "updated_by": user_id }
+  function _ = 'modules/core/commands/execute', mutation_name: 'modules/notifications/campaigns/update_state', object: changes, selection: 'record'
+  background _job_id = 'modules/notifications/commands/campaigns/start', delay: delay, max_attempts: 1, source_name: 'modules/notifications/campaign_start', campaign_id: campaign.id, token: token
+
+  function scheduled = 'modules/notifications/queries/campaigns/find', id: campaign.id
+  assign scheduled.valid = true
+  return scheduled
+%}

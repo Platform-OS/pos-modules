@@ -1,0 +1,35 @@
+{% doc %}
+  Stops campaign email to an address
+  (modules/notifications/notification_suppression). An address already
+  suppressed keeps its first suppression. Returns the suppression with
+  valid, or the invalid object.
+
+  @param {object} object - `{ email, reason, source, campaign_id }`; reason bounce, complaint or unsubscribe; source sendgrid or link
+
+  @example
+  {% function suppression = 'modules/notifications/commands/suppressions/add', object: suppression %}
+{% enddoc %}
+{% liquid
+  assign email = object.email | append: '' | strip | downcase | default: null
+  assign campaign_id = object.campaign_id | append: '' | strip | default: null
+  assign object = { "email": email, "reason": object.reason, "source": object.source, "campaign_id": campaign_id }
+
+  assign c = { "errors": {}, "valid": true }
+  function c = 'modules/core/validations/presence', c: c, object: object, field_name: 'email'
+  function c = 'modules/core/validations/presence', c: c, object: object, field_name: 'reason'
+  function c = 'modules/core/validations/presence', c: c, object: object, field_name: 'source'
+  unless c.valid
+    assign object.valid = false
+    assign object.errors = c.errors
+    log object, type: 'ERROR: modules/notifications/commands/suppressions/add invalid object'
+    return object
+  endunless
+
+  function existing = 'modules/notifications/queries/suppressions/search', emails: [email], page: 1
+  assign suppression = existing.results.first
+  if suppression == blank
+    function suppression = 'modules/core/commands/execute', mutation_name: 'modules/notifications/suppressions/create', object: object, selection: 'record'
+  endif
+  assign suppression.valid = true
+  return suppression
+%}

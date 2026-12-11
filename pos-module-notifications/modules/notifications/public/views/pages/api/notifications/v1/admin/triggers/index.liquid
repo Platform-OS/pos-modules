@@ -1,0 +1,23 @@
+---
+slug: api/notifications/v1/admin/triggers
+format: json
+layout: ''
+---
+{% doc %}
+  Every notification trigger for the admin's list
+  (modules/notifications/helpers/admin/triggers): `{ groups, triggers }`
+  under `model`. Superadmins only (notifications.manage); a guest gets 401,
+  anybody else 403.
+{% enddoc %}
+{% liquid
+  function current_profile = 'modules/user/helpers/current_profile'
+  # platformos-check-disable DeprecatedTag
+  include 'modules/user/helpers/can_do_or_unauthorized', requester: current_profile, do: 'notifications.manage', entity: null, access_callback: null, forbidden_partial: 'modules/notifications/api/forbidden', anonymous_return_to: null, redirect_anonymous_to_login: null
+  # platformos-check-enable DeprecatedTag
+
+  function definitions = 'modules/notifications/helpers/definitions'
+  function settings = 'modules/notifications/helpers/settings'
+  function object = 'modules/notifications/helpers/admin/triggers', definitions: definitions, settings: settings
+
+  render 'modules/notifications/api/response', object: object, key: null
+%}

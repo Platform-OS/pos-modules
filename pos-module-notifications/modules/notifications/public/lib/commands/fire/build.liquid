@@ -1,0 +1,54 @@
+{% doc %}
+  The fired trigger: whether its key is known and, when the payload is not
+  null (null: skipped), the declared variables whose key is missing from it
+  or whose required value is blank. A variable is declared `required` or
+  `optional`, followed by `html` when its value is HTML the trigger's code
+  built.
+
+  @param {string} key - The trigger key
+  @param {object} [payload] - What the trigger file built; null when it skips
+  @param {string} [actor_user_id] - Who did what it is about
+  @param {object} triggers - definitions.triggers (modules/notifications/helpers/definitions)
+{% enddoc %}
+{% liquid
+  assign key = key | append: '' | strip
+  assign trigger = triggers[key]
+  assign actor_id = actor_user_id | append: '' | strip | default: null
+
+  assign known = false
+  assign skipped = false
+  assign missing_variables = []
+  assign blank_variables = []
+
+  if trigger != blank
+    assign known = true
+    if payload == nil
+      assign skipped = true
+    else
+      for pair in trigger.metadata.variables
+        assign requirement = pair[1] | split: ' ' | first
+        function found = 'modules/notifications/helpers/value', payload: payload, path: pair[0]
+        if found.present == false
+          assign missing_variables << pair[0]
+        elsif requirement == 'required'
+          assign value = found.value | append: '' | strip
+          if value == blank
+            assign blank_variables << pair[0]
+          endif
+        endif
+      endfor
+    endif
+  endif
+
+  assign object = {
+    "key": key,
+    "known": known,
+    "actor_id": actor_id,
+    "payload": payload,
+    "skipped": skipped,
+    "missing_variables": missing_variables,
+    "blank_variables": blank_variables
+  }
+
+  return object
+%}

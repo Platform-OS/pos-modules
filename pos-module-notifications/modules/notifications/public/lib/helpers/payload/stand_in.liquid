@@ -1,0 +1,41 @@
+{% doc %}
+  A payload to preview or test a trigger's texts with: a copy of the
+  trigger's `sample` when it has one, otherwise each declared variable
+  filled with its own name in brackets (an html variable as a paragraph),
+  e.g. `[inspection.address]`. With empty_optional the optional variables
+  are null, to see the texts without them.
+
+  @param {object} trigger - The trigger definition `{ key, path, metadata }`
+  @param {boolean} [empty_optional] - Leave the optional variables empty
+
+  @example
+  {% function payload = 'modules/notifications/helpers/payload/stand_in', trigger: trigger, empty_optional: false %}
+{% enddoc %}
+{% liquid
+  assign sample = trigger.metadata.sample
+  if sample != blank
+    assign payload = sample | json | parse_json
+  else
+    assign payload = {}
+    for pair in trigger.metadata.variables
+      assign words = pair[1] | split: ' '
+      if words contains 'html'
+        assign value = '<p>[' | append: pair[0] | append: ']</p>'
+      else
+        assign value = '[' | append: pair[0] | append: ']'
+      endif
+      function payload = 'modules/notifications/helpers/payload/set', payload: payload, path: pair[0], value: value
+    endfor
+  endif
+
+  if empty_optional
+    for pair in trigger.metadata.variables
+      assign requirement = pair[1] | split: ' ' | first
+      if requirement == 'optional'
+        function payload = 'modules/notifications/helpers/payload/set', payload: payload, path: pair[0], value: null
+      endif
+    endfor
+  endif
+
+  return payload
+%}

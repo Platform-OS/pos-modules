@@ -1,0 +1,94 @@
+---
+slug: notifications/admin/triggers/:key/templates
+method: post
+layout: modules/notifications/admin
+---
+{% doc %}
+  The text form of the admin's trigger page: template[trigger_key, channel,
+  locale, title, body, heading, button] with commit save (default),
+  preview, test_send or reset (modules/notifications/commands/templates/save,
+  helpers/templates/preview, commands/templates/test_send,
+  commands/templates/reset). Renders the trigger page again with the
+  outcome; a refused or previewed text stays in the form. An invalid CSRF
+  token is refused; superadmins only (notifications.manage), a guest is
+  sent to sign in.
+{% enddoc %}
+{% liquid
+  unless context.csrf_request_valid
+    response_status 403
+    echo 'modules/notifications/ui.errors.session' | t
+    break
+  endunless
+
+  function current_profile = 'modules/user/helpers/current_profile'
+  # platformos-check-disable DeprecatedTag
+  include 'modules/user/helpers/can_do_or_unauthorized', requester: current_profile, do: 'notifications.manage', entity: null, access_callback: null, forbidden_partial: null, anonymous_return_to: '/notifications/admin', redirect_anonymous_to_login: true
+  # platformos-check-enable DeprecatedTag
+
+  function definitions = 'modules/notifications/helpers/definitions'
+  function settings = 'modules/notifications/helpers/settings'
+  assign template = context.params.template
+  assign draft = template
+  assign preview = null
+  assign message = null
+  assign notes = []
+  assign errors = null
+
+  case context.params.commit
+    when 'preview'
+      function preview = 'modules/notifications/helpers/templates/preview', trigger_key: template.trigger_key, channel: template.channel, locale: template.locale, title: template.title, body: template.body, heading: template.heading, button: template.button, definitions: definitions, settings: settings
+      if preview.valid == false
+        assign errors = preview.errors
+        assign preview = null
+      endif
+    when 'test_send'
+      function sent = 'modules/notifications/commands/templates/test_send', trigger_key: template.trigger_key, channel: template.channel, locale: template.locale, title: template.title, body: template.body, heading: template.heading, button: template.button, user: current_profile.user, definitions: definitions
+      if sent.valid
+        assign message = 'modules/notifications/ui.admin.texts.sent' | t
+      else
+        assign errors = sent.errors
+      endif
+    when 'reset'
+      function reset = 'modules/notifications/commands/templates/reset', trigger_key: template.trigger_key, channel: template.channel, locale: template.locale, user_id: current_profile.user.id
+      if reset.valid
+        assign message = 'modules/notifications/ui.admin.texts.reset_done' | t
+        assign draft = null
+      else
+        assign errors = reset.errors
+      endif
+    else
+      function saved = 'modules/notifications/commands/templates/save', object: template, user_id: current_profile.user.id, definitions: definitions, action: null
+      if saved.valid
+        assign message = 'modules/notifications/ui.admin.texts.saved' | t
+        assign draft = null
+        assign removed = saved.removed.elements | concat: saved.removed.attributes | join: ', '
+        if removed != blank
+          assign note = 'modules/notifications/ui.admin.texts.removed' | t: list: removed
+          assign notes << note
+        endif
+        if saved.no_fallback.size > 0
+          assign no_fallback = saved.no_fallback | join: ', '
+          assign note = 'modules/notifications/ui.admin.texts.no_fallback' | t: list: no_fallback
+          assign notes << note
+        endif
+      else
+        assign errors = saved.errors
+      endif
+  endcase
+
+  function trigger = 'modules/notifications/helpers/admin/trigger', key: template.trigger_key, definitions: definitions, settings: settings
+  if trigger == blank
+    response_status 404
+    echo 'modules/notifications/ui.admin.not_found' | t
+    break
+  endif
+  assign locale = trigger.default_locale
+  if trigger.locales contains template.locale
+    assign locale = template.locale
+  endif
+  assign channel = 'in_app'
+  if trigger.channels contains template.channel
+    assign channel = template.channel
+  endif
+%}
+{% render 'modules/notifications/admin/trigger', trigger: trigger, locale: locale, channel: channel, draft: draft, preview: preview, message: message, notes: notes, errors: errors %}

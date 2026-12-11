@@ -1,0 +1,170 @@
+{% doc %}
+  Background job: sends one batch of a campaign. Does nothing unless the
+  campaign is sending (a paused or cancelled one leaves the batch pending)
+  or when the batch is already done. For each user, on the channels they
+  get it on (modules/notifications/helpers/campaigns/channels_for), skipping
+  a user and channel the campaign already reached (a retried job never
+  sends twice): in-app stored and announced, push broadcast, email
+  collected into one SendGrid request (commands/email/sendgrid), with open
+  and click tracking, each recipient's name, address and unsubscribe link,
+  and custom_args naming the delivery, campaign and site (base_url, so
+  another instance's Event Webhook ignores it). Email is refused without
+  the postal address unless SendGrid sandbox mode is on. Every attempt is
+  logged with the campaign id. A batch of a list used as it is
+  (recipients instead of user_ids) goes to its addresses, by email only,
+  as people without an account. Then the batch is done, and the campaign
+  sent when no batch is pending. Returns `{ skipped }` or `{ in_app, push,
+  email, failed }`.
+
+  @param {string} batch_id - The batch
+  @param {object} [settings] - modules/notifications/helpers/settings; loaded when blank
+
+  @example
+  {% background _ = 'modules/notifications/commands/campaigns/send_batch', batch_id: batch.id %}
+{% enddoc %}
+{% liquid
+  function batches = 'modules/notifications/queries/campaign_batches/search', id: batch_id, campaign_id: null, batch_state: null
+  assign batch = batches.results.first
+  if batch == blank or batch.batch_state == 'done'
+    assign result = { "skipped": true }
+    return result
+  endif
+  function campaign = 'modules/notifications/queries/campaigns/find', id: batch.campaign_id
+  if campaign.campaign_state != 'sending'
+    assign result = { "skipped": true, "state": campaign.campaign_state }
+    return result
+  endif
+  if settings == blank
+    function settings = 'modules/notifications/helpers/settings'
+  endif
+  function definitions = 'modules/notifications/helpers/definitions'
+
+  assign by_address = false
+  assign batch_user_ids = batch.user_ids
+  assign batch_emails = null
+  if batch.recipients != blank
+    assign by_address = true
+    assign batch_user_ids = null
+    assign batch_emails = batch.recipients | map: 'email'
+  endif
+
+  assign done_before = {}
+  for page in (1..10)
+    function reached = 'modules/notifications/queries/deliveries/search', recipient_id: null, recipient_ids: batch_user_ids, emails: batch_emails, email: null, trigger_key: null, campaign_id: campaign.id, delivery_status: null, sort_order: null, page: page, limit: 500
+    for row in reached.results
+      assign who = row.recipient_id | default: row.email
+      assign seen = who | append: ':' | append: row.channel
+      assign done_before[seen] = true
+    endfor
+    unless reached.has_next_page
+      break
+    endunless
+  endfor
+
+  if by_address
+    assign people = []
+    for recipient in batch.recipients
+      assign person = { "user_id": null, "email": recipient.email, "name": recipient.first_name, "full_name": recipient.full_name }
+      assign people << person
+    endfor
+  else
+    function people = 'modules/notifications/queries/people/search', user_ids: batch.user_ids, emails: null
+  endif
+  function targets = 'modules/notifications/helpers/campaigns/channels_for', people: people, campaign: campaign, settings: settings, definitions: definitions
+  assign email_allowed = true
+  if settings.postal_address == blank and settings.sendgrid_sandbox != true
+    assign email_allowed = false
+  endif
+
+  assign counts = { "in_app": 0, "push": 0, "email": 0, "failed": 0 }
+  assign emails = []
+  for target in targets
+    assign person = target.person
+    assign notification_id = null
+    for channel in target.channels
+      assign who = person.user_id | default: person.email
+      assign seen = who | append: ':' | append: channel
+      if done_before[seen]
+        continue
+      endif
+      assign base = { "campaign_id": campaign.id, "notification_group": settings.campaign_group, "channel": channel, "recipient_id": person.user_id, "email": person.email }
+      case channel
+        when 'in_app'
+          assign recipient = { "first_name": person.name, "full_name": person.full_name, "email": person.email, "unsubscribe_url": null }
+          function rendered = 'modules/notifications/helpers/campaigns/render', campaign: campaign, recipient: recipient, settings: settings
+          assign args = { "recipient_id": person.user_id, "notification_type": "campaign", "notification_group": settings.campaign_group, "title": rendered.in_app.title, "body": rendered.in_app.body, "body_html": rendered.in_app.body_html, "url": rendered.in_app.url, "record_type": "campaign", "record_id": campaign.id, "actor_id": campaign.created_by }
+          function notification = 'modules/core/commands/execute', mutation_name: 'modules/notifications/notifications/create', object: args, selection: 'record'
+          assign notification_id = notification.id
+          function _ = 'modules/notifications/commands/announce', user_id: person.user_id, notification: notification, channel_name: settings.websocket_channel
+          assign entry = base | hash_merge: delivery_status: 'stored', provider_id: notification.id, notification_id: notification.id
+          function _ = 'modules/notifications/commands/deliveries/log', object: entry
+          assign counts.in_app = counts.in_app | plus: 1
+        when 'push'
+          assign recipient = { "first_name": person.name, "full_name": person.full_name, "email": person.email, "unsubscribe_url": null }
+          function rendered = 'modules/notifications/helpers/campaigns/render', campaign: campaign, recipient: recipient, settings: settings
+          assign tag = 'campaign:' | append: campaign.id
+          assign push_payload = { "title": rendered.push.title, "body": rendered.push.body, "url": rendered.push.url, "tag": tag, "notification_id": notification_id }
+          assign push_user_ids = []
+          assign push_user_ids << person.user_id
+          function pushed = 'modules/push_notifications/commands/notifications/broadcast', user_ids: push_user_ids, payload: push_payload, ttl: null, urgency: null
+          assign devices = pushed.queued | append: ''
+          assign entry = base | hash_merge: delivery_status: 'queued', provider_id: devices, notification_id: notification_id
+          function _ = 'modules/notifications/commands/deliveries/log', object: entry
+          assign counts.push = counts.push | plus: 1
+        when 'email'
+          if email_allowed
+            assign entry = base | hash_merge: delivery_status: 'queued', notification_id: notification_id
+            function delivery = 'modules/notifications/commands/deliveries/log', object: entry
+            assign pending = { "person": person, "delivery_id": delivery.id }
+            assign emails << pending
+          else
+            assign entry = base | hash_merge: delivery_status: 'failed', error: 'No postal address set'
+            function _ = 'modules/notifications/commands/deliveries/log', object: entry
+            assign counts.failed = counts.failed | plus: 1
+          endif
+      endcase
+    endfor
+  endfor
+
+  if emails.size > 0
+    assign tokens = { "first_name": "%recipient_first_name%", "full_name": "%recipient_full_name%", "email": "%recipient_email%", "unsubscribe_url": "%unsubscribe_url%" }
+    function rendered = 'modules/notifications/helpers/campaigns/render', campaign: campaign, recipient: tokens, settings: settings
+    assign personalizations = []
+    for pending in emails
+      function unsubscribe_url = 'modules/notifications/helpers/campaigns/unsubscribe_url', user_id: pending.person.user_id, email: pending.person.email, settings: settings, signature: null, verify: false
+      assign safe_first_name = pending.person.name | escape | default: ''
+      assign safe_full_name = pending.person.full_name | escape | default: ''
+      assign safe_email = pending.person.email | escape
+      assign substitutions = { "%recipient_first_name%": safe_first_name, "%recipient_full_name%": safe_full_name, "%recipient_email%": safe_email, "%unsubscribe_url%": unsubscribe_url }
+      assign custom_args = { "delivery_id": pending.delivery_id, "campaign_id": campaign.id, "site": settings.base_url }
+      assign personalization = { "to_email": pending.person.email, "to_name": pending.person.full_name, "substitutions": substitutions, "unsubscribe_url": unsubscribe_url, "custom_args": custom_args }
+      assign personalizations << personalization
+    endfor
+    assign message = { "from": settings.campaign_from, "from_name": null, "subject": rendered.email.subject, "html": rendered.email.html, "text": rendered.email.text, "personalizations": personalizations, "sandbox": settings.sendgrid_sandbox, "category": "campaign", "tracking": true }
+    function sent = 'modules/notifications/commands/email/sendgrid', object: message
+
+    assign sent_at = 'now' | strftime: '%Y-%m-%dT%H:%M:%SZ', 'UTC'
+    assign error = sent.errors | join: '; ' | default: null
+    for pending in emails
+      if sent.valid
+        assign changes = { "id": pending.delivery_id, "delivery_status": "sent", "error": null, "provider_id": sent.message_id, "sent_at": sent_at }
+        assign counts.email = counts.email | plus: 1
+      else
+        assign changes = { "id": pending.delivery_id, "delivery_status": "failed", "error": error, "provider_id": null, "sent_at": null }
+        assign counts.failed = counts.failed | plus: 1
+      endif
+      function _ = 'modules/core/commands/execute', mutation_name: 'modules/notifications/deliveries/update', object: changes, selection: 'record'
+    endfor
+  endif
+
+  assign finished = { "id": batch.id, "batch_state": "done" }
+  function _ = 'modules/core/commands/execute', mutation_name: 'modules/notifications/campaign_batches/update', object: finished, selection: 'record'
+  function pending_batches = 'modules/notifications/queries/campaign_batches/search', id: null, campaign_id: campaign.id, batch_state: 'pending'
+  if pending_batches.total_entries == 0
+    assign sent_at = 'now' | strftime: '%Y-%m-%dT%H:%M:%SZ', 'UTC'
+    assign done = { "id": campaign.id, "campaign_state": "sent", "send_at": campaign.send_at, "time_zone": campaign.time_zone, "schedule_token": campaign.schedule_token, "sent_at": sent_at, "updated_by": campaign.updated_by }
+    function _ = 'modules/core/commands/execute', mutation_name: 'modules/notifications/campaigns/update_state', object: done, selection: 'record'
+  endif
+
+  return counts
+%}

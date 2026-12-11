@@ -1,0 +1,31 @@
+# Admin templates, optionally of one trigger, channel and locale; see modules/notifications/queries/templates/search
+query ($trigger_key: String, $channel: String, $locale: String, $page: Int = 1, $limit: Int = 500) {
+  records(
+    page: $page
+    per_page: $limit
+    filter: {
+      table: { value: "modules/notifications/notification_template" }
+      properties: [
+        { name: "trigger_key", value: $trigger_key }
+        { name: "channel", value: $channel }
+        { name: "locale", value: $locale }
+      ]
+    }
+    sort: [{ id: { order: ASC } }]
+  ) {
+    total_entries
+    has_next_page
+    results {
+      id
+      updated_at
+      trigger_key: property(name: "trigger_key")
+      channel: property(name: "channel")
+      locale: property(name: "locale")
+      title: property(name: "title")
+      body: property(name: "body")
+      heading: property(name: "heading")
+      button: property(name: "button")
+      updated_by: property(name: "updated_by")
+    }
+  }
+}

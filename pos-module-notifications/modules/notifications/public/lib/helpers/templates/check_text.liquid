@@ -1,0 +1,97 @@
+{% doc %}
+  Checks one text an admin saves: its placeholders (`{{ path }}`,
+  `{{ path | default: "text" }}`) outside `variables` are `unknown`, the
+  optional ones without a default fallback are `no_fallback`. An HTML text
+  is sanitized with the allowlist, its placeholders kept (they are swapped
+  for a link during sanitizing, so `href="{{ url }}"` stays), and
+  `removed` lists the elements and attributes sanitizing took out; a plain
+  text loses its tags. Returns `{ value, unknown, no_fallback, removed: {
+  elements, attributes }, changed }`; value is what to store.
+
+  @param {string} [text] - The text
+  @param {string} format - html or text
+  @param {object} [allowlist] - sanitize options, for html
+  @param {string[]} variables - The paths it may use
+  @param {string[]} optional - Those of them that may be empty
+
+  @example
+  {% function checked = 'modules/notifications/helpers/templates/check_text', text: object.body, format: 'html', allowlist: settings.allowlists.email, variables: variables, optional: optional %}
+{% enddoc %}
+{% liquid
+  assign source = text | append: ''
+  assign unknown = []
+  assign no_fallback = []
+  assign removed_elements = []
+  assign removed_attributes = []
+  assign changed = false
+
+  assign pattern = '(\{\{\s*([A-Za-z0-9_.]+)\s*(?:\|\s*default:\s*"([^"]*)"\s*)?\}\})'
+  assign matches = source | regex_matches: pattern
+  assign tokens = {}
+  assign restore = {}
+  for match in matches
+    assign path = match[1]
+    unless variables contains path
+      assign unknown << path
+    endunless
+    if optional contains path and match[2] == blank
+      assign no_fallback << path
+    endif
+    assign token = 'https://example.com/__placeholder_' | append: forloop.index | append: '__'
+    assign tokens[match[0]] = token
+    assign restore[token] = match[0]
+  endfor
+
+  if format == 'html'
+    assign sample = source
+    if matches.size > 0
+      assign sample = source | replace_regex: pattern, tokens
+    endif
+    assign clean = sample | sanitize: allowlist
+    if clean != sample
+      assign changed = true
+      assign element_pattern = '<([a-zA-Z][a-zA-Z0-9]*)'
+      assign attribute_pattern = '\s([a-zA-Z][a-zA-Z0-9_:-]*)\s*=\s*"'
+      assign kept = []
+      assign found = clean | regex_matches: element_pattern
+      for m in found
+        assign name = m[0] | downcase
+        assign kept << name
+      endfor
+      assign found = sample | regex_matches: element_pattern
+      for m in found
+        assign name = m[0] | downcase
+        unless kept contains name
+          assign removed_elements << name
+        endunless
+      endfor
+      assign kept = []
+      assign found = clean | regex_matches: attribute_pattern
+      for m in found
+        assign name = m[0] | downcase
+        assign kept << name
+      endfor
+      assign found = sample | regex_matches: attribute_pattern
+      for m in found
+        assign name = m[0] | downcase
+        unless kept contains name
+          assign removed_attributes << name
+        endunless
+      endfor
+    endif
+    assign value = clean
+    if restore != empty
+      assign value = clean | replace_regex: 'https://example\.com/__placeholder_\d+__', restore
+    endif
+  else
+    assign value = source | strip_html | strip
+  endif
+
+  assign unknown = unknown | uniq
+  assign no_fallback = no_fallback | uniq
+  assign removed_elements = removed_elements | uniq
+  assign removed_attributes = removed_attributes | uniq
+  assign removed = { "elements": removed_elements, "attributes": removed_attributes }
+  assign checked = { "value": value, "unknown": unknown, "no_fallback": no_fallback, "removed": removed, "changed": changed }
+  return checked
+%}

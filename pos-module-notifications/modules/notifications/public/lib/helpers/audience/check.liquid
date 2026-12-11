@@ -1,0 +1,93 @@
+{% doc %}
+  Checks a campaign audience filter: `{ all: [conditions] }` (a user must
+  match every condition) or `{ any: [conditions] }` (a user must match at
+  least one). A condition is a field the application registers
+  (app/lib/notifications/audience/<field>.liquid), a record condition on
+  any table of the instance, or a group `{ type: group, match: all | any,
+  conditions }` of them, nested at most two levels
+  (modules/notifications/helpers/audience/check_conditions). A filter
+  without conditions is refused. Or an imported list `{ list: { mode,
+  file_name, rows, total_rows, skipped_count, skipped } }`
+  (helpers/audience/parse_list): mode users or emails, 1 to 10,000 rows,
+  each row kept as `{ email (lowercase), first_name, full_name, user_id
+  }` (a row with only the older `name` gets it as both). Returns `{
+  valid, errors: [messages], filter }` with the filter normalized.
+
+  @param {object} filter - The filter
+  @param {object} definitions - modules/notifications/helpers/definitions
+
+  @example
+  {% function checked = 'modules/notifications/helpers/audience/check', filter: object.audience, definitions: definitions %}
+{% enddoc %}
+{% liquid
+  assign none = []
+  if filter.list != blank
+    assign errors = []
+    assign modes = ["users", "emails"]
+    unless modes contains filter.list.mode
+      assign errors << 'Choose how the list is used: matched to users or as it is.'
+    endunless
+    assign given_rows = filter.list.rows | default: none
+    if given_rows.size == 0
+      assign errors << 'The list has no rows.'
+    elsif given_rows.size > 10000
+      assign errors << 'A list can have at most 10,000 rows.'
+    endif
+    assign rows = []
+    if errors.size == 0
+      for given in given_rows
+        assign email = given.email | append: '' | strip | downcase | default: null
+        assign user_id = given.user_id | append: '' | strip | default: null
+        if filter.list.mode == 'emails'
+          assign user_id = null
+        endif
+        if email == blank and user_id == blank
+          continue
+        endif
+        assign old_name = given.name | append: '' | strip
+        assign first_name = given.first_name | append: '' | strip | default: old_name | default: null
+        assign full_name = given.full_name | append: '' | strip | default: old_name | default: first_name | default: null
+        assign row = { "email": email, "first_name": first_name, "full_name": full_name, "user_id": user_id }
+        assign rows << row
+      endfor
+      if rows.size == 0
+        assign errors << 'The list has no rows.'
+      endif
+    endif
+    assign valid = false
+    if errors.size == 0
+      assign valid = true
+    endif
+    assign skipped = filter.list.skipped | default: none
+    assign skipped_count = filter.list.skipped_count | plus: 0
+    assign total_rows = filter.list.total_rows | default: rows.size | plus: 0
+    assign file_name = filter.list.file_name | append: '' | strip | default: null
+    assign list = { "mode": filter.list.mode, "file_name": file_name, "rows": rows, "total_rows": total_rows, "skipped_count": skipped_count, "skipped": skipped }
+    assign normalized_filter = { "list": list }
+    assign result = { "valid": valid, "errors": errors, "filter": normalized_filter }
+    return result
+  endif
+
+  assign match = 'all'
+  assign conditions = filter.all
+  if filter.all == blank and filter.any != blank
+    assign match = 'any'
+    assign conditions = filter.any
+  endif
+  assign conditions = conditions | default: none
+
+  function checked = 'modules/notifications/helpers/audience/check_conditions', conditions: conditions, definitions: definitions, tables: null, depth: 1
+  assign errors = checked.errors
+  if checked.conditions.size == 0 and errors.size == 0
+    assign errors = ["Choose who gets the campaign."]
+  endif
+
+  assign valid = false
+  if errors.size == 0
+    assign valid = true
+  endif
+  assign normalized_filter = {}
+  assign normalized_filter[match] = checked.conditions
+  assign result = { "valid": valid, "errors": errors, "filter": normalized_filter }
+  return result
+%}

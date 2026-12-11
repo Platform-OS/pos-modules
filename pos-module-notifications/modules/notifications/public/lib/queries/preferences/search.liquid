@@ -1,0 +1,18 @@
+{% doc %}
+  The notification preferences of the given users, at most 500: `{ results
+  }`, each `{ id, user_id, channels, digest }`. Users who have not chosen
+  anything have no entry.
+
+  @param {string[]} user_ids - The users
+
+  @example
+  {% function preferences = 'modules/notifications/queries/preferences/search', user_ids: user_ids %}
+{% enddoc %}
+{% liquid
+  if user_ids == blank
+    assign none_found = { "results": [] }
+    return none_found
+  endif
+  graphql r = 'modules/notifications/preferences/search_many', user_ids: user_ids, limit: 500
+  return r.records
+%}

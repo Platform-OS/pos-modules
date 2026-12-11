@@ -1,0 +1,96 @@
+{% doc %}
+  The rule to save: the trigger and channel looked up, enabled read as a
+  boolean, the resolvers as a list, which of them the trigger does not list
+  and which of its required ones are missing, the admin's rule for the
+  trigger and channel (to update) and what it held before.
+
+  @param {object} object - `{ trigger_key, channel, enabled, resolvers }`
+  @param {string} [user_id] - Who saves it
+  @param {object} definitions - modules/notifications/helpers/definitions
+{% enddoc %}
+{% liquid
+  function settings = 'modules/notifications/helpers/settings'
+  assign none = []
+  assign trigger_key = object.trigger_key | append: '' | strip
+  assign channel = object.channel | append: '' | strip
+  assign trigger = definitions.triggers[trigger_key]
+
+  assign known_trigger = false
+  if trigger != blank
+    assign known_trigger = true
+  endif
+  assign known_channel = false
+  if settings.channels contains channel
+    assign known_channel = true
+  endif
+
+  assign enabled = null
+  if object.enabled == true or object.enabled == 'true'
+    assign enabled = true
+  elsif object.enabled == false or object.enabled == 'false'
+    assign enabled = false
+  endif
+
+  assign given = object.resolvers | default: none
+  assign shape = given | json | slice: 0, 1
+  if shape != '['
+    assign given = given | append: '' | split: ','
+  endif
+  assign resolvers = []
+  for name in given
+    assign name = name | append: '' | strip
+    if name != blank
+      assign resolvers << name
+    endif
+  endfor
+  assign resolvers = resolvers | uniq
+
+  assign listed = trigger.metadata.recipients | default: none
+  assign required = trigger.metadata.required[channel] | default: none
+  assign unknown = []
+  for name in resolvers
+    unless listed contains name
+      assign unknown << name
+    endunless
+  endfor
+  assign missing_required = []
+  if enabled
+    for name in required
+      unless resolvers contains name
+        assign missing_required << name
+      endunless
+    endfor
+  endif
+  assign off_but_required = false
+  if enabled == false and required.size > 0
+    assign off_but_required = true
+  endif
+
+  assign existing = null
+  if known_trigger and known_channel
+    function rows = 'modules/notifications/queries/rules/search', trigger_key: trigger_key, channel: channel
+    assign existing = rows.first
+  endif
+  assign before = null
+  if existing != blank
+    assign before = { "enabled": existing.enabled, "resolvers": existing.resolvers }
+  endif
+
+  assign updated_by = user_id | append: '' | strip | default: null
+  assign object = {
+    "id": existing.id,
+    "trigger_key": trigger_key,
+    "channel": channel,
+    "enabled": enabled,
+    "resolvers": resolvers,
+    "updated_by": updated_by,
+    "known_trigger": known_trigger,
+    "known_channel": known_channel,
+    "unknown": unknown,
+    "missing_required": missing_required,
+    "off_but_required": off_but_required,
+    "before": before
+  }
+
+  return object
+%}

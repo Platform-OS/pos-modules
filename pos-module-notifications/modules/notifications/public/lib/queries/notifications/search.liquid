@@ -1,0 +1,33 @@
+{% doc %}
+  A user's in-app notifications, newest first, `{ results, total_entries,
+  total_pages, has_next_page, has_previous_page }`; null without a recipient.
+
+  @param {string} recipient_id - The user
+  @param {boolean} [unread] - true: unread only
+  @param {number} [page] - Defaults to 1
+  @param {number} [limit] - Per page, defaults to 20, at most 100
+
+  @example
+  {% function unread = 'modules/notifications/queries/notifications/search', recipient_id: user_id, unread: true, page: 1, limit: 1 %}
+{% enddoc %}
+{% liquid
+  assign recipient_id = recipient_id | append: '' | strip
+  if recipient_id == blank
+    return null
+  endif
+
+  assign page = page | to_positive_integer: 1
+  assign limit = limit | to_positive_integer: 20
+  if limit > 100
+    assign limit = 100
+  endif
+
+  assign read = null
+  if unread == true or unread == 'true'
+    assign read = false
+  endif
+
+  graphql r = 'modules/notifications/notifications/search', page: page, limit: limit, recipient_id: recipient_id, read: read
+
+  return r.records
+%}

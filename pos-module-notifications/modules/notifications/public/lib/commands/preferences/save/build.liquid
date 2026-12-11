@@ -1,0 +1,99 @@
+{% doc %}
+  The saved choices with the new ones merged in; the entries that are not a
+  group with a file and a configurable channel with a true or false value
+  go to `invalid`, the ones the group locks on to `locked`. Digest choices
+  are merged the same way: a group with a file set to true or false.
+
+  @param {object} object - The params, see modules/notifications/commands/preferences/save
+  @param {object} [preference] - The saved choices
+  @param {string} [user_id] - The user; check refuses a blank one
+  @param {object} [definitions] - modules/notifications/helpers/definitions; loaded when blank
+{% enddoc %}
+{% liquid
+  if definitions == blank
+    function definitions = 'modules/notifications/helpers/definitions'
+  endif
+  function settings = 'modules/notifications/helpers/settings'
+  function locks = 'modules/notifications/helpers/preferences/locks', definitions: definitions
+
+  assign channels = preference.channels
+  if channels == blank
+    assign channels = {}
+  endif
+  assign digest = preference.digest
+  if digest == blank
+    assign digest = {}
+  endif
+
+  assign invalid = []
+  assign locked = []
+  for group_pair in object.channels
+    assign key = group_pair[0]
+    if definitions.groups[key] == blank
+      assign invalid << key
+      continue
+    endif
+
+    assign current = channels[key]
+    if current == blank
+      assign current = {}
+    endif
+    for channel_pair in group_pair[1]
+      assign channel = channel_pair[0]
+      assign entry = key | append: '.' | append: channel
+      assign configurable = false
+      if channel != 'in_app' and settings.channels contains channel
+        assign configurable = true
+      endif
+      unless configurable
+        assign invalid << entry
+        continue
+      endunless
+      if locks[key][channel].locked
+        assign locked << entry
+        continue
+      endif
+
+      assign value = channel_pair[1]
+      if value == true or value == 'true'
+        assign current[channel] = true
+      elsif value == false or value == 'false'
+        assign current[channel] = false
+      else
+        assign invalid << entry
+      endif
+    endfor
+    assign channels[key] = current
+  endfor
+
+  for group_pair in object.digest
+    assign key = group_pair[0]
+    assign entry = key | append: '.digest'
+    if definitions.groups[key] == blank
+      assign invalid << entry
+      continue
+    endif
+    assign value = group_pair[1]
+    if value == true or value == 'true'
+      assign digest[key] = true
+    elsif value == false or value == 'false'
+      assign digest[key] = false
+    else
+      assign invalid << entry
+    endif
+  endfor
+
+  assign given = object.channels | default: object.digest
+  assign owner_id = user_id | append: '' | strip | default: null
+  assign object = {
+    "id": preference.id,
+    "user_id": owner_id,
+    "channels": channels,
+    "digest": digest,
+    "given": given,
+    "invalid": invalid,
+    "locked": locked
+  }
+
+  return object
+%}

@@ -1,0 +1,28 @@
+---
+slug: api/notifications/v1/push_subscriptions
+format: json
+layout: ''
+---
+{% doc %}
+  The current user's push devices and the key the browser subscribes with:
+  `{ vapid_public_key, subscriptions: [{ id, endpoint, browser, created_at }] }`
+  under `model`, active subscriptions only, without their keys. Every
+  signed-in user (notification_preferences.manage); a guest gets 401.
+{% enddoc %}
+{% liquid
+  function current_profile = 'modules/user/helpers/current_profile'
+  # platformos-check-disable DeprecatedTag
+  include 'modules/user/helpers/can_do_or_unauthorized', requester: current_profile, do: 'notification_preferences.manage', entity: null, access_callback: null, forbidden_partial: 'modules/notifications/api/forbidden', anonymous_return_to: null, redirect_anonymous_to_login: null
+  # platformos-check-enable DeprecatedTag
+
+  function devices = 'modules/push_notifications/queries/subscriptions/search', user_id: current_profile.user.id, user_ids: null, active: true, limit: 100, page: 1
+  assign subscriptions = []
+  for device in devices.results
+    assign subscription = { "id": device.id, "endpoint": device.endpoint, "browser": device.browser, "created_at": device.created_at }
+    assign subscriptions << subscription
+  endfor
+  assign vapid_public_key = context.constants['modules/push_notifications/VAPID_PUBLIC_KEY']
+  assign object = { "vapid_public_key": vapid_public_key, "subscriptions": subscriptions }
+
+  render 'modules/notifications/api/response', object: object, key: null
+%}

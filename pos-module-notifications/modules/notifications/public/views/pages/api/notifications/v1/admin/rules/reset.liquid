@@ -1,0 +1,31 @@
+---
+slug: api/notifications/v1/admin/rules/reset
+method: post
+format: json
+layout: ''
+---
+{% doc %}
+  Resets a trigger's rule for one channel to its default_rules:
+  rule[trigger_key, channel] (modules/notifications/commands/rules/reset).
+  Responds with `{ id }` under `model`, 400 when there is no admin rule to
+  reset. Superadmins only (notifications.manage); a guest gets 401, anybody
+  else and an invalid CSRF token 403.
+{% enddoc %}
+{% liquid
+  unless context.csrf_request_valid
+    response_status 403
+    assign response = { "errors": { "base": ["Your session has expired. Reload the page and try again."] } }
+    echo response | json
+    break
+  endunless
+
+  function current_profile = 'modules/user/helpers/current_profile'
+  # platformos-check-disable DeprecatedTag
+  include 'modules/user/helpers/can_do_or_unauthorized', requester: current_profile, do: 'notifications.manage', entity: null, access_callback: null, forbidden_partial: 'modules/notifications/api/forbidden', anonymous_return_to: null, redirect_anonymous_to_login: null
+  # platformos-check-enable DeprecatedTag
+
+  assign rule = context.params.rule
+  function object = 'modules/notifications/commands/rules/reset', trigger_key: rule.trigger_key, channel: rule.channel, user_id: current_profile.user.id
+
+  render 'modules/notifications/api/response', object: object, key: null
+%}

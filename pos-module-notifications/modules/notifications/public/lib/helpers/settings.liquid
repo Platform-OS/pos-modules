@@ -1,0 +1,106 @@
+{% doc %}
+  The notifications module's settings: these defaults, with the metadata of
+  app/lib/notifications/settings.liquid merged over them (allowlists and
+  group_defaults per key), then what that file's body returns (for values
+  the application keeps in its own data, e.g. its time zone):
+    - `default_locale` - templates fall back to it (en)
+    - `channels` - in delivery order (in_app, email, push, sms)
+    - `group_defaults` - per configurable channel, for groups without a file
+    - `from` - the email sender (the user module's from_email)
+    - `email_layout` - layout of notification emails (core's mailer when blank)
+    - `email_partial` - body partial of notification emails
+    - `base_url` - prefix of relative links in emails (https://<host>)
+    - `websocket_channel` - channel of the live inbox announcement (updates)
+    - `purge_after_days` - read notifications are deleted after this many days (90)
+    - `allowlists` - sanitize options per HTML field: `email`, `in_app`
+    - `time_zone` - recipients' time zone when the recipient has none (UTC)
+    - `quiet_hours` - `{ start, end }` on the recipient's clock: push is held until they end (21:00-08:00); null for none
+    - `campaign_group` - the preference group campaigns go to (campaigns); users switch its channels off
+    - `campaign_channels` - the channels a campaign can use (in_app, email, push)
+    - `campaign_batch_size` - recipients per sending job (250; the instance runs 2 jobs at once, measured in TASK-70.6)
+    - `sendgrid_sandbox` - SendGrid checks campaign email without delivering it (false)
+    - `campaign_from` - campaign email sender (constant modules/notifications/CAMPAIGN_FROM, else `from`)
+    - `postal_address` - the sender's postal address in campaign email footers (constant modules/notifications/POSTAL_ADDRESS); campaign email is refused without it unless sandboxed
+    - `audience_llm` - the language model that turns a sentence into a campaign audience: anthropic (constant modules/notifications/ANTHROPIC_API_KEY) or openai (pos-module-openai, constant modules/openai/OPENAI_SECRET_TOKEN); the app's choice when its key is set, else whichever key is set, Anthropic first; null hides the feature
+
+  @example
+  {% function settings = 'modules/notifications/helpers/settings' %}
+{% enddoc %}
+{% liquid
+  assign from_email = 'modules/user/emails.from_email' | t: default: 'noreply@platformos.com'
+  assign base_url = 'https://' | append: context.location.host
+
+  assign email_allowlist = {
+    "elements": ["p", "br", "strong", "b", "em", "i", "u", "a", "ul", "ol", "li", "h1", "h2", "h3", "blockquote", "img", "table", "tr", "td"],
+    "attributes": {
+      "a": ["href", "class"],
+      "img": ["src", "alt", "width", "height"],
+      "table": ["class"],
+      "td": ["class", "align"],
+      "p": ["class"],
+      "h1": ["class"]
+    },
+    "protocols": {
+      "a": { "href": ["http", "https", "mailto"] },
+      "img": { "src": ["https"] }
+    }
+  }
+  assign in_app_allowlist = {
+    "elements": ["p", "br", "strong", "em", "a", "ul", "ol", "li"],
+    "attributes": { "a": ["href"] },
+    "protocols": { "a": { "href": ["http", "https", "mailto"] } }
+  }
+
+  assign settings = {
+    "default_locale": "en",
+    "channels": ["in_app", "email", "push", "sms"],
+    "group_defaults": { "email": true, "push": true, "sms": false },
+    "from": from_email,
+    "email_layout": null,
+    "email_partial": "modules/notifications/emails/notification",
+    "base_url": base_url,
+    "websocket_channel": "updates",
+    "purge_after_days": 90,
+    "allowlists": { "email": email_allowlist, "in_app": in_app_allowlist },
+    "time_zone": "UTC",
+    "quiet_hours": { "start": "21:00", "end": "08:00" },
+    "campaign_group": "campaigns",
+    "campaign_channels": ["in_app", "email", "push"],
+    "campaign_batch_size": 250,
+    "sendgrid_sandbox": false
+  }
+
+  function app_file = 'modules/notifications/queries/settings/find'
+  if app_file != blank
+    assign app_settings = app_file.metadata
+    if app_settings != blank
+      assign allowlists = settings.allowlists | hash_merge: app_settings.allowlists
+      assign group_defaults = settings.group_defaults | hash_merge: app_settings.group_defaults
+      assign settings = settings | hash_merge: app_settings
+      assign settings.allowlists = allowlists
+      assign settings.group_defaults = group_defaults
+    endif
+    function dynamic = app_file.path
+    if dynamic != blank
+      assign settings = settings | hash_merge: dynamic
+    endif
+  endif
+
+  assign campaign_from = context.constants['modules/notifications/CAMPAIGN_FROM'] | default: settings.from
+  assign settings.campaign_from = campaign_from
+  assign postal_address = context.constants['modules/notifications/POSTAL_ADDRESS'] | default: null
+  assign settings.postal_address = postal_address
+
+  assign llms = []
+  if context.constants['modules/notifications/ANTHROPIC_API_KEY'] != blank
+    assign llms << 'anthropic'
+  endif
+  if context.constants['modules/openai/OPENAI_SECRET_TOKEN'] != blank
+    assign llms << 'openai'
+  endif
+  unless llms contains settings.audience_llm
+    assign settings.audience_llm = llms.first | default: null
+  endunless
+
+  return settings
+%}

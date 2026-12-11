@@ -1,0 +1,35 @@
+---
+slug: notifications/admin/triggers/:key
+layout: modules/notifications/admin
+---
+{% doc %}
+  The admin's page of one trigger (modules/notifications/admin/trigger): its
+  rules and its text for locale (default settings.default_locale) and
+  channel (default in_app). 404 for an unknown trigger. Superadmins only
+  (notifications.manage); a guest is sent to sign in.
+{% enddoc %}
+{% liquid
+  function current_profile = 'modules/user/helpers/current_profile'
+  # platformos-check-disable DeprecatedTag
+  include 'modules/user/helpers/can_do_or_unauthorized', requester: current_profile, do: 'notifications.manage', entity: null, access_callback: null, forbidden_partial: null, anonymous_return_to: context.location.href, redirect_anonymous_to_login: true
+  # platformos-check-enable DeprecatedTag
+
+  function definitions = 'modules/notifications/helpers/definitions'
+  function settings = 'modules/notifications/helpers/settings'
+  function trigger = 'modules/notifications/helpers/admin/trigger', key: context.params.key, definitions: definitions, settings: settings
+  if trigger == blank
+    response_status 404
+    echo 'modules/notifications/ui.admin.not_found' | t
+    break
+  endif
+
+  assign locale = trigger.default_locale
+  if trigger.locales contains context.params.locale
+    assign locale = context.params.locale
+  endif
+  assign channel = 'in_app'
+  if trigger.channels contains context.params.channel
+    assign channel = context.params.channel
+  endif
+%}
+{% render 'modules/notifications/admin/trigger', trigger: trigger, locale: locale, channel: channel, draft: null, preview: null, message: null, notes: null, errors: null %}

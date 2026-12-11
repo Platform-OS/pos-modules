@@ -1,0 +1,35 @@
+---
+slug: api/notifications/v1/inbox/:id/read
+method: put
+format: json
+layout: ''
+---
+{% doc %}
+  Marks one of the current user's notifications read
+  (modules/notifications/commands/notifications/mark_read). Only its
+  recipient (modules/notifications/helpers/notifications/can_manage); anyone
+  else gets 403, a guest 401, an invalid CSRF token 403. Responds with the
+  notification under `model`; 404 for an unknown one.
+{% enddoc %}
+{% liquid
+  unless context.csrf_request_valid
+    response_status 403
+    assign response = { "errors": { "base": ["Your session has expired. Reload the page and try again."] } }
+    echo response | json
+    break
+  endunless
+
+  function current_profile = 'modules/user/helpers/current_profile'
+  function notification = 'modules/notifications/queries/notifications/find', id: context.params.id
+  if notification == blank
+    render 'modules/notifications/api/response', object: notification, key: null
+    break
+  endif
+
+  # platformos-check-disable DeprecatedTag
+  include 'modules/user/helpers/can_do_or_unauthorized', requester: current_profile, do: 'notifications.view_own', entity: notification, access_callback: 'modules/notifications/helpers/notifications/can_manage', forbidden_partial: 'modules/notifications/api/forbidden', anonymous_return_to: null, redirect_anonymous_to_login: null
+  # platformos-check-enable DeprecatedTag
+
+  function object = 'modules/notifications/commands/notifications/mark_read', notification: notification
+  render 'modules/notifications/api/response', object: object, key: null
+%}

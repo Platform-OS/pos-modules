@@ -1,0 +1,41 @@
+{% doc %}
+  How many minutes push has to wait because of quiet hours: 0 outside them,
+  else the minutes until they end, on the clock of the time zone. Quiet
+  hours may run over midnight (21:00 to 08:00).
+
+  @param {string} time_zone - An IANA time zone, e.g. America/New_York
+  @param {object} [quiet_hours] - `{ start: "21:00", end: "08:00" }` (settings.quiet_hours); blank for none
+  @param {string} [now] - The time to check, default now
+
+  @example
+  {% function wait = 'modules/notifications/helpers/quiet_hours', time_zone: settings.time_zone, quiet_hours: settings.quiet_hours, now: null %}
+{% enddoc %}
+{% liquid
+  if quiet_hours.start == blank or quiet_hours.end == blank
+    return 0
+  endif
+
+  assign at = now | default: 'now'
+  assign clock = at | strftime: '%H:%M', time_zone
+  assign parts = clock | split: ':'
+  assign current = parts[0] | times: 60 | plus: parts[1]
+  assign parts = quiet_hours.start | split: ':'
+  assign start = parts[0] | times: 60 | plus: parts[1]
+  assign parts = quiet_hours.end | split: ':'
+  assign finish = parts[0] | times: 60 | plus: parts[1]
+
+  assign quiet = false
+  if start > finish
+    if current >= start or current < finish
+      assign quiet = true
+    endif
+  elsif current >= start and current < finish
+    assign quiet = true
+  endif
+  unless quiet
+    return 0
+  endunless
+
+  assign wait = finish | minus: current | plus: 1440 | modulo: 1440
+  return wait
+%}

@@ -1,0 +1,32 @@
+{% doc %}
+  How a campaign's emails did, each email counted once whatever its latest
+  status: `{ sent, delivered, opened, clicked }`. sent: handed to SendGrid
+  (every status after queued but failed); delivered: SendGrid reported it
+  delivered, or later opened, clicked, unsubscribed or complained about;
+  opened and clicked: opened_at and clicked_at are set
+  (commands/sendgrid/events), or for emails from before those were kept,
+  the status opened or clicked.
+
+  @param {string} campaign_id - The campaign
+  @param {object} totals - Its deliveries per status (helpers/campaigns/totals)
+
+  @example
+  {% function email_funnel = 'modules/notifications/helpers/campaigns/email_funnel', campaign_id: campaign.id, totals: totals %}
+{% enddoc %}
+{% liquid
+  assign delivered = 0
+  assign after_delivery = ["delivered", "opened", "clicked", "unsubscribed", "complained"]
+  for status in after_delivery
+    assign delivered = delivered | plus: totals[status]
+  endfor
+  assign sent = delivered | plus: totals.sent | plus: totals.bounced
+
+  function found = 'modules/notifications/queries/deliveries/search', ids: null, recipient_id: null, recipient_ids: null, email: null, trigger_key: null, campaign_id: campaign_id, delivery_status: null, opened: true, clicked: null, sort_order: null, page: 1, limit: 1
+  assign by_status = totals.opened | plus: totals.clicked
+  assign opened = found.total_entries | at_least: by_status
+  function found = 'modules/notifications/queries/deliveries/search', ids: null, recipient_id: null, recipient_ids: null, email: null, trigger_key: null, campaign_id: campaign_id, delivery_status: null, opened: null, clicked: true, sort_order: null, page: 1, limit: 1
+  assign clicked = found.total_entries | at_least: totals.clicked
+
+  assign funnel = { "sent": sent, "delivered": delivered, "opened": opened, "clicked": clicked }
+  return funnel
+%}

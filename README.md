@@ -127,6 +127,22 @@ Features:
 
 ---
 
+### [pos-module-notifications](./pos-module-notifications) ![v0.1.0](https://img.shields.io/badge/version-0.1.0-blue)
+
+Application notifications delivered in-app, by email and by push, defined by the application in files and fired by calling the trigger file.
+
+Features:
+- Triggers with typed `{% doc %}` params, recipient resolvers, groups and default texts, all as files
+- Per-user channel choices per group, required channels, quiet hours and a daily digest
+- Admin panel and JSON API: texts with preview and test send, rules per channel, change log, export/import, delivery log
+- Campaigns through SendGrid: audiences from fields, data conditions, a described sentence or a CSV list; scheduling, unsubscribe and suppression, open and click results
+
+**Dependencies**: core, common-styling, user, push_notifications (openai optional)
+
+**Links**: [README](./pos-module-notifications/modules/notifications/README.md)
+
+---
+
 ### [pos-module-user-invites](./pos-module-user-invites) ![v1.0.1](https://img.shields.io/badge/version-1.0.1-blue)
 
 Invite users to your application by email, individually or in bulk from a CSV file.
