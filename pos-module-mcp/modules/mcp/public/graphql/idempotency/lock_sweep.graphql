@@ -1,0 +1,11 @@
+mutation lock_sweep($now: String!) {
+  # Delete lock rows whose window has passed (expires_at is unix seconds, an integer property).
+  # Set an hour beyond the idempotency window, so a row is never reclaimed while a retry could
+  # still need to block on it.
+  deleted: records_delete_all(
+    table: "modules/mcp/mcp_idem_lock"
+    filter: { properties: [{ name: "expires_at", range: { lt: $now } }] }
+  ) {
+    count
+  }
+}

@@ -2,7 +2,7 @@
 
 **Scope:** the complete lifecycle of a single request against the governed MCP endpoint, traced against the real code in `modules/mcp/public/`. Every stage, every branch, every exit path, and what gets written to the ledger at each one.
 
-**Entry point:** `POST /mcp` → `views/pages/mcp.json.liquid` → `commands/rpc/dispatch` → (for tool calls) `commands/rpc/tools_call`.
+**Entry point:** `POST /mcp` → `views/pages/mcp.liquid` → `commands/rpc/dispatch` → (for tool calls) `commands/rpc/tools_call`.
 
 Read this top-to-bottom: first the 30-second map, then the two flow diagrams, then the step-by-step narration where each exit is spelled out.
 
@@ -11,7 +11,7 @@ Read this top-to-bottom: first the 30-second map, then the two flow diagrams, th
 ## 0. The 30-second map
 
 ```
-Agent  ──HTTP POST /mcp (JSON-RPC 2.0, Bearer token)──►  mcp.json.liquid  (marshals HTTP)
+Agent  ──HTTP POST /mcp (JSON-RPC 2.0, Bearer token)──►  mcp.liquid       (marshals HTTP)
                                                               │
                                                         rpc/dispatch      (envelope + routing)
                                                         ┌─────┴─────────────────────┐
@@ -49,14 +49,21 @@ So by the time a request arrives, the token on the wire maps to a **real platfor
 
 ---
 
-## 2. HTTP entry — `views/pages/mcp.json.liquid`
+## 2. HTTP entry — `views/pages/mcp.liquid`
 
-A `method: post, format: json` page. It does no logic; it is the HTTP marshaller:
+A `method: post` page with **no format**, deliberately: a page declaring `format: json` is routed to
+only when the request's `Accept` header resolves to json, so `application/json, text/plain, */*` (the
+default of several HTTP clients) and a request with no `Accept` header were answered `404` by the
+router, before the page ran. The page sets its content type through `queries/oauth/endpoint_headers`
+instead. It does no logic; it is the HTTP marshaller:
 
 1. Calls `rpc/dispatch` with `context.params` (parsed JSON body merged with query) and `context.headers`.
 2. Sets the HTTP status from `out.http_status` (default 200).
 3. Sets any response headers from `out.headers` (e.g. `WWW-Authenticate`, `Retry-After`).
-4. `echo`es `out.body` — the JSON-RPC envelope — unescaped. For a `202` notification there is no body.
+4. `print`s `out.body` — the JSON-RPC envelope. `print` of a hash is the response serializer: it emits
+   JSON with `"` escaped as `\"` and `<`, `>`, `&` as `<`, `>`, `&`, byte-identical to
+   what `echo` produced while the page had the json format. `print` rather than `echo` because
+   without that format a *string* body would be HTML-escaped. For a `202` notification there is no body.
 
 Everything of substance happens in `dispatch` and below.
 
@@ -295,7 +302,7 @@ Only `input_sha256` and the chain hashes are hashed; everything else (tool name,
 
 ## 7. The whole picture in one sentence
 
-> One HTTP door (`mcp.json.liquid`) → one router (`rpc/dispatch`) that answers open/discovery methods inline → one governed spine (`rpc/tools_call`) that runs identity → abuse → rate → registry → validation → authorization → (approval | idempotency) → transactional execution, fail-closed at every gate, and attests every authenticated outcome to a hash-chained ledger — while pre-auth noise is turned away at the log, never the chain.
+> One HTTP door (`mcp.liquid`) → one router (`rpc/dispatch`) that answers open/discovery methods inline → one governed spine (`rpc/tools_call`) that runs identity → abuse → rate → registry → validation → authorization → (approval | idempotency) → transactional execution, fail-closed at every gate, and attests every authenticated outcome to a hash-chained ledger — while pre-auth noise is turned away at the log, never the chain.
 
 ---
 

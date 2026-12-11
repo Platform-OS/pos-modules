@@ -1,0 +1,21 @@
+---
+slug: .well-known/oauth-authorization-server
+method: options
+---
+{%- comment -%}
+  CORS preflight for GET /.well-known/oauth-authorization-server (RFC 8414).
+
+  THE DOCUMENTS NEEDED THIS AS MUCH AS THE ENDPOINTS DID. Preflight pages were added for /mcp,
+  /oauth/token, /oauth/register and /oauth/revoke, and the three discovery documents were left
+  without one — so OPTIONS on them answered 404 while OPTIONS on every endpoint answered 204.
+
+  A plain GET is not preflighted, which is why curl and any server-side client fetch these happily.
+  A browser-based client that sends Authorization or MCP-Protocol-Version with the fetch IS
+  preflighted, gets the 404, and never issues the GET. What it reports is a failure to FETCH the
+  document — measured against this instance, which answers the GET itself with 200 and full CORS.
+{%- endcomment -%}
+{%- liquid
+  function hdrs = 'modules/mcp/queries/oauth/endpoint_headers', cacheable: false
+  response_headers hdrs
+  response_status 204
+-%}

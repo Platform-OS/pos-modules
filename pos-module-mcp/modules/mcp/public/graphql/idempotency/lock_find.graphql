@@ -1,0 +1,17 @@
+query lock_find($scope: String!) {
+  # The LOWEST-id row for this scope. Two callers that both find nothing both create a row;
+  # every caller locking the lowest-id one makes them converge on a single mutex, the same way
+  # ledger/append tolerates a bootstrap race that created two chain-lock rows.
+  records(
+    per_page: 1
+    filter: {
+      table: { value: "modules/mcp/mcp_idem_lock" }
+      properties: [{ name: "scope", value: $scope }]
+    }
+    sort: [{ id: { order: ASC } }]
+  ) {
+    results {
+      id
+    }
+  }
+}

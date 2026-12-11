@@ -1,0 +1,61 @@
+---
+slug: mcp
+method: post
+layout: ''
+---
+{%- comment -%}
+  pos-module-mcp — the governed MCP endpoint (Layer 1, spec §9.1).
+  JSON-RPC 2.0 over HTTP POST. The parsed request body is on context.params.
+  All logic lives in commands/rpc/dispatch; this page only marshals the outcome
+  into an HTTP response (status, headers, body).
+
+  NO json FORMAT, ON PURPOSE. A format: json page is routed to only when the request's Accept header
+  resolves to json. The MCP transport sends `application/json, text/event-stream`, which resolves, so
+  this endpoint worked for conforming clients — but `application/json, text/plain, */*` (the default
+  of several HTTP clients) and a request with no Accept header at all were answered 404 by the router,
+  before the page ran, leaving no trace in the log. The same routing silently broke OAuth discovery
+  for a real client; well-known-oauth-authorization-server.liquid carries the measurement. The content
+  type now comes from queries/oauth/endpoint_headers, which this page already called for CORS.
+
+  print, NOT echo, IS THE RESPONSE SERIALIZER. `print <hash>` emits JSON with quotes escaped as \" and
+  <, > and & as <, > and & — byte-identical to what echo produced on the json-format
+  page (measured), so no response changes shape. print rather than echo because without the json
+  format a STRING body would be HTML-escaped, and a body that becomes a string later must not corrupt
+  the response silently.
+
+  Every refused request (HTTP 400 or above) is logged as mcp.request_refused, and a
+  tools/list that answers no tools as mcp.empty_tools_list, each with a log-safe summary
+  (helpers/rpc/request_summary): a client that cannot use the server otherwise leaves no
+  trace on the instance.
+{%- endcomment -%}
+{%- liquid
+  function out = 'modules/mcp/commands/rpc/dispatch', params: context.params, headers: context.headers
+
+  assign status = out.http_status | default: 200
+  response_status status
+
+  if status >= 400
+    function summary = 'modules/mcp/helpers/rpc/request_summary', params: context.params, headers: context.headers, status: status, body: out.body
+    log summary, type: 'mcp.request_refused'
+  elsif context.params.method == 'tools/list' and out.body.result.tools.size == 0
+    function summary = 'modules/mcp/helpers/rpc/request_summary', params: context.params, headers: context.headers, status: status, body: out.body
+    log summary, type: 'mcp.empty_tools_list'
+  endif
+
+  # CORS ON EVERY RESPONSE, NOT ONLY ON THE PREFLIGHT. The preflight lets a browser SEND the request;
+  # these let it READ the answer. It matters most on the 401, whose WWW-Authenticate header is the
+  # first hop of OAuth discovery: allowed but unexposed, a browser client sees a request that
+  # succeeded, can read nothing from it, and reports that this server offers no OAuth.
+  #
+  # It runs unconditionally now, where the old version skipped the whole block when dispatch returned
+  # no headers of its own — which is precisely the unauthenticated case this is for.
+  #
+  # Merged through endpoint_headers, given the dispatch headers as its base, so the CORS values match
+  # every other endpoint instead of being restated here, and whatever the protocol set survives.
+  function headers_json = 'modules/mcp/queries/oauth/endpoint_headers', cacheable: false, base: out.headers
+  response_headers headers_json
+
+  unless out.body == blank
+    print out.body
+  endunless
+-%}

@@ -1,13 +1,23 @@
 ---
 slug: oauth/token
 method: post
-format: json
+layout: ''
 ---
 {%- comment -%}
   OAuth 2.1 token endpoint (built-in AS). Public clients only — no client
   authentication; PKCE (authorization_code) and rotation + reuse detection
   (refresh_token) carry the security. Form-encoded or JSON bodies both land on
   context.params. Per-IP rate limited. Responses are never cacheable (RFC 6749 §5.1).
+
+  NO json FORMAT, ON PURPOSE. A format: json page is routed to only when the request's Accept header
+  resolves to json, and a client that posted here with any other one — `application/json, text/plain,
+  */*`, or no Accept header — was answered 404 by the router: an OAuth flow that failed at the token
+  exchange with no trace on the instance. The content type comes from queries/oauth/endpoint_headers,
+  which also keeps this response out of every cache.
+
+  print rather than echo — see well-known-oauth-authorization-server.liquid. The body is a hash, for
+  which print and echo are identical, so the escaping of anything this response reflects is exactly
+  what it was before.
 {%- endcomment -%}
 {%- liquid
   function cfg = 'modules/mcp/helpers/config'
@@ -31,5 +41,5 @@ format: json
     endcase
   endif
   response_status out.http_status
-  echo out.body
+  print out.body
 -%}

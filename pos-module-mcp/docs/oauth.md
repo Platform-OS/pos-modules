@@ -13,7 +13,13 @@ off; only manual tokens then work.
 ## Flow
 
 1. The client calls `/mcp` without a token and gets `401` with
-   `WWW-Authenticate: Bearer resource_metadata="<origin>/.well-known/oauth-protected-resource"`.
+   `WWW-Authenticate: Bearer resource_metadata="<origin>/.well-known/oauth-protected-resource/mcp"`.
+   That is the path-inserted URL: RFC 9728 §3.1 builds the metadata URL from the *resource's* path,
+   and this resource is `<origin>/mcp`. The root document is served too, for clients that only ask
+   there, but the challenge names the canonical one — a client that derives the URL for itself
+   (which the MCP discovery algorithm does, probing the sub-path address before the root) then looks
+   where the challenge points. While the two disagreed, one connector reported that this server
+   offered no OAuth at all.
    By default (`oauth.challenge_initialize`) every request without a token that would
    return the app's content answers this 401: the connect methods `initialize` /
    `server/discover` and the discovery methods `tools/list`, `prompts/list`,

@@ -5,6 +5,187 @@ All notable changes to **pos-module-mcp** are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- **No engine write feeds the deprecated legacy records search index any more.** All 16 of the
+  module's bookkeeping writes — the chain lock, the rate counter, the token lifecycle (touch, claim,
+  rotate, suspend, revoke, bulk revoke, ui_apps), the approval and oauth lock rows and the agent
+  setting — now pass `_index_update: false`. The argument defaults to `true`, so every one of them was
+  also indexing the row into Elasticsearch, with a refresh, *inside the statement*. Nothing reads that
+  index: its only reader is the deprecated `customizations` query, which the engine does not use, and
+  the platform's own schema describes the argument as "Deprecated… can get very slow for larger
+  amounts of data".
+
+  It is worst on the ledger mutex, where `ledger/append` makes two such updates to the same row while
+  holding the lock every other append queues behind — so the index write was paid inside an
+  instance-wide critical section. From the platformOS analysis of the 2026-12-05 load incident on the
+  shared `ps-01` stack: that `record_update` went from 2.0 ms to 667 ms, open transactions reached
+  11.6 s, and 1.1–1.8k index operations a minute were attributed to it.
+
+  What it saves is **per-instance** and `tests/perf/index-update-bench.mjs` is how to find out: on a
+  busy instance the index was ~55 ms of every bookkeeping `record_update`, on a smaller one the
+  difference was inside the noise. `tests/ci-static.sh` now fails if any engine `record_update` or
+  `records_update_all` omits the opt-out — which is how the sixteenth call site, a
+  `records_update_all` spelled across several lines, was found after a hand grep had reported fifteen.
+
+- **A keyed mutating `tools/call` no longer blocks every other caller on the instance.** It took the
+  single `mcp_chain_lock` row — the mutex every ledger append serialises on — before running its
+  handler and held it until the transaction committed, so one caller's slow tool stalled every other
+  caller's attestation. platformOS measured transactions open up to 11.6 s during the 2026-12-05 load
+  incident.
+
+  It now locks one row per (key, principal, tool) in the new `mcp_idem_lock` table, so only the retries
+  of one call wait for each other. Measured on a consuming instance, four parallel calls to a ~450 ms
+  mutating tool: with four DIFFERENT keys 4253 ms before and 2032 ms after, against an unkeyed control
+  of 1825 ms that did not move. The concurrent same-key case still executes exactly once.
+
+  The guarantee is unchanged and so is its shape: the lock is taken as the first operation inside the
+  transaction and held to commit, so the mutation, its replay record and its ledger entry stay atomic
+  (§11.1). The lock row is found-or-created OUTSIDE that transaction, because a row created inside it is
+  invisible to the concurrent retry that needs to block on it — both callers would then create a row,
+  lock different rows and execute in parallel. Two callers that race to create one converge on the
+  lowest id, as `ledger/append` already does for the chain lock, and if no lock row can be established
+  the call falls back to the ledger mutex rather than running unprotected.
+
+  Rows are swept by `commands/maintenance/sweep`; they expire an hour after the idempotency window they
+  protect. `tests/ci-static.sh` now fails if `ledger/append` is ever moved above the key lock, which
+  would make the two locks acquirable in opposite orders and deadlock only under concurrency.
+  Design, alternatives and what was rejected: `docs/decisions/0002-serialize-keyed-retries-on-a-per-key-lock.md`.
+
+- **The OAuth and discovery endpoints answer whatever `Accept` header the client sends.** This was
+  the cause of the connector failure the entries below were chasing, and they did not fix it. A page
+  declared `format: json` is routed to only when the request's `Accept` header resolves to json.
+  Measured against a live instance, on the authorization server metadata document:
+
+  | `Accept` | Status |
+  | --- | --- |
+  | `*/*` (curl's default) | 200 |
+  | `application/json` | 200 |
+  | `application/json, text/event-stream` (the MCP transport) | 200 |
+  | `application/json, text/plain, */*` (the default of several HTTP clients) | **404** |
+  | `text/html,application/xhtml+xml,…` (any browser) | **404** |
+  | *no `Accept` header at all* | **404** |
+
+  The 404 comes from the router, before the page runs, which is what made it hard to find: the
+  document answered 200 with valid metadata to every probe we made by hand, and the diagnostic
+  logging added to the documents never fired for the reporting client — not because the client never
+  fetched them, but because its requests were refused one layer above the page and logged nothing.
+  An earlier conclusion that the client "never requests discovery" was drawn from that silence and
+  was wrong.
+
+  It was not only discovery: `POST /oauth/token` and `POST /oauth/register` answered 404 to the same
+  headers, so a client that got through discovery would have failed at the token exchange instead.
+
+  This is the platform's documented behaviour, not a quirk: an `Accept` header is "only used if it
+  lists specific types, or is exactly `*/*`", a mixed one such as axios's `application/json,
+  text/plain, */*` "is ignored, and the request is treated as html", and a request with no `Accept`
+  header "is treated as an html request"
+  ([pages documentation](https://documentation.platformos.com/developer-guide/pages/pages)). An html
+  page is therefore exactly what an ordinary HTTP client is asking for, and that is what these pages
+  now are. Worth knowing alongside it: `X-Requested-With: XMLHttpRequest` makes the `Accept` header
+  always count, and an html page answers requests in other formats as a fallback "only if no page in
+  that format exists for the slug" — which is how `Accept: application/json` reaches these pages, and
+  why `app/config.yml`'s `html_format_exact_match` must stay off.
+
+  Seven pages dropped the format and now declare their own content type: the four well-known
+  documents, `oauth/token`, `oauth/register` and `oauth/revoke`. Each one is renamed (the format comes
+  from the filename as well as the frontmatter; removing `format: json` from the frontmatter alone
+  changed nothing, because the `.json` in the name still set it. The documentation gives the
+  frontmatter key precedence when both are present, so `format: html` would have done the job without
+  renaming — the names were changed anyway, so that a file called `.json.liquid` cannot sit there
+  claiming a format it does not have), declares `layout: ''` so no layout wraps the JSON, and
+  writes its body with `print` instead of `echo`. Without the json format the page's output is
+  sanitized: measured on the instance, a hash is serialized to JSON and not re-escaped, so `echo` and
+  `print` are byte-identical for a hash body, while a *string* body is HTML-escaped and would render
+  `{"error":"x"}` as `{&quot;error&quot;:&quot;x&quot;}`. Every document body here is a hash, so the
+  escaping of anything these responses reflect — `client_name` and `redirect_uris` in the registration
+  response, the only client input any of them echo — is unchanged; `print` is used throughout because
+  two of these pages already have a string `not_found` branch, and that difference fails silently.
+  The content type is set once, in
+  `queries/oauth/endpoint_headers`, which every one of these pages already called; a caller passing
+  its own `Content-Type` in `base` keeps it.
+
+  Then the same change was applied to the three that were left, so no page in the module declares the
+  format any more: `/mcp` itself, `mcp-health` and `mcp-admin/ledger-export`. `/mcp` was reached by
+  conforming clients, because the MCP transport sends `application/json, text/event-stream` — but a
+  JSON endpoint that 404s for an ordinary HTTP client is a defect whoever the client is. The other two
+  showed what that costs: a monitor sending no `Accept` header was told the health endpoint did not
+  exist, and the console's ledger-export link 404'd because a browser sends a browser `Accept`.
+  `ledger-export` is the one page whose body is a string rather than a hash, so it is also the one
+  where `echo` was actively corrupting output — its `| json` serialization is kept exactly as it was,
+  so the archived bytes do not change. Both it and the health probe now set `Cache-Control: no-store`
+  explicitly, which the format no longer implies; the export is audit data behind an operator gate,
+  and a cached liveness answer would report a dead instance as healthy.
+
+  `tests/oauth.test.mjs` now covers all of this against a live instance: each discovery document is
+  fetched with three real `Accept` headers (an API client's, the default of several HTTP libraries, a
+  browser's) and must answer 200 with a JSON content type, and the 401 challenge is followed to the
+  URL it advertises, which must serve this resource's metadata. The suite previously asserted the
+  challenge contained the ROOT metadata URL, which is what failed when the challenge became
+  path-aware — a stale expectation, not a regression; it now asserts the path-aware URL, which is the
+  canonical one under RFC 9728 §3.1.
+
+- **OAuth discovery is reachable from a browser-based client.** A client that cannot complete the
+  discovery hops concludes the server offers no OAuth at all, so every one of these failed the same
+  way: the connector reported "unable to detect auth" rather than any error a log would show.
+  - **CORS preflight for `/mcp`** (`mcp-preflight.liquid`). A cross-origin POST carrying
+    `Authorization` or `Content-Type: application/json` is preflighted. `OPTIONS /mcp` had no page,
+    so it answered 404, the browser never sent the POST, and the 401 that advertises this server's
+    discovery was never produced. Every OAuth endpoint already had a preflight page; the endpoint a
+    client reaches first was the one without.
+  - **CORS preflight for the three discovery documents** (`.well-known/oauth-authorization-server`,
+    `.well-known/oauth-protected-resource`, `.well-known/oauth-protected-resource/mcp`). Same
+    omission, one hop later: `OPTIONS` on all three answered 404 while `OPTIONS` on every endpoint
+    answered 204. A plain `GET` is not preflighted, so curl and any server-side client fetched them
+    without trouble — a browser-based client that sends `Authorization` or `MCP-Protocol-Version`
+    with the fetch got the 404 and never issued the `GET`. Reported from Mistral's connector as
+    *"The Protected Resource Metadata pointed to an authorization server, but fetching its
+    /.well-known/oauth-authorization-server document failed"*, against an instance whose `GET`
+    answers 200 with valid metadata and `Access-Control-Allow-Origin: *`.
+  - **The 401 challenge advertises the PATH-AWARE metadata URL**
+    (`queries/oauth/resource_metadata_url`, used by `identity/resolve_principal`). RFC 9728 §3.1
+    builds the metadata URL from the resource's path: this server's resource is
+    `https://<host>/mcp`, so its document is at `/.well-known/oauth-protected-resource/mcp`. The
+    challenge advertised the root document instead. Both are served and return the same thing, so a
+    client that follows the header always worked — but a client that derives the canonical URL for
+    itself, which is what the MCP connector documentation describes, was never pointed at an address
+    we advertised. Confirmed afterwards in the log: the reporting client fetches
+    `/.well-known/oauth-protected-resource/mcp`, the path-aware address, not the root one.
+
+    The URL is now derived in one partial and used by all three challenges that carry the parameter —
+    the 401 from `identity/resolve_principal` and the `insufficient_scope` 403s from `rpc/tools_call`
+    and `resources/read_provided`, which went on building the root form inline and so advertised a
+    different URL than the 401 did. Inline copies are how the challenge and the documents came to
+    disagree in the first place.
+  - ~~**Authorization server metadata at the path-inserted URL too**
+    (`.well-known/oauth-authorization-server/mcp`).~~ **Added and then removed in the same cycle; it
+    never shipped.** It was a guess at the connector failure, it did not fix it (the cause was the
+    `Accept`-header routing above), and it is not a URL any conforming client constructs: RFC 8414
+    §3.1 inserts the *issuer's* path and this issuer has none. A client that did ask there would have
+    used `https://host/mcp` as the issuer identifier, and both RFC 8414 §3.3 and the MCP discovery
+    rules then require it to reject a document whose `issuer` is `https://host` — so the page could
+    only ever have helped a lenient client while misleading a strict one. The log confirms the
+    reporting client fetches the root document. The page and its CORS preflight are gone, and
+    `tests/unit/mcp-machine-endpoints-ignore-accept.test.mjs` fails if either comes back.
+  - **`Access-Control-Expose-Headers: WWW-Authenticate, MCP-Protocol-Version`**
+    (`queries/oauth/endpoint_headers`). `Allow-Origin` alone does not make a response header readable
+    to script: a browser exposes only the CORS-safelisted ones. `WWW-Authenticate` on the
+    unauthenticated 401 *is* the first discovery hop, so without exposing it the request succeeded,
+    the client read nothing and concluded there was no OAuth.
+  - **CORS headers on the unauthenticated `/mcp` response** (`mcp.json.liquid`). The CORS set was
+    merged into the dispatch headers only when the dispatcher returned some of its own, which skipped
+    the 401 — the one response a client doing discovery actually reads.
+
+### Changed
+
+- **`tokens/for_user` can be paged** (`graphql/tokens/for_user.graphql`): optional `$page` and
+  `$per_page`, and `total_entries` in the result. The defaults preserve the previous behaviour, so no
+  caller changes. Without the total, a consumer could not tell a complete list from the first page of
+  a longer one, and a console listing a capped page as though it were a count said "50" for an
+  account holding closer to 200.
+
 ## [0.3.0] - 2026-11-24
 
 ### Added
