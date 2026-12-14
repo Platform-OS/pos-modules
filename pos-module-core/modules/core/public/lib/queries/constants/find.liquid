@@ -7,13 +7,15 @@
 {% else %}
   {% graphql r, name: name %}
     query get_constant($name: String!) {
-      constant(filter: { name: $name }) {
-        name
-        value
+      constants(filter: { name: { exact: $name } }, per_page: 1) {
+        results {
+          name
+          value
+        }
       }
     }
   {% endgraphql %}
-  {% assign value = r.constant.value %}
+  {% assign value = r.constants.results.first.value %}
 {% endif %}
 
 {% liquid
