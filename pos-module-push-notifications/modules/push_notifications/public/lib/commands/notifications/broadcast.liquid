@@ -6,9 +6,9 @@
   subscriptions can be reached, unlike a single unpaginated search.
 
   Each subscription's send is dispatched via `background` (not `function`), so a
-  transient push-service failure gets retried automatically instead of counting
-  as a permanent failure. This means delivery outcomes aren't known synchronously
-  — consume the `push_notification_sent`/`push_notification_failed`/
+  slow push service doesn't hold up the caller. Failed sends are not retried:
+  `send` returns its errors instead of raising them. Delivery outcomes aren't
+  known synchronously — consume the `push_notification_sent`/`push_notification_failed`/
   `push_subscription_expired` events (published by `commands/notifications/send`)
   to observe real results.
 
