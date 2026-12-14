@@ -6,7 +6,8 @@
   and counts the rows that match nobody; used as it is it goes by email
   only, skips suppressed addresses, is sent to the addresses without
   users and never twice when a batch is retried; a saved list is kept when
-  no new file comes, with its mode changeable.
+  no new file comes, with its mode changeable. Without a SendGrid key the
+  check that SendGrid accepted the email is skipped.
 
   @param {object} contract - test contract passed in by the modules/tests runner
 {% enddoc %}
@@ -17,6 +18,11 @@
 
   function settings = 'modules/notifications/helpers/settings'
   assign settings.sendgrid_sandbox = true
+  # without a SendGrid key (as on CI) the steps that call SendGrid are skipped
+  assign has_sendgrid = false
+  if context.constants['modules/notifications/SENDGRID_API_KEY'] != blank
+    assign has_sendgrid = true
+  endif
   function definitions = 'modules/notifications/helpers/definitions'
 
   transaction
@@ -118,7 +124,9 @@
     assign row = rows.results.first
     function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'as_is_address', given: row.email, expected: ext_two
     function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'as_is_no_user', given: row.recipient_id, expected: null
-    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'as_is_sent', given: row.delivery_status, expected: 'sent'
+    if has_sendgrid
+      function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'as_is_sent', given: row.delivery_status, expected: 'sent'
+    endif
 
     function batches = 'modules/notifications/queries/campaign_batches/search', id: null, campaign_id: as_is.id, batch_state: null
     assign batch = batches.results.first

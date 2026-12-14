@@ -60,12 +60,15 @@
     function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'duplicate_audience', given: copy_audience, expected: original_audience
     function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'duplicate_sentence', given: copy.audience_sentence, expected: 'Tess'
 
-    # SendGrid accepts a message with open and click tracking (sandbox: checked, not delivered)
-    assign args = { "delivery_id": "1", "campaign_id": original.id, "site": settings.base_url }
-    assign to = { "to_email": email, "to_name": "Tess", "substitutions": null, "unsubscribe_url": "https://example.com/unsubscribe", "custom_args": args }
-    assign tracked = { "from": settings.campaign_from, "from_name": null, "subject": "Tracked", "html": "<p>Hi <a href='https://example.com'>link</a></p>", "text": "Hi", "personalizations": [to], "sandbox": true, "category": "campaign", "tracking": true }
-    function sent = 'modules/notifications/commands/email/sendgrid', object: tracked
-    function contract = 'modules/tests/assertions/valid_object', contract: contract, field_name: 'tracking_accepted', object: sent
+    # SendGrid accepts a message with open and click tracking (sandbox: checked, not delivered);
+    # skipped without a SendGrid key (as on CI)
+    if context.constants['modules/notifications/SENDGRID_API_KEY'] != blank
+      assign args = { "delivery_id": "1", "campaign_id": original.id, "site": settings.base_url }
+      assign to = { "to_email": email, "to_name": "Tess", "substitutions": null, "unsubscribe_url": "https://example.com/unsubscribe", "custom_args": args }
+      assign tracked = { "from": settings.campaign_from, "from_name": null, "subject": "Tracked", "html": "<p>Hi <a href='https://example.com'>link</a></p>", "text": "Hi", "personalizations": [to], "sandbox": true, "category": "campaign", "tracking": true }
+      function sent = 'modules/notifications/commands/email/sendgrid', object: tracked
+      function contract = 'modules/tests/assertions/valid_object', contract: contract, field_name: 'tracking_accepted', object: sent
+    endif
 
     # events: the first open is kept after an unsubscribe; a click is also an open; another site's event is ignored
     assign entry = { "campaign_id": original.id, "notification_group": settings.campaign_group, "channel": "email", "recipient_id": user_id, "email": email, "delivery_status": "sent" }

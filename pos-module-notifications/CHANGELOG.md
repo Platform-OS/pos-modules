@@ -4,6 +4,11 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](http://keepachangelog.com/)
 and this project adheres to [Semantic Versioning](http://semver.org/).
 
+## [0.1.3] - Unreleased
+
+### Changed
+- The campaign tests skip the checks that call SendGrid when the constant `modules/notifications/SENDGRID_API_KEY` is not set, so they pass on CI without a SendGrid key.
+
 ## [0.1.2] - Unreleased
 
 ### Added
