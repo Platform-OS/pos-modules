@@ -61,6 +61,7 @@ Every definition is a Liquid file with YAML metadata. The module finds them by p
 |---|---|---|
 | Trigger | `notifications/triggers/<key>.liquid` | One notification: its variables, recipients and default rules. The application calls it by its path; its body builds the payload and fires it. |
 | Recipient resolver | `notifications/recipients/<key>.liquid` | Who gets it: returns people from the payload. |
+| Attachment | `notifications/attachments/<key>.liquid` | Files an email carries, per recipient, such as a calendar file. Optional. |
 | Group | `notifications/groups/<key>.liquid` | How triggers are grouped in user preferences, with default channels. Optional. |
 | Default texts | `notifications/templates/<trigger>/<locale>.liquid` | The texts per channel. Data only, never rendered as Liquid. |
 | Audience field | `notifications/audience/<key>.liquid` | A field campaigns can filter users by. |
@@ -128,6 +129,7 @@ metadata:
 - `recipients`: the resolvers an admin may choose from for this trigger.
 - `default_rules`: per channel, the resolvers that get it until an admin changes the rule.
 - `required` (optional): per channel, resolvers that always get it. Admins cannot remove them, and users cannot switch that channel off for the group.
+- `attachments` (optional): the [attachments](#attachment) whose files the trigger's emails carry, for example `attachments: [inspection_calendar]`.
 - `priority` (optional): `p1`, `p2` (default) or `p3`. `p1` email never waits for the daily summary. A group whose triggers are all `p3` defaults to the daily summary.
 - `group`: the preference group (a group file's key).
 - `record_type`: what the payload's `record_id` refers to; stored with the in-app notification.
@@ -154,6 +156,29 @@ metadata:
 ```
 
 It gets the trigger's `payload` and returns `[{ user_id, email, first_name, full_name }]`; they fill `{{ recipient.first_name }}` and `{{ recipient.full_name }}` (a resolver that returns only `name` gets it as both). A person without `user_id` can only get email. People found by several resolvers are merged by user id, else by email. `needs` documents the payload keys it reads. The admin panel shows `label` and `description`.
+
+### Attachment
+
+```liquid
+---
+metadata:
+  label: "Inspection calendar file"
+---
+{% liquid
+  assign inspection = payload.inspection
+  if recipient.user_id == blank or recipient.user_id != inspection.client_id
+    return null
+  endif
+  assign url = 'https://' | append: payload.host | append: '/inspections/' | append: inspection.id | append: '/calendar.ics?token=...'
+  assign files = {}
+  assign files['inspection.ics'] = { "url": url }
+  return files
+%}
+```
+
+For each email a trigger sends at once, the module calls the trigger's attachments with the `payload` and the email's `recipient` (`{ user_id, email, first_name, full_name }`). Each returns `{ "<file name>": { "url": "<absolute URL>" } }`, or nothing for a recipient who should get no file. Emails held for the daily summary carry no files.
+
+The platform downloads each URL when it sends the email, without signing in, so the URL must be public or carry its own token. The file name's extension sets the file type. If a file cannot be downloaded, the email is not sent, so keep the URL answering for as long as emails can name it.
 
 ### Group
 
@@ -247,7 +272,7 @@ For each recipient and channel:
 2. **Preferences.** In-app is always on. For email, push and SMS, the module uses the user's choice for the trigger's group, else the group's default. A channel `required` for the recipient is sent anyway. A channel the user cannot get is skipped: email without an address, push without a subscribed device.
 3. **Sending.**
    - In-app is stored and announced to the user's open app over the websocket.
-   - Email waits for the daily summary when the user chose it for the group, unless the trigger is `p1` or required for them.
+   - Email waits for the daily summary when the user chose it for the group, unless the trigger is `p1` or required for them. Email sent at once carries the files of the trigger's [attachments](#attachment).
    - Push during quiet hours is held until they end, on the recipient's clock.
 4. **Logging.** Every attempt goes to the delivery log with its status:
    - `stored`, `queued`, `sent`, `held`, `digest` or `failed`;

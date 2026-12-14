@@ -15,7 +15,12 @@
   group the recipient gets as a daily digest (their choice, else
   helpers/preferences/digest_default) is held for commands/digest/send,
   unless the trigger's priority is p1 or a required rule names the
-  recipient for email. Every attempt is logged (commands/deliveries/log).
+  recipient for email. An email sent at once carries the files of the
+  trigger's attachments (metadata `attachments: [<key>]`, files
+  notifications/attachments/<key>, each called with the payload and the
+  recipient and returning `{ "<file name>": { url } }` or nothing; sent by
+  commands/email/send); a digest carries none. Every attempt is logged
+  (commands/deliveries/log).
   Returns `{ key, recipient, channels, notification, push, email,
   unknown }`; `unknown` lists placeholders outside the trigger's variables,
   which render empty.
@@ -168,15 +173,29 @@
       assign result.email = { "digest": true, "delivery_id": delivery.id }
     else
       assign email_data = { "html": html.output, "notice": texts.email.notice, "title": subject.output, "heading": heading.output, "button": button.output, "name": recipient.first_name, "url": link }
+      assign attachments = {}
+      for attachment_key in trigger.metadata.attachments
+        assign attachment = definitions.attachments[attachment_key]
+        if attachment == blank
+          log attachment_key, type: 'ERROR: modules/notifications/commands/send unknown attachment'
+          continue
+        endif
+        assign attachment_path = attachment.path
+        function files = attachment_path, payload: payload, recipient: recipient
+        if files != blank
+          assign attachments = attachments | hash_merge: files
+        endif
+      endfor
       assign email = {
         "to": recipient.email,
         "from": settings.from,
         "subject": subject.output,
         "partial": settings.email_partial,
         "layout": settings.email_layout,
-        "data": email_data
+        "data": email_data,
+        "attachments": attachments
       }
-      function sent = 'modules/core/commands/email/send', object: email
+      function sent = 'modules/notifications/commands/email/send', object: email
       assign result.email = sent
       if sent.valid
         assign entry = { "trigger_key": trigger.key, "notification_group": group_key, "channel": "email", "recipient_id": recipient.user_id, "email": recipient_email, "delivery_status": "sent", "notification_id": result.notification.id }

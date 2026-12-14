@@ -5,7 +5,8 @@
   required variable, and skips a null payload; recipients are merged by
   user, the actor and email-only recipients with email off get nothing, a
   required email ignores the group default; texts are escaped and sanitized,
-  links in emails made absolute, unknown placeholders reported.
+  links in emails made absolute, unknown placeholders reported; an email
+  carries the files the trigger's attachments return for its recipient.
 
   @param {object} contract - test contract passed in by the modules/tests runner
 {% enddoc %}
@@ -19,7 +20,8 @@
     "variables": { "item.id": "required", "item.name": "required", "item.date": "optional", "url": "required" },
     "recipients": ["people", "admins"],
     "default_rules": { "in_app": ["people"], "email": ["people"], "push": [] },
-    "required": { "email": ["admins"] }
+    "required": { "email": ["admins"] },
+    "attachments": ["files"]
   }
   # single quotes: double-quoted strings would interpolate the placeholders
   assign in_app_title = 'Hello {{ recipient.first_name }} ({{ recipient.full_name }}) #{{ item.id }}'
@@ -43,7 +45,8 @@
       "admins": { "key": "admins", "path": "modules/notifications/tests/fixtures/admins", "metadata": {} }
     },
     "groups": { "test_group": { "key": "test_group", "metadata": { "defaults": { "email": false, "push": false } } } },
-    "templates": templates
+    "templates": templates,
+    "attachments": { "files": { "key": "files", "path": "modules/notifications/tests/fixtures/attachment", "metadata": {} } }
   }
 
   # refusals
@@ -96,6 +99,10 @@
   function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'email_heading', given: ann_result.email.data.heading, expected: 'Ready #7'
   function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'email_button', given: ann_result.email.data.button, expected: 'Open item'
   function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'email_greets_first_name', given: ann_result.email.data.name, expected: 'Ann'
+  assign attached = ann_result.email.attachments | hash_keys | join: ','
+  function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'email_attachment_name', given: attached, expected: 'item-7.ics'
+  function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'email_attachment_url', given: ann_result.email.attachments['item-7.ics'].url, expected: 'https://example.com/?item=7'
+  function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'email_sent', given: ann_result.email.valid, expected: true
   assign base = 'https://' | append: context.location.host
   assign expected_html = '<p><a href="' | append: base | append: '/items/7">Open</a> </p>'
   function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'email_html_absolute_link', given: ann_result.email.data.html, expected: expected_html

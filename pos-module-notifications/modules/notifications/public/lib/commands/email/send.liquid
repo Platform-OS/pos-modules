@@ -1,0 +1,34 @@
+{% doc %}
+  Sends a trigger's email (modules/notifications/commands/send) with the
+  module's email template (modules/notifications/notification), which
+  attaches the given files: the platform downloads each URL when it sends
+  the email, and does not send the email when one cannot be downloaded.
+  Returns the object with `valid` and `errors`.
+
+  @param {object} object - The email:
+    - `to`, `from`, `subject` - the addresses and the subject
+    - `partial` - the body partial, rendered with `data`
+    - `layout` - the email layout; core's mailer when blank
+    - `data` - the body partial's data
+    - `attachments` - `{ "<file name>": { "url" } }`; blank for none
+
+  @example
+  {% function sent = 'modules/notifications/commands/email/send', object: email %}
+{% enddoc %}
+{% liquid
+  function object = 'modules/notifications/commands/email/send/build', object: object
+  function object = 'modules/notifications/commands/email/send/check', object: object
+
+  if object.valid
+    graphql r = 'modules/notifications/email/send', data: object
+    if r.errors
+      assign object.valid = false
+      assign object.errors = r.errors
+      log object, type: 'ERROR: modules/notifications/commands/email/send failed'
+    endif
+  else
+    log object, type: 'ERROR: modules/notifications/commands/email/send invalid object'
+  endif
+
+  return object
+%}

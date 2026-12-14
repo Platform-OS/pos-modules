@@ -1,0 +1,16 @@
+{% doc %}
+  Test attachment: a file for recipients with an account, none for the others.
+
+  @param {object} payload - The test payload
+  @param {object} recipient - The email's recipient
+{% enddoc %}
+{% liquid
+  if recipient.user_id == blank
+    return null
+  endif
+  assign name = 'item-' | append: payload.item.id | append: '.ics'
+  assign url = 'https://example.com/?item=' | append: payload.item.id
+  assign files = {}
+  assign files[name] = { "url": url }
+  return files
+%}
