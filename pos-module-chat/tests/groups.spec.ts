@@ -267,6 +267,9 @@ test.describe('Group conversations', () => {
     await test.step('the conversation says who added whom - live, and to everyone in it - but its card still shows the last message', async () => {
       // once - adding the same person again added nobody
       await expect(systemLines).toHaveCount(systemLinesBefore + 1);
+      // and the same after a reload - the inbox renders its newest messages from a query of its own
+      await a.page.reload();
+      await expect(systemLines).toHaveCount(systemLinesBefore + 1);
 
       // the person added sees it too, among the messages from before
       const lines = await n.page.evaluate(async (id) => {
