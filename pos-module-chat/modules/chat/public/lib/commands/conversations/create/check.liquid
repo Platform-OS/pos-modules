@@ -1,12 +1,46 @@
+{% doc %}
+  Whether the current user may start a conversation with these people: at least one other person,
+  at most queries/conversations/max_participants people, `chat.groups.create` for more than one
+  other person (a group), and every other one has to pass commands/conversations/find_or_create/check
+  - the rule on who may contact whom, the one to overwrite for a host's own rules.
+
+  @param {object} object - { participant_ids, participant_read_ids, participants_key } as built by
+    conversations/create/build
+  @param {object} current_profile - the profile starting the conversation
+{% enddoc %}
 {% liquid
   assign c = { "errors": {}, "valid": true }
 
-  function c = 'modules/core/validations/presence', c: c, object: object, field_name: 'participant_ids'
-  function c = 'modules/core/validations/length', c: c, object: object, field_name: 'participant_ids', minimum: 2, allow_blank: null, value: null, is: null, maximum: null, message_minimum: null, message_maximum: null, message_is: null
-  function c = 'modules/core/validations/presence', c: c, object: object, field_name: 'participant_read_ids'
+  assign me = [current_profile.id]
+  assign others = object.participant_ids | array_subtract: me
+  if others.size == 0
+    function c = 'modules/core/helpers/register_error', contract: c, field_name: 'participant_ids', key: 'modules/chat/validation.without_participants'
+  endif
+
+  function max = 'modules/chat/queries/conversations/max_participants'
+  if object.participant_ids.size > max
+    assign too_many = 'modules/chat/validation.group_too_large' | t: count: max
+    function c = 'modules/core/helpers/register_error', contract: c, field_name: 'participant_ids', message: too_many
+  endif
+
+  if others.size > 1
+    function can_create_groups = 'modules/user/helpers/can_do', requester: current_profile, do: 'chat.groups.create', entity: null, access_callback: null
+    unless can_create_groups
+      function c = 'modules/core/helpers/register_error', contract: c, field_name: 'group', key: 'modules/chat/validation.groups_not_allowed'
+    endunless
+  endif
+
+  if c.valid
+    assign contact = { "participant_ids": object.participant_ids }
+    function contact = 'modules/chat/commands/conversations/find_or_create/check', object: contact, current_profile: current_profile
+    if contact.valid != true
+      assign c.errors = c.errors | hash_merge: contact.errors
+      assign c.valid = false
+    endif
+  endif
 
   assign object.valid = c.valid
   assign object.errors = c.errors
 
   return object
- %}
+%}

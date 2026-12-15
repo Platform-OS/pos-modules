@@ -1,34 +1,50 @@
+{% doc %}
+  The conversation of exactly the current user and the given people - one other person for a
+  conversation of two, more for a group: the one that exists (of several, the one
+  queries/conversations/find_by_key picks, the same the inbox page shows), or a new one. Called
+  when a conversation the inbox shows as a draft gets its first message or attachment
+  (POST api/chat/conversations).
+
+  platformOS has no unique index, so two requests at once (two people starting the same draft, two
+  tabs, a double click, or a start that timed out on the client but went through on the server and
+  is sent again) would both create one. Under the conversation_lock (see conversations/lock) the
+  second one waits for the first, then finds its conversation. An existing conversation is returned
+  without the checks - the user is in it already.
+
+  Returns the conversation ({ id, ... }, with `created` when it's new), or the object with
+  { valid: false, errors }.
+
+  @param {object} object - { participant_ids } - the profile ids of the others
+  @param {object} current_profile - the profile starting it, a participant too
+{% enddoc %}
 {% liquid
-  function object = 'modules/chat/commands/conversations/find_or_create/build', object: object, current_profile: current_profile
+  function object = 'modules/chat/commands/conversations/create/build', object: object, current_profile: current_profile
 
-  if object.conversation_id
-    function conversation = 'modules/chat/queries/conversations/find_by_participant', id: object.conversation_id, participant_id: current_profile.id, include_messages: true
-  else
-    function conversation = 'modules/chat/queries/conversations/find_by_participants', participant_ids: object.participant_ids, include_messages: true
-    unless conversation
-      # who may start a conversation with whom - see find_or_create/check
-      function object = 'modules/chat/commands/conversations/find_or_create/check', object: object, current_profile: current_profile
-      if object.valid != true
-        return object
-      endif
-
-      # platformOS has no unique index, so two requests at once (two tabs, a double click)
-      # would both get here and both create it. Under the lock (see conversations/lock) the
-      # second one waits for the first, then finds its conversation. The lock's row has to
-      # exist before the transaction (see conversations/lock/prepare)
-      function _ = 'modules/chat/commands/conversations/lock/prepare'
-
-      transaction timeout: 10
-        function _ = 'modules/chat/commands/conversations/lock'
-        graphql r = 'modules/chat/conversations/oldest_by_participants', participant_ids: object.participant_ids
-        assign conversation = r.conversations.results.first
-        unless conversation
-          function conversation = 'modules/chat/commands/conversations/create', object: object, current_profile: current_profile
-          assign conversation.created = true
-        endunless
-      endtransaction
-    endunless
+  # nobody else named - the check below refuses it; looked up, it'd find a group everyone else left
+  if object.participant_ids.size > 1
+    function conversation = 'modules/chat/queries/conversations/find_by_key', participants_key: object.participants_key
+    if conversation
+      return conversation
+    endif
   endif
+
+  # outside the lock - it reads the people's profiles and roles, the lock is held only to look
+  # again and create
+  function object = 'modules/chat/commands/conversations/create/check', object: object, current_profile: current_profile
+  if object.valid != true
+    return object
+  endif
+
+  # the lock's row has to exist before the transaction (see conversations/lock/prepare)
+  function _ = 'modules/chat/commands/conversations/lock/prepare'
+  transaction timeout: 10
+    function _ = 'modules/chat/commands/conversations/lock'
+    function conversation = 'modules/chat/queries/conversations/find_by_key', participants_key: object.participants_key
+    unless conversation
+      function conversation = 'modules/core/commands/execute', mutation_name: 'modules/chat/conversations/create', object: object, selection: 'record_create'
+      assign conversation.created = true
+    endunless
+  endtransaction
 
   return conversation
 %}

@@ -11,82 +11,73 @@ slug: inbox
   # The page only reads - it neither creates a conversation nor marks one read. The
   # session cookie is SameSite=Lax, so a link or redirect from another site (or a
   # prefetch) would otherwise do both on the user's behalf. A conversation that doesn't
-  # exist yet is shown empty and created by POST api/chat/conversations (a group by POST
-  # api/chat/groups with `reuse`, which takes the group of these people if it was started
-  # meanwhile) once its first message or attachment is sent, and the open
-  # conversation is marked read over the WebSocket (see pos-chat.js).
+  # exist yet is shown empty and created by POST api/chat/conversations (which takes the
+  # conversation of these people if it was started meanwhile) once its first message or
+  # attachment is sent, and the open conversation is marked read over the WebSocket (see
+  # pos-chat.js).
 
   # The "New conversation" button (new=true): the people are picked in the conversation's header
-  # (partials/picker), and each pick opens the page again with them - one person as to_uuid, more
-  # as to_uuids[]. The conversation with exactly them is shown when there is one, an empty one
-  # otherwise, created with its first message.
+  # (partials/picker), and each pick opens the page again with them as to_uuids[]. The
+  # conversation with exactly them is shown when there is one, an empty one otherwise, created
+  # with its first message.
   assign new_conversation = false
   assign max_selected = 1
-  assign can_create_groups = false
   if context.params.new != blank
     assign new_conversation = true
-  endif
-  if new_conversation or context.params.to_uuids != blank
-    # one person for a conversation between two, more start a group - only with chat.groups.create
+    # one person for a conversation of two, more start a group - only with chat.groups.create
     function can_create_groups = 'modules/user/helpers/can_do', requester: current_profile, do: 'chat.groups.create', entity: null, access_callback: null
     if can_create_groups
-      function max_participants = 'modules/chat/queries/groups/max_participants'
+      function max_participants = 'modules/chat/queries/conversations/max_participants'
       assign max_selected = max_participants | minus: 1
     endif
   endif
 
-  assign to_uuid = context.params.to_uuid
-  assign group_profiles = []
-  if context.params.conversation_id == blank and context.params.to_uuids != blank
-    function found = 'modules/chat/queries/participants/ids_by_uuids', uuids: context.params.to_uuids
+  # the people to talk with: to_uuids[] from the picker, or to_uuid - a link to one person's chat
+  assign uuids = context.params.to_uuids
+  if uuids == blank and context.params.to_uuid != blank
+    assign uuids = [context.params.to_uuid]
+  endif
+  assign other_profiles = []
+  if context.params.conversation_id == blank and uuids != blank
+    function found = 'modules/chat/queries/participants/ids_by_uuids', uuids: uuids
     if found.valid
       for profile in found.profiles
         unless profile.id == current_profile.id
-          assign group_profiles << profile
+          assign other_profiles << profile
         endunless
       endfor
-      if group_profiles.size == 1
-        # just one other person - the conversation between the two of you
-        assign to_uuid = group_profiles.first.uuid
-        assign group_profiles = []
-      endif
     endif
   endif
 
   if context.params.conversation_id != blank
     function current_conversation = 'modules/chat/queries/conversations/find_by_participant', id: context.params.conversation_id, participant_id: current_profile.id, include_messages: true
-  elsif group_profiles.size > 1
+  elsif other_profiles.size > 0
     assign me = [current_profile.id]
-    assign others = group_profiles | map: 'id'
+    assign others = other_profiles | map: 'id'
     assign participant_ids = me | concat: others
-    function current_conversation = 'modules/chat/queries/groups/find_by_participants', participant_id: current_profile.id, participant_ids: participant_ids
+    function current_conversation = 'modules/chat/queries/conversations/find_by_participants', participant_id: current_profile.id, participant_ids: participant_ids
     unless current_conversation
-      assign current_conversation = { "kind": "group", "participant_ids": participant_ids, "participant_read_ids": me, "messages": [] }
-      # the same rules that decide it when the first message is sent
-      function allowed = 'modules/chat/commands/groups/create/check', object: current_conversation, current_profile: current_profile
-      if allowed.valid and can_create_groups
-        assign to_uuids = group_profiles | map: 'uuid'
+      assign current_conversation = { "participant_ids": participant_ids, "participant_read_ids": me, "messages": [] }
+      # the same rules that decide it when the first message is sent, so people who can't be
+      # messaged are shown as such instead of failing on Send
+      function allowed = 'modules/chat/commands/conversations/create/check', object: current_conversation, current_profile: current_profile
+      if allowed.valid
+        assign to_uuids = other_profiles | map: 'uuid'
         assign current_conversation.to_uuids = to_uuids | join: ','
       else
         assign current_conversation.unavailable = true
       endif
     endunless
-  elsif to_uuid != blank
-    function record = 'modules/chat/queries/records/find_by_uuid', uuid: to_uuid
-    if record and record.id != current_profile.id
-      assign participant_ids = [current_profile.id, record.id] | sort
-      function current_conversation = 'modules/chat/queries/conversations/find_by_participants', participant_ids: participant_ids, include_messages: true
-      unless current_conversation
-        assign current_conversation = { "participant_ids": participant_ids, "messages": [] }
-        # the same rule that decides it when the first message is sent, so a person who
-        # can't be messaged is shown as such instead of failing on Send
-        function allowed = 'modules/chat/commands/conversations/find_or_create/check', object: current_conversation, current_profile: current_profile
-        if allowed.valid
-          assign current_conversation.to_uuid = to_uuid
-        else
-          assign current_conversation.unavailable = true
-        endif
-      endunless
+  endif
+
+  # the + button of the header, to add people: anyone in a group can, adding people to a
+  # conversation of two makes it a group - only with chat.groups.create
+  assign can_add_participants = false
+  if current_conversation.id
+    if current_conversation.participant_ids.size > 2
+      assign can_add_participants = true
+    else
+      function can_add_participants = 'modules/user/helpers/can_do', requester: current_profile, do: 'chat.groups.create', entity: null, access_callback: null
     endif
   endif
 
@@ -102,5 +93,5 @@ slug: inbox
     assign current_conversation.participants = participants
   endif
 
-  render 'modules/chat/inbox', current_conversation: current_conversation, conversations: conversations, current_profile: current_profile, new_conversation: new_conversation, max_selected: max_selected
+  render 'modules/chat/inbox', current_conversation: current_conversation, conversations: conversations, current_profile: current_profile, new_conversation: new_conversation, max_selected: max_selected, can_add_participants: can_add_participants
 %}

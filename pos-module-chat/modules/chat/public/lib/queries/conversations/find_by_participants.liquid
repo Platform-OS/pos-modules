@@ -1,36 +1,27 @@
 {% doc %}
-  The conversation between exactly these people - never a group, even one with the same
-  participants (groups aren't told apart by who takes part in them).
+  The conversation of exactly these people - two, or more for a group - with its participants'
+  profiles and newest messages (as queries/conversations/find_by_participant returns it), null
+  when there is none. Found by its participants_key (helpers/participants_key) - of several, the
+  one queries/conversations/find_by_key picks, the same as commands/conversations/find_or_create
+  takes when the page's draft gets its first message.
 
-  @param {array} participant_ids - the profile ids, sorted
-  @param {boolean} [include_messages] - to add the newest messages, with their attachments
+  @param {string} participant_id - the current user's profile id, one of participant_ids
+  @param {array} participant_ids - the profile ids, the current user's included
 {% enddoc %}
 {% liquid
-  if participant_ids == blank or participant_ids.size < 2
-    log 'Something went wrong. Not enough participants', type: 'ERROR'
+  assign ids = participant_ids | uniq
+  if participant_id == blank or ids.size < 2
     return null
   endif
 
-  graphql r = 'modules/chat/conversations/search', limit: 1, participant_ids: participant_ids, kind_exists: false, include_messages: include_messages, messages_limit: 30
+  function participants_key = 'modules/chat/helpers/participants_key', participant_ids: ids
+  function found = 'modules/chat/queries/conversations/find_by_key', participants_key: participants_key
 
-  assign conversation = r.conversations.results.first
-
-  if conversation
-    # all of them in one query - a group can have many
-    function profiles = 'modules/chat/queries/participants/profiles', ids: conversation.participant_ids
-    assign participants = []
-    for conversation_participant_id in conversation.participant_ids
-      assign profile = profiles | array_select: id: conversation_participant_id | first
-      assign participants << profile
-    endfor
-
-    assign conversation.participants = participants
-
-    if conversation.messages
-      function resolved_messages = 'modules/chat/queries/messages/with_media', messages: conversation.messages, conversation_id: conversation.id
-      assign conversation.messages = resolved_messages
-    endif
+  if found == null
+    return null
   endif
 
+  function conversation = 'modules/chat/queries/conversations/find_by_participant', id: found.id, participant_id: participant_id, include_messages: true
+
   return conversation
- %}
+%}

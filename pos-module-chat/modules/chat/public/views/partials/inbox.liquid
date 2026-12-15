@@ -1,6 +1,24 @@
+{% doc %}
+  The inbox: the conversations list, and the open conversation (or the "New conversation" picker).
+
+  @param {object} [current_conversation] - the open conversation, or the draft of one not started yet
+  @param {object} conversations - queries/conversations/search_by_participant's first page
+  @param {object} current_profile - the current user's profile
+  @param {boolean} [new_conversation] - shows the people picker in the header (/inbox?new=true)
+  @param {number} [max_selected] - how many people the picker can pick
+  @param {boolean} [can_add_participants] - shows the header's + button that adds people to the
+    open conversation - any group's people can, a conversation of two becomes a group (needs
+    chat.groups.create)
+{% enddoc %}
 {% liquid
-  # how many people a group can have - for the + button of a group's header, and its error message
-  function max_participants = 'modules/chat/queries/groups/max_participants'
+  # how many people a conversation can have - for the + button of the header, and its error message
+  function max_participants = 'modules/chat/queries/conversations/max_participants'
+  # more than two people - there's no other marker: a conversation of two that someone is added to
+  # is a group from then on
+  assign is_group = false
+  if current_conversation.participant_ids.size > 2
+    assign is_group = true
+  endif
 %}
 <script>
   /* namespace - each part on its own, a host may have its own window.pos without some of them */
@@ -77,7 +95,7 @@
     assign other_participants = participants | array_subtract: current_participants
     assign from_profile = other_participants | first
     if from_profile
-      if current_conversation.kind == 'group'
+      if is_group
         # a group is named by all of its people, like its sidebar card (partials/conversations)
         function name = 'modules/chat/helpers/participant_names', participants: participants, current_profile_id: current_profile.id
         # up to 7, for the header's stack - the draft's sidebar card shows the first 4 of them
@@ -90,7 +108,7 @@
     endif
   endif
 
-  # opened with to_uuid and not started yet (it's created with its first message), or started
+  # opened with to_uuid / to_uuids and not started yet (it's created with its first message), or started
   # without a message yet - either way it isn't in the conversations list (only conversations
   # with last_message_at are), so it gets a card of its own on top, shown as the open one
   assign draft = false
@@ -102,7 +120,6 @@
 <div
   id="pos-chat-inbox"
   data-conversation-id="{{ current_conversation.id }}"
-  data-to-uuid="{{ current_conversation.to_uuid }}"
   data-to-uuids="{{ current_conversation.to_uuids }}"
   class="pos-app {% if current_conversation or new_conversation %} pos-chat-inbox-conversation-active {% endif %}"
 >
@@ -140,7 +157,7 @@
 
   {% if current_conversation %}
     <div class="pos-chat-conversation" id="pos-chat-conversation">
-      <header class="pos-chat-conversation-header{% if current_conversation.kind == 'group' and new_conversation == blank %} pos-chat-conversation-header-group{% endif %}">
+      <header class="pos-chat-conversation-header{% if is_group and new_conversation == blank %} pos-chat-conversation-header-group{% endif %}">
         <a href="/inbox" class="pos-chat-conversation-header-back pos-button">
           <span class="pos-label">Show conversations list</span>
           {% render 'modules/common-styling/icon', icon: 'dashLeft', class: null %}
@@ -148,7 +165,7 @@
         {% if new_conversation %}
           {% comment %} opened from the picker - it stays, to change the people {% endcomment %}
           {% render 'modules/chat/picker', max_selected: max_selected, selected: other_participants %}
-        {% elsif current_conversation.kind == 'group' %}
+        {% elsif is_group %}
           {% comment %} the avatars (at most 7) stacked before the names, like the group's sidebar card, but not shrunk {% endcomment %}
           <span class="pos-chat-conversation-header-avatars" aria-hidden="true">
             {% for avatar in avatars limit: 7 %}
@@ -169,17 +186,6 @@
               </li>
             {% endfor %}
           </ul>
-          {% if current_conversation.id %}
-            {% liquid
-              # adding people, at the end of the header - the picker's + button and search
-              # (module.picker in its `add` mode): each pick adds the person and reloads the page
-              assign participant_uuids = other_participants | map: 'uuid' | array_compact | join: ','
-              assign add_label = 'modules/chat/picker.add' | t
-            %}
-            <div class="pos-chat-picker-group" id="pos-chat-picker" data-mode="add" data-max-selected="{{ max_participants | minus: 1 }}" data-participant-uuids="{{ participant_uuids }}">
-              {% render 'modules/chat/picker_add', label: add_label %}
-            </div>
-          {% endif %}
         {% else %}
           {% liquid
             if from_profile
@@ -187,6 +193,18 @@
             endif
           %}
           <span class="pos-chat-conversation-header-name" title="{{ name }}">{{ name }}</span>
+        {% endif %}
+        {% if new_conversation == blank and current_conversation.id and can_add_participants %}
+          {% liquid
+            # adding people, at the end of the header - the picker's + button and search
+            # (module.picker in its `add` mode): each pick adds the person and reloads the page.
+            # Added to a conversation of two, they make it a group
+            assign participant_uuids = other_participants | map: 'uuid' | array_compact | join: ','
+            assign add_label = 'modules/chat/picker.add' | t
+          %}
+          <div class="pos-chat-picker-group" id="pos-chat-picker" data-mode="add" data-max-selected="{{ max_participants | minus: 1 }}" data-participant-uuids="{{ participant_uuids }}">
+            {% render 'modules/chat/picker_add', label: add_label %}
+          </div>
         {% endif %}
       </header>
       <div class="pos-chat-conversation-messagesContainer" id="chat-messagesList-container">
@@ -198,10 +216,6 @@
         <ul class="pos-chat-messages" id="chat-messagesList">
           {% liquid
             assign list = current_conversation.messages | reverse
-            assign is_group = false
-            if current_conversation.kind == 'group'
-              assign is_group = true
-            endif
             render 'modules/chat/messages', messages: list, current_profile: current_profile, group: is_group, participants: current_conversation.participants
           %}
         </ul>
@@ -212,7 +226,7 @@
         commands/conversations/find_or_create/check), so there is nothing to type into
       {% endcomment %}
       <footer class="pos-chat-conversation-unavailable" id="chat-unavailable">
-        {% if current_conversation.kind == 'group' %}
+        {% if is_group %}
           {{ 'modules/chat/group_unavailable' | t }}
         {% else %}
           {{ 'modules/chat/recipient_unavailable' | t }}

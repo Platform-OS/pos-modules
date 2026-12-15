@@ -1,0 +1,19 @@
+# a page of the whole conversations table, sorted by id - for
+# migrations/20261215120000_set_conversations_participants_key
+query search_for_participants_key($page: Int = 1, $limit: Int = 100) {
+  conversations: records(
+    per_page: $limit
+    page: $page
+    sort: { id: { order: ASC } }
+    filter: {
+      table: { exact: "modules/chat/conversation" }
+    }
+  ) {
+    total_pages
+    results {
+      id
+      participant_ids: property_array(name: "participant_ids")
+      participants_key: property(name: "participants_key")
+    }
+  }
+}

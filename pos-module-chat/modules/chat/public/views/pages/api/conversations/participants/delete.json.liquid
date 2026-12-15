@@ -1,16 +1,16 @@
 ---
-slug: api/chat/groups/participants
+slug: api/chat/conversations/participants
 method: delete
 ---
 
 {% doc %}
-  Leave a group conversation (commands/groups/leave) - only the current user, nobody can remove
-  anyone else. A conversation between two people can't be left.
+  Leave a group conversation (commands/conversations/leave) - only the current user, nobody can
+  remove anyone else. Only a conversation of three or more people can be left.
 
   Responds with { id }, 404 when the current user doesn't take part in the conversation (any
-  more), or 422 with { errors } for a conversation between two people.
+  more), or 422 with { errors } for a conversation of two people.
 
-  @param {string} conversation_id - the group's id
+  @param {string} conversation_id - the conversation's id
 {% enddoc %}
 
 {% liquid
@@ -22,7 +22,7 @@ method: delete
 
   assign conversation_id = context.params.conversation_id
   assign object = { "conversation_id": conversation_id }
-  function result = 'modules/chat/commands/groups/leave', object: object, current_profile: current_profile
+  function result = 'modules/chat/commands/conversations/leave', object: object, current_profile: current_profile
 
   if result.valid
     assign res = { "id": result.conversation_id }

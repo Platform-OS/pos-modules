@@ -1,0 +1,21 @@
+{% comment %}
+  Every conversation is found by its people's participants_key (helpers/participants_key,
+  queries/conversations/find_by_key) - a conversation of two the same way as a group. Before,
+  only groups had it, and a conversation of two people was told apart by having no `kind`; this
+  sets it on those, from their participant_ids.
+
+  One background job per page of conversations, so a big table doesn't time out the deploy.
+  Pages are taken over the whole table sorted by id - not filtered by the property - so updating
+  a conversation doesn't shift the pages other jobs work on.
+{% endcomment %}
+{% liquid
+  assign per_page = 100
+  graphql r = 'modules/chat/conversations/search_for_participants_key', page: 1, limit: per_page
+  assign total_pages = r.conversations.total_pages
+
+  for page in (1..total_pages)
+    background _job = 'modules/chat/migrations/set_participants_key_page', page: page, per_page: per_page
+  endfor
+
+  log total_pages, type: 'chat: set conversations participants_key - pages scheduled'
+%}

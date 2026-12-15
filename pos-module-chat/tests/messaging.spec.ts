@@ -205,7 +205,7 @@ test.describe('Testing messaging', () => {
     });
 
     await test.step('starting the conversation without the CSRF token is refused', async () => {
-      const response = await page.request.post('/api/chat/conversations', { form: { to_uuid: toUuid! } });
+      const response = await page.request.post('/api/chat/conversations', { form: { 'participant_uuids[]': toUuid! } });
       expect(response.status()).toBe(403);
       expect(await conversationId()).toBe('');
     });
@@ -326,7 +326,7 @@ test.describe('Testing messaging', () => {
       const start = () => fetch('/api/chat/conversations', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': (window as any).pos.csrfToken },
-        body: JSON.stringify({ to_uuid: toUuid })
+        body: JSON.stringify({ participant_uuids: [toUuid] })
       }).then(response => response.json()).then(json => json.id);
 
       const ids = await Promise.all([start(), start(), start()]);
