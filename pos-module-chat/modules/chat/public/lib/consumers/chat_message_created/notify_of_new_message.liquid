@@ -10,7 +10,9 @@
     # gone by now (deleted since it was sent) - without this the search below would get
     # no conversation_id, so it would look through every conversation's messages
     if message
-      graphql g = 'modules/chat/messages/search', conversation_id: message.conversation_id
+      # of the messages people wrote - a system message after it ("Anna added Bob") doesn't
+      # supersede it, as nobody is notified of that one
+      graphql g = 'modules/chat/messages/last_written', conversation_id: message.conversation_id
       assign last_message = g.messages.results.first
 
       if last_message.id == message.id

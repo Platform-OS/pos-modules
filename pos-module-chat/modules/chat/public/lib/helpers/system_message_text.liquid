@@ -1,0 +1,43 @@
+{% doc %}
+  The text of a system message - the line in a conversation that says what happened in it, like
+  "Anna Smith added Bob Jones, Carol White". Named in the third person, the same for everyone: a
+  live one is broadcast to all the participants as one HTML. Returned as plain text - escape it
+  when putting it into HTML. Blank for a kind of system message this module doesn't know, which
+  isn't shown.
+
+  @param {object} message - the message: system (what happened), autor_id (who did it), subject_ids
+  @param {object} people - the profiles the message names, by id - a profile that no longer exists
+    is "Someone"
+{% enddoc %}
+{% liquid
+  assign someone = 'modules/chat/system.someone' | t
+
+  assign actor = people[message.autor_id]
+  function actor_name = 'modules/chat/helpers/profile_name', profile: actor
+  if actor_name == blank
+    assign actor_name = someone
+  endif
+
+  assign names = []
+  for subject_id in message.subject_ids
+    assign subject = people[subject_id]
+    function subject_name = 'modules/chat/helpers/profile_name', profile: subject
+    if subject_name == blank
+      assign subject_name = someone
+    endif
+    assign names << subject_name
+  endfor
+  if names.size == 0
+    assign names << someone
+  endif
+  assign names = names | join: ', '
+
+  case message.system
+    when 'participants_added'
+      assign text = 'modules/chat/system.participants_added' | t: actor: actor_name, names: names
+    else
+      assign text = ''
+  endcase
+
+  return text
+%}

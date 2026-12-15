@@ -58,6 +58,9 @@ window.pos.modules.chat = function(userSettings = {}){
   // class of the messages written by the current user - a live message comes without it, as
   // both participants get the same HTML, and it's added by its data-autor-id (string)
   module.settings.authoredClass = 'pos-chat-message-authored';
+  // class of a system message - a line that says what happened, like "Anna added Bob", with no
+  // author (no data-autor-id), rendered by message.liquid (string)
+  module.settings.systemMessageClass = 'pos-chat-message-system';
   // url the older messages are loaded from, rendered as in the inbox (string)
   module.settings.messagesUrl = '/messages.frame';
   // the id of the currently logged user (string)
@@ -743,6 +746,12 @@ window.pos.modules.chat = function(userSettings = {}){
           const authored = li.classList.contains(module.settings.authoredClass);
 
           module.showMessage(li);
+
+          // a system message ("Anna added Bob") isn't on the sidebar's card and changes nothing
+          // unread - the conversation stays where it is in the list
+          if(li.classList.contains(module.settings.systemMessageClass)){
+            return;
+          }
 
           // a new message moves the conversation up the list and changes its card - done right here
           // when it can be, the whole list is reloaded otherwise

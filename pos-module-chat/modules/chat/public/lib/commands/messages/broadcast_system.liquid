@@ -1,0 +1,31 @@
+{% doc %}
+  Sends a system message (commands/messages/create_system) to the open views of its conversation
+  (its `conversate` room), rendered by message.liquid like a live message - `{ html }`, with no
+  `preview`, as the sidebar's card doesn't show system messages (pos-chat.js leaves the card as
+  it is). Named in the third person, as everyone gets the same HTML.
+
+  @param {object} message - the system message, as commands/messages/create_system returns it
+{% enddoc %}
+{% liquid
+  assign named_ids = [message.autor_id]
+  if message.subject_ids
+    assign named_ids = named_ids | concat: message.subject_ids
+  endif
+  function profiles = 'modules/chat/queries/participants/profiles', ids: named_ids
+  assign people = {}
+  for profile in profiles
+    assign people[profile.id] = profile
+  endfor
+
+  capture html
+    render 'modules/chat/message', message: message, authored: false, show_time: true, timezone: null, author: null, new_author: false, people: people
+  endcapture
+  assign html = html | strip
+
+  if html != blank
+    assign payload = { "html": html }
+    graphql _broadcast = 'modules/chat/messages/broadcast', room_id: message.conversation_id, payload: payload
+  endif
+
+  return null
+%}

@@ -2,6 +2,10 @@
 
 All notable changes to this project will be documented in this file. Dates are displayed in UTC.
 
+## v4.1.0
+
+* Feature: adding people to a conversation adds a system message to it - a line among the messages saying who added whom ("Anna Smith added Bob Jones", the new `modules/chat/system.participants_added` translation), sent live to everyone who has the conversation open. It isn't shown on the sidebar's card, sends no notifications, doesn't make the conversation unread and doesn't move it up the list. Messages have two new properties, `system` and `subject_ids`; the messages people write don't have them.
+
 ## v4.0.0
 
 * Breaking: conversations between two people and group conversations are one kind of conversation - a conversation of more than two people is a group. The `kind` property is gone; every conversation is found by its people's `participants_key` (the new migration `20261215120000_set_conversations_participants_key` sets it on the existing conversations of two, in background jobs - until they finish, an older conversation of two isn't found by its people, so a duplicate could be started meanwhile).

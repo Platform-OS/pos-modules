@@ -238,6 +238,12 @@ test.describe('Group conversations', () => {
     await newcomerNotifications.startListening(await newcomerNotifications.ownNotificationsRoomId());
     let joinedCount = 0;
 
+    // the creator has the conversation open in the inbox (sendMessage) - the line saying who added
+    // whom comes there live. Counted first: the conversation is the two's from the runs before too.
+    const systemText = `${member.name} added ${newcomer.name}`;
+    const systemLines = a.page.locator('.pos-chat-message-system', { hasText: systemText });
+    const systemLinesBefore = await systemLines.count();
+
     await test.step('a member who didn\'t start it adds someone, once - the same conversation, now of three', async () => {
       const added = await addParticipants(b.page, groupId, [newcomerUuid]);
       expect(added.status).toBe(200);
@@ -256,6 +262,28 @@ test.describe('Group conversations', () => {
       // the two have no conversation of their own any more - opening one starts a new, empty one
       const inbox = await (await a.page.request.get(`/inbox?to_uuid=${memberUuid}`)).text();
       expect(inbox.match(/data-conversation-id="([^"]*)"/)?.[1]).toBe('');
+    });
+
+    await test.step('the conversation says who added whom - live, and to everyone in it - but its card still shows the last message', async () => {
+      // once - adding the same person again added nobody
+      await expect(systemLines).toHaveCount(systemLinesBefore + 1);
+      // and the same after a reload - the inbox renders its newest messages from a query of its own
+      await a.page.reload();
+      await expect(systemLines).toHaveCount(systemLinesBefore + 1);
+
+      // the person added sees it too, among the messages from before
+      const lines = await n.page.evaluate(async (id) => {
+        const doc = new DOMParser().parseFromString(await (await fetch(`/messages.frame?conversation_id=${id}&per_page=50`)).text(), 'text/html');
+        return [...doc.querySelectorAll('.pos-chat-message-system')].map(el => el.textContent!.trim());
+      }, groupId);
+      expect(lines).toContain(systemText);
+
+      const card = await a.page.evaluate(async (id) => {
+        const doc = new DOMParser().parseFromString(await (await fetch('/conversations.frame?per_page=50')).text(), 'text/html');
+        return doc.querySelector(`li[data-conversation-id="${id}"]`)?.textContent ?? '';
+      }, groupId);
+      expect(card).toContain(text);
+      expect(card).not.toContain('added');
     });
 
     await test.step('the person added sees the whole history, as unread, and can open the live view', async () => {

@@ -8,6 +8,8 @@
     side comes from pos-chat-message-authored, so a live message's HTML is the same for everyone)
   @param {boolean} [new_author] - with author: someone else wrote the message before it (or there's
     none) - its avatar is shown even when its time isn't (the avatar follows the time otherwise)
+  @param {object} [people] - for a system message (one with `system`): the profiles it names, by
+    id (see helpers/system_message_text)
 {% enddoc %}
 
 
@@ -31,6 +33,27 @@
     assign display_time = false
   endif
 %}
+
+{% comment %}
+  A system message - "Anna added Bob": one centered line, with no author, avatar or bubble. It
+  has no data-autor-id, so pos-chat.js doesn't take it for the current user's, and the message
+  after it shows its author's avatar. The time is shown by the same rules as a message's, and
+  still orders it.
+{% endcomment %}
+{% if message.system %}
+  {% comment %} a kind this module doesn't know has no text, and isn't shown {% endcomment %}
+  {% function system_text = 'modules/chat/helpers/system_message_text', message: message, people: people %}
+  {% if system_text != blank %}
+  <li class="pos-chat-message pos-chat-message-system"{% if message.id %} data-id="{{ message.id }}"{% endif %}>
+    {% if display_time and message.created_at %}
+      {% render 'modules/common-styling/time', date: message.created_at, format: 'relative', timezone: timezone %}
+    {% else %}
+      <time{% if message.created_at %} datetime="{{ message.created_at }}"{% endif %}></time>
+    {% endif %}
+    <p class="pos-chat-message-system-text">{{ system_text }}</p>
+  </li>
+  {% endif %}
+{% else %}
 
 {% comment %}
   data-autor-id: a live message is broadcast to both participants as the same HTML, rendered
@@ -116,3 +139,4 @@
   {% endif %}
 
 </li>
+{% endif %}
