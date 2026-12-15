@@ -8,30 +8,42 @@
   @param {object} current_profile - the current profile, its messages are shown as authored
   @param {boolean} [group] - a group conversation: each message shows its author's avatar
   @param {array} [participants] - the conversation's profiles, when the caller has them - the
-    authors not among them (someone who left, or all of them without it) are looked up in one query
+    people not among them (someone who left, or all of them without it) are looked up in one query
 {% enddoc %}
 {% liquid
-  # a group's authors, by profile id - from the participants given, the rest in one query
+  # the people the messages name, by profile id - a group's authors, and the ones each system
+  # message ("Anna added Bob") names, in any conversation (a group left down to two keeps them) -
+  # from the participants given, the rest in one query
   assign authors = {}
-  if group
-    for profile in participants
-      if profile
-        assign authors[profile.id] = profile
-      endif
-    endfor
-    assign missing_ids = []
-    for message in messages
-      if authors[message.autor_id] == blank
-        assign missing_ids << message.autor_id
-      endif
-    endfor
-    assign missing_ids = missing_ids | uniq
-    if missing_ids.size > 0
-      function found = 'modules/chat/queries/participants/profiles', ids: missing_ids
-      for profile in found
-        assign authors[profile.id] = profile
-      endfor
+  for profile in participants
+    if profile
+      assign authors[profile.id] = profile
     endif
+  endfor
+  assign missing_ids = []
+  for message in messages
+    if message.system
+      assign named_ids = [message.autor_id]
+      if message.subject_ids
+        assign named_ids = named_ids | concat: message.subject_ids
+      endif
+    elsif group
+      assign named_ids = [message.autor_id]
+    else
+      continue
+    endif
+    for named_id in named_ids
+      if named_id != blank and authors[named_id] == blank
+        assign missing_ids << named_id
+      endif
+    endfor
+  endfor
+  assign missing_ids = missing_ids | uniq
+  if missing_ids.size > 0
+    function found = 'modules/chat/queries/participants/profiles', ids: missing_ids
+    for profile in found
+      assign authors[profile.id] = profile
+    endfor
   endif
 
   # 7 minutes, in seconds - keep in step with timeGroupThreshold in pos-chat.js
@@ -40,6 +52,24 @@
   assign previous_autor_id = null
 
   for message in messages
+    if message.system
+      # its time follows the same rules as a message's - and the message after it shows its
+      # author's avatar, as after someone else's message
+      assign show_time = true
+      if previous_created_at
+        assign current_epoch = message.created_at | to_time | date: '%s' | plus: 0
+        assign previous_epoch = previous_created_at | to_time | date: '%s' | plus: 0
+        assign gap_seconds = current_epoch | minus: previous_epoch
+        if gap_seconds < time_group_threshold
+          assign show_time = false
+        endif
+      endif
+      assign previous_created_at = message.created_at
+      assign previous_autor_id = null
+      render 'modules/chat/message', message: message, authored: false, show_time: show_time, timezone: current_profile.properties.timezone, author: null, new_author: false, people: authors
+      continue
+    endif
+
     if message.autor_id == current_profile.id
       assign authored = true
     else
@@ -74,6 +104,6 @@
       assign author = { "name": author_name, "image_src": author_profile.avatar.photo.versions.sm }
     endif
 
-    render 'modules/chat/message', message: message, authored: authored, show_time: show_time, timezone: current_profile.properties.timezone, author: author, new_author: new_author
+    render 'modules/chat/message', message: message, authored: authored, show_time: show_time, timezone: current_profile.properties.timezone, author: author, new_author: new_author, people: null
   endfor
 %}

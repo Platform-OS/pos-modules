@@ -1,0 +1,18 @@
+# the newest message people wrote in a conversation - system messages left out
+query last_written($conversation_id: String!) {
+  messages: records(
+    per_page: 1
+    sort: { id: { order: DESC } }
+    filter: {
+      table: { exact: "modules/chat/message" }
+      properties: [
+        { name: "conversation_id", value: $conversation_id }
+        { name: "system", exists: false }
+      ]
+    }
+  ) {
+    results {
+      id
+    }
+  }
+}

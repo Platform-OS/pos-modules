@@ -1,0 +1,23 @@
+{% doc %}
+  Creates a system message - a line in the conversation that says what happened in it, like
+  "Anna added Bob" (helpers/system_message_text makes the text when it's shown, from the ids, so
+  it names people as they're named now). Unlike messages/create it publishes no event and doesn't
+  touch the conversation: nobody is notified of it, it isn't shown on the sidebar's card and it
+  doesn't move the conversation up the list or make it unread.
+
+  Doesn't broadcast it either - called inside the transaction of the change it records, so the
+  line exists exactly when the change does; the caller sends it to the open views of the
+  conversation after the commit, with messages/broadcast_system.
+
+  @param {object} object - { conversation_id, autor_id (who did it), system (what happened: participants_added), subject_ids }
+{% enddoc %}
+{% liquid
+  function object = 'modules/chat/commands/messages/create_system/build', object: object
+  function object = 'modules/chat/commands/messages/create_system/check', object: object
+
+  if object.valid
+    function object = 'modules/core/commands/execute', mutation_name: 'modules/chat/messages/create_system', object: object, selection: 'record_create'
+  endif
+
+  return object
+%}

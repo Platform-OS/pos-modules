@@ -9,7 +9,8 @@
   (commands/conversations/lock_participants) and reads the participants again under it, so two
   changes of the same conversation at the same time can't overwrite each other, and it can't grow
   past queries/conversations/max_participants. Publishes chat_participants_added with the people
-  added.
+  added, and adds the system message "<current user> added <them>" to the conversation
+  (commands/messages/create_system), sent live to its open views.
 
   Returns the object with `valid`, `errors`, `added_participant_ids` and `not_found` - true when
   the current user doesn't take part in the conversation (or left it meanwhile), for a 404.
@@ -27,6 +28,7 @@
   endif
 
   assign added = []
+  assign system_message = null
   if object.new_participant_ids.size > 0
     function max = 'modules/chat/queries/conversations/max_participants'
 
@@ -57,6 +59,10 @@
           assign read_ids = read_ids | array_subtract: added
           function participants_key = 'modules/chat/helpers/participants_key', participant_ids: participant_ids
           graphql _ = 'modules/chat/conversations/set_participant_ids', id: conversation.id, participant_ids: participant_ids, participant_read_ids: read_ids, participants_key: participants_key
+          # "Anna added Bob" in the conversation - in the same transaction, so it's there exactly
+          # when the people are
+          assign system_object = { "conversation_id": conversation.id, "autor_id": current_profile.id, "system": "participants_added", "subject_ids": added }
+          function system_message = 'modules/chat/commands/messages/create_system', object: system_object
         endif
       else
         # left the conversation meanwhile
@@ -68,6 +74,10 @@
 
   assign object.added_participant_ids = added
   if added.size > 0
+    # to the open views of the conversation, after the commit
+    if system_message.valid
+      function _ = 'modules/chat/commands/messages/broadcast_system', message: system_message
+    endif
     assign event_object = { "conversation_id": object.conversation_id, "participant_ids": added, "added_by_id": current_profile.id }
     function _ = 'modules/core/commands/events/publish', type: 'chat_participants_added', object: event_object, delay: null, max_attempts: null
   endif
