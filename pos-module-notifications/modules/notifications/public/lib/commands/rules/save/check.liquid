@@ -1,0 +1,38 @@
+{% doc %}
+  A rule needs a known trigger and channel, enabled true or false, only
+  resolvers the trigger lists, every required resolver of the channel, and
+  a channel with required resolvers stays on.
+
+  @param {object} object - From modules/notifications/commands/rules/save/build
+{% enddoc %}
+{% liquid
+  assign c = { "errors": {}, "valid": true }
+
+  unless object.known_trigger
+    assign message = 'There is no such notification trigger: ' | append: object.trigger_key
+    function c = 'modules/core/helpers/register_error', contract: c, field_name: 'trigger_key', message: message, key: null
+  endunless
+  unless object.known_channel
+    assign message = 'Unknown channel: ' | append: object.channel
+    function c = 'modules/core/helpers/register_error', contract: c, field_name: 'channel', message: message, key: null
+  endunless
+  if object.enabled == nil
+    function c = 'modules/core/helpers/register_error', contract: c, field_name: 'enabled', message: 'Must be true or false.', key: null
+  endif
+  for name in object.unknown
+    assign message = name | append: ' is not a recipient of this notification'
+    function c = 'modules/core/helpers/register_error', contract: c, field_name: 'resolvers', message: message, key: null
+  endfor
+  for name in object.missing_required
+    assign message = name | append: ' always receives this channel and cannot be removed'
+    function c = 'modules/core/helpers/register_error', contract: c, field_name: 'resolvers', message: message, key: null
+  endfor
+  if object.off_but_required
+    function c = 'modules/core/helpers/register_error', contract: c, field_name: 'enabled', message: 'This channel has recipients who always receive it, so it cannot be switched off.', key: null
+  endif
+
+  assign object.valid = c.valid
+  assign object.errors = c.errors
+
+  return object
+%}

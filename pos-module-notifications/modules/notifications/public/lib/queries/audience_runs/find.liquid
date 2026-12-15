@@ -1,0 +1,16 @@
+{% doc %}
+  One audience run (modules/notifications/notification_audience_run), or null.
+
+  @param {string} id - The run id
+
+  @example
+  {% function run = 'modules/notifications/queries/audience_runs/find', id: context.params.id %}
+{% enddoc %}
+{% liquid
+  assign id = id | append: '' | strip
+  if id == blank
+    return null
+  endif
+  graphql r = 'modules/notifications/audience_runs/search', id: id, campaign_id: null, limit: 1
+  return r.records.results.first
+%}

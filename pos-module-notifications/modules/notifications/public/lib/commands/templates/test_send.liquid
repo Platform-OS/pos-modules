@@ -1,0 +1,79 @@
+{% doc %}
+  Sends a trigger's draft text for one channel to the admin editing it:
+  rendered as the preview's filled variant
+  (modules/notifications/helpers/templates/preview), "[Test] " before the
+  title or subject, delivered whatever their preferences say: email to
+  their address, in-app to their inbox (announced live), push to their
+  subscribed devices. SMS is not sent yet. Returns `{ valid, channel, sent }`
+  or `{ valid: false, errors }`.
+
+  @param {string} trigger_key - The trigger key
+  @param {string} channel - in_app, email or push
+  @param {string} [locale] - Default settings.default_locale
+  @param {string} [title] - The draft title or subject
+  @param {string} [body] - The draft body
+  @param {string} [heading] - The draft email heading
+  @param {string} [button] - The draft email button label
+  @param {object} user - The admin: `{ id, email }`
+  @param {object} [definitions] - modules/notifications/helpers/definitions; loaded when blank
+
+  @example
+  {% function object = 'modules/notifications/commands/templates/test_send', trigger_key: key, channel: 'email', locale: null, title: draft.title, body: draft.body, heading: draft.heading, button: draft.button, user: current_profile.user, definitions: null %}
+{% enddoc %}
+{% liquid
+  if definitions == blank
+    function definitions = 'modules/notifications/helpers/definitions'
+  endif
+  function settings = 'modules/notifications/helpers/settings'
+  function preview = 'modules/notifications/helpers/templates/preview', trigger_key: trigger_key, channel: channel, locale: locale, title: title, body: body, heading: heading, button: button, definitions: definitions, settings: settings
+  unless preview.valid
+    return preview
+  endunless
+
+  assign filled = preview.filled
+  assign trigger = definitions.triggers[trigger_key]
+  assign test_title = '[Test] ' | append: filled.title
+  assign sent = null
+  case channel
+    when 'email'
+      if user.email == blank
+        assign result = { "valid": false, "errors": { "base": ["You have no email address to send the test to."] } }
+        return result
+      endif
+      assign email = {
+        "to": user.email,
+        "from": settings.from,
+        "subject": test_title,
+        "partial": settings.email_partial,
+        "layout": settings.email_layout,
+        "data": filled.data
+      }
+      function sent = 'modules/core/commands/email/send', object: email
+    when 'in_app'
+      assign args = {
+        "recipient_id": user.id,
+        "notification_type": trigger_key,
+        "notification_group": trigger.metadata.group,
+        "title": test_title,
+        "body": filled.text,
+        "body_html": filled.body,
+        "url": null,
+        "record_type": null,
+        "record_id": null,
+        "actor_id": null
+      }
+      function sent = 'modules/core/commands/execute', mutation_name: 'modules/notifications/notifications/create', object: args, selection: 'record'
+      function _ = 'modules/notifications/commands/announce', user_id: user.id, notification: sent, channel_name: settings.websocket_channel
+    when 'push'
+      assign push_payload = { "title": test_title, "body": filled.text, "url": null, "tag": "test", "notification_id": null }
+      assign push_user_ids = []
+      assign push_user_ids << user.id
+      function sent = 'modules/push_notifications/commands/notifications/broadcast', user_ids: push_user_ids, payload: push_payload, ttl: null, urgency: null
+    else
+      assign result = { "valid": false, "errors": { "channel": ["SMS is not sent yet."] } }
+      return result
+  endcase
+
+  assign result = { "valid": true, "channel": channel, "sent": sent }
+  return result
+%}

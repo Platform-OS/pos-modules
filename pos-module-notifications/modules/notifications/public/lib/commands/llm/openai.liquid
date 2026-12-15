@@ -1,0 +1,28 @@
+{% doc %}
+  Asks OpenAI for a JSON object matching a JSON schema, through the
+  official pos-module-openai (modules/openai/commands/openai/chat/completions,
+  key in the constant modules/openai/OPENAI_SECRET_TOKEN). Returns `{
+  valid, data, errors }`.
+
+  @param {object} object - `{ system, user, schema }`: the instructions, the user's text, the JSON schema of the answer (an object schema; its properties are sent)
+
+  @example
+  {% function answer = 'modules/notifications/commands/llm/openai', object: request %}
+{% enddoc %}
+{% liquid
+  if context.constants['modules/openai/OPENAI_SECRET_TOKEN'] == blank
+    assign result = { "valid": false, "data": null, "errors": ["The OpenAI API key is not set (constant modules/openai/OPENAI_SECRET_TOKEN)."] }
+    return result
+  endif
+
+  assign request = { "temperature": 0, "system_message": object.system, "user_message": object.user, "response_format_schema_json": object.schema.properties }
+  # pos-module-openai is optional: its path is a variable, so a project without it still passes platformos-check and deploys
+  assign completions = 'modules/openai/commands/openai/chat/completions'
+  function data = completions, object: request
+  if data == blank
+    assign result = { "valid": false, "data": null, "errors": ["OpenAI did not answer; see the log."] }
+    return result
+  endif
+  assign result = { "valid": true, "data": data, "errors": [] }
+  return result
+%}

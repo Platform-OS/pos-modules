@@ -1,0 +1,30 @@
+{% doc %}
+  Logs one change of a template or rule (modules/notifications/notification_change):
+  who made it, when, and the row before and after. Returns the change `{ id, created_at }`.
+
+  @param {string} kind - template or rule
+  @param {string} trigger_key - The trigger key
+  @param {string} channel - The channel
+  @param {string} [locale] - The locale, for templates
+  @param {string} action - save, reset or import
+  @param {object} [before] - The row before; null when there was none
+  @param {object} [after] - The row after; null when there is none
+  @param {string} [user_id] - Who made it
+
+  @example
+  {% function _ = 'modules/notifications/commands/changes/log', kind: 'rule', trigger_key: key, channel: 'email', locale: null, action: 'save', before: before, after: after, user_id: user_id %}
+{% enddoc %}
+{% liquid
+  assign args = {
+    "kind": kind,
+    "trigger_key": trigger_key,
+    "channel": channel,
+    "locale": locale,
+    "action": action,
+    "before": before,
+    "after": after,
+    "user_id": user_id
+  }
+  function change = 'modules/core/commands/execute', mutation_name: 'modules/notifications/changes/create', object: args, selection: 'record'
+  return change
+%}

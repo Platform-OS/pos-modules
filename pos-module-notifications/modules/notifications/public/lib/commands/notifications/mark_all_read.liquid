@@ -1,0 +1,24 @@
+{% doc %}
+  Marks every unread notification of a user read and announces the new
+  unread count (modules/notifications/commands/announce). Returns `{ count }`
+  or the invalid object.
+
+  @param {string} user_id - The user, usually current_profile.user.id
+
+  @example
+  {% function object = 'modules/notifications/commands/notifications/mark_all_read', user_id: current_profile.user.id %}
+{% enddoc %}
+{% liquid
+  function object = 'modules/notifications/commands/notifications/mark_all_read/build', user_id: user_id
+  function object = 'modules/notifications/commands/notifications/mark_all_read/check', object: object
+  if object.valid
+    assign recipient_id = object.recipient_id
+    function object = 'modules/core/commands/execute', mutation_name: 'modules/notifications/notifications/mark_all_read', object: object, selection: 'records'
+    function settings = 'modules/notifications/helpers/settings'
+    function _ = 'modules/notifications/commands/announce', user_id: recipient_id, notification: null, channel_name: settings.websocket_channel
+  else
+    log object, type: 'ERROR: modules/notifications/commands/notifications/mark_all_read invalid object'
+  endif
+
+  return object
+%}

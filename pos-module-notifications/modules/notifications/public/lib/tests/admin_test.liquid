@@ -1,0 +1,79 @@
+{% doc %}
+  The admin screens' data with test definitions (rolled back): the trigger
+  list orders groups by position and triggers by label and counts the
+  admin's texts and rules; one trigger lists its variables (builtin ones
+  too), recipients and rules, and per locale and channel the default
+  file's text until the admin saves one; an unknown key is null.
+
+  @param {object} contract - test contract passed in by the modules/tests runner
+{% enddoc %}
+{% liquid
+  echo '=== notification admin ==='
+
+  assign trigger_metadata = { "label": "B test", "group": "test_late", "variables": { "item.id": "required", "item.date": "optional", "item.list_html": "optional html", "url": "required" }, "recipients": ["people"], "default_rules": { "in_app": ["people"], "email": ["people"], "push": [] } }
+  assign other_metadata = { "label": "A test", "group": "test_early", "variables": {}, "recipients": ["people"], "default_rules": { "in_app": ["people"] } }
+  assign in_app_title = 'Item #{{ item.id }}'
+  assign email_subject = 'Subject #{{ item.id }}'
+  assign templates = { "test_trigger/en": { "key": "test_trigger/en", "metadata": { "in_app": { "title": in_app_title, "body": "Body" }, "email": { "subject": email_subject, "heading": "Heading", "body": "<p>Email</p>", "button": "Open" } } } }
+  assign definitions = {
+    "triggers": {
+      "test_trigger": { "key": "test_trigger", "path": "modules/notifications/tests/fixtures/trigger", "metadata": trigger_metadata },
+      "other_trigger": { "key": "other_trigger", "path": "modules/notifications/tests/fixtures/trigger", "metadata": other_metadata }
+    },
+    "recipients": { "people": { "key": "people", "path": "modules/notifications/tests/fixtures/people", "metadata": { "label": "People", "description": "Test people" } } },
+    "groups": {
+      "test_late": { "key": "test_late", "path": "x", "metadata": { "label": "Late", "position": 2 } },
+      "test_early": { "key": "test_early", "path": "y", "metadata": { "label": "Early", "position": 1 } }
+    },
+    "templates": templates
+  }
+  function settings = 'modules/notifications/helpers/settings'
+
+  transaction
+    function missing = 'modules/notifications/helpers/admin/trigger', key: 'nope', definitions: definitions, settings: settings
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'unknown_trigger_null', given: missing, expected: null
+
+    function trigger = 'modules/notifications/helpers/admin/trigger', key: 'test_trigger', definitions: definitions, settings: settings
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'group_label', given: trigger.group.label, expected: 'Late'
+    assign paths = trigger.variables | map: 'path' | join: ','
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'variables', given: paths, expected: 'item.id,item.date,item.list_html,url,recipient.first_name,recipient.full_name,recipient.email,link'
+    assign html_paths = trigger.variables | where: 'html', true | map: 'path' | join: ','
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'html_variables', given: html_paths, expected: 'item.list_html'
+    assign required_paths = trigger.variables | where: 'required', true | map: 'path' | join: ','
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'required_variables', given: required_paths, expected: 'item.id,url'
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'recipient_label', given: trigger.recipients.first.label, expected: 'People'
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'push_off_by_default', given: trigger.rules.push.enabled, expected: false
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'locales', given: trigger.locales, expected: ["en"]
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'file_subject', given: trigger.texts.en.email.title, expected: email_subject
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'file_heading', given: trigger.texts.en.email.heading, expected: 'Heading'
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'file_not_customized', given: trigger.texts.en.email.customized, expected: false
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'push_has_no_own_text', given: trigger.texts.en.push.title, expected: null
+
+    assign object = { "trigger_key": "test_trigger", "channel": "email", "locale": "en", "title": "Admin subject", "body": null, "heading": null, "button": null }
+    function saved = 'modules/notifications/commands/templates/save', object: object, user_id: 'admin-test', definitions: definitions, action: null
+    function contract = 'modules/tests/assertions/valid_object', contract: contract, field_name: 'saved', object: saved
+    assign object = { "trigger_key": "test_trigger", "channel": "push", "enabled": true, "resolvers": ["people"] }
+    function rule = 'modules/notifications/commands/rules/save', object: object, user_id: 'admin-test', definitions: definitions, action: null
+    function contract = 'modules/tests/assertions/valid_object', contract: contract, field_name: 'rule_saved', object: rule
+
+    function trigger = 'modules/notifications/helpers/admin/trigger', key: 'test_trigger', definitions: definitions, settings: settings
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'admin_subject', given: trigger.texts.en.email.title, expected: 'Admin subject'
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'blank_field_from_file', given: trigger.texts.en.email.heading, expected: 'Heading'
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'customized', given: trigger.texts.en.email.customized, expected: true
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'push_on_by_rule', given: trigger.rules.push.enabled, expected: true
+
+    function list = 'modules/notifications/helpers/admin/triggers', definitions: definitions, settings: settings
+    assign group_keys = list.groups | map: 'key' | join: ','
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'groups_by_position', given: group_keys, expected: 'test_early,test_late'
+    assign trigger_keys = list.triggers | map: 'key' | join: ','
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'triggers_by_label', given: trigger_keys, expected: 'other_trigger,test_trigger'
+    assign entry = list.triggers | where: 'key', 'test_trigger' | first
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'customized_texts', given: entry.customized_texts, expected: 1
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'customized_rules', given: entry.customized_rules, expected: 1
+    assign channels = entry.channels | join: ','
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'channels_reached', given: channels, expected: 'in_app,email,push'
+    rollback
+  endtransaction
+
+  echo '=== done ==='
+%}

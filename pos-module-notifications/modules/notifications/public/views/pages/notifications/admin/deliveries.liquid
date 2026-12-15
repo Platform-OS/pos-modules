@@ -1,0 +1,20 @@
+---
+slug: notifications/admin/deliveries
+layout: modules/notifications/admin
+---
+{% doc %}
+  The admin's delivery log (modules/notifications/admin/deliveries), 20 a
+  page, searched by recipient email and trigger (email, trigger_key).
+  Superadmins only (notifications.manage); a guest is sent to sign in.
+{% enddoc %}
+{% liquid
+  function current_profile = 'modules/user/helpers/current_profile'
+  # platformos-check-disable DeprecatedTag
+  include 'modules/user/helpers/can_do_or_unauthorized', requester: current_profile, do: 'notifications.manage', entity: null, access_callback: null, forbidden_partial: null, anonymous_return_to: context.location.href, redirect_anonymous_to_login: true
+  # platformos-check-enable DeprecatedTag
+
+  function definitions = 'modules/notifications/helpers/definitions'
+  assign page = context.params.page | to_positive_integer: 1
+  function deliveries = 'modules/notifications/queries/deliveries/search', recipient_id: null, email: context.params.email, trigger_key: context.params.trigger_key, campaign_id: null, delivery_status: null, sort_order: null, page: page, limit: 20
+%}
+{% render 'modules/notifications/admin/deliveries', deliveries: deliveries, triggers: definitions.triggers, email: context.params.email, trigger_key: context.params.trigger_key, page: page %}

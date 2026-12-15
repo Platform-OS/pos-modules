@@ -1,0 +1,35 @@
+{% doc %}
+  Resets a trigger's text for one channel and locale to its default file:
+  deletes the admin's row (modules/notifications/notification_template) and
+  logs the change. Returns `{ valid, id }`, or `{ valid: false, errors }`
+  when there is no admin text to reset.
+
+  @param {string} trigger_key - The trigger key
+  @param {string} channel - in_app, email, push or sms
+  @param {string} [locale] - Default settings.default_locale
+  @param {string} [user_id] - Who resets it
+
+  @example
+  {% function object = 'modules/notifications/commands/templates/reset', trigger_key: key, channel: 'email', locale: null, user_id: current_profile.user.id %}
+{% enddoc %}
+{% liquid
+  function settings = 'modules/notifications/helpers/settings'
+  assign trigger_key = trigger_key | append: '' | strip
+  assign channel = channel | append: '' | strip
+  assign locale = locale | append: '' | strip | default: settings.default_locale
+  assign user_id = user_id | append: '' | strip | default: null
+
+  function rows = 'modules/notifications/queries/templates/search', trigger_key: trigger_key, channel: channel, locale: locale
+  assign row = rows.first
+  if row == blank
+    assign object = { "valid": false, "errors": { "base": ["There is no admin text to reset."] } }
+    return object
+  endif
+
+  function _ = 'modules/core/commands/execute', mutation_name: 'modules/notifications/templates/delete', object: row, selection: 'record'
+  assign before = { "title": row.title, "body": row.body, "heading": row.heading, "button": row.button }
+  function _ = 'modules/notifications/commands/changes/log', kind: 'template', trigger_key: trigger_key, channel: channel, locale: locale, action: 'reset', before: before, after: null, user_id: user_id
+
+  assign object = { "valid": true, "id": row.id }
+  return object
+%}

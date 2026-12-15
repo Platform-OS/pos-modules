@@ -1,0 +1,35 @@
+# Campaigns, newest first, or one by id; see modules/notifications/queries/campaigns/{find,search}
+query ($id: ID, $campaign_state: String, $page: Int = 1, $limit: Int = 20) {
+  records(
+    page: $page
+    per_page: $limit
+    filter: {
+      id: { value: $id }
+      table: { value: "modules/notifications/notification_campaign" }
+      properties: [{ name: "campaign_state", value: $campaign_state }]
+    }
+    sort: [{ id: { order: DESC } }]
+  ) {
+    total_entries
+    total_pages
+    has_next_page
+    has_previous_page
+    results {
+      id
+      created_at
+      updated_at
+      title: property(name: "title")
+      campaign_channels: property_array(name: "campaign_channels")
+      campaign_texts: property_json(name: "campaign_texts")
+      audience: property_json(name: "audience")
+      audience_sentence: property(name: "audience_sentence")
+      campaign_state: property(name: "campaign_state")
+      send_at: property(name: "send_at")
+      time_zone: property(name: "time_zone")
+      schedule_token: property(name: "schedule_token")
+      created_by: property(name: "created_by")
+      updated_by: property(name: "updated_by")
+      sent_at: property(name: "sent_at")
+    }
+  }
+}

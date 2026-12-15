@@ -1,0 +1,52 @@
+{% doc %}
+  Body of a notification email (modules/notifications/commands/send), inside
+  settings.email_layout: the heading (the subject when blank), the body,
+  and a button to the notification's link followed by the link itself for
+  when the button does not work; no button without a label or a link. A
+  template without an email body of its own is the notice: a greeting, the
+  in-app body as a paragraph and the "Open in the app" button. Texts from
+  modules/notifications/email in the module's translations.
+
+  @param {object} data - The email data:
+    - `html` - the rendered body, already sanitized with the email allowlist
+    - `notice` - true when the template has no email body of its own
+    - `title` - the subject
+    - `heading` - the rendered heading; blank uses the subject
+    - `button` - the rendered button label; the notice defaults it
+    - `name` - the recipient's name; blank greets without it
+    - `url` - the notification's absolute link; blank for no button
+{% enddoc %}
+{% liquid
+  assign heading = data.heading | default: data.title
+  assign button = data.button
+  if data.notice and button == blank
+    assign button = 'modules/notifications/email.cta' | t
+  endif
+%}
+<h1 class="title">{{ heading }}</h1>
+
+{% if data.notice %}
+  {% if data.name != blank %}
+    <p>{{ 'modules/notifications/email.greeting' | t_escape: name: data.name }}</p>
+  {% else %}
+    <p>{{ 'modules/notifications/email.greeting_anonymous' | t }}</p>
+  {% endif %}
+
+  <p>{{ data.html | html_safe }}</p>
+{% else %}
+  {{ data.html | html_safe }}
+{% endif %}
+
+{% if data.url != blank and button != blank %}
+  <table class="card cta">
+    <tr>
+      <td>
+        <a href="{{ data.url }}" class="button">{{ button }}</a>
+      </td>
+    </tr>
+  </table>
+
+  <p>{{ 'modules/notifications/email.fallback' | t }}<br>
+    <a href="{{ data.url }}">{{ data.url }}</a>
+  </p>
+{% endif %}

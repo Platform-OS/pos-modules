@@ -1,0 +1,26 @@
+---
+slug: api/notifications/v1/preferences
+format: json
+layout: ''
+---
+{% doc %}
+  The current user's notification settings
+  (modules/notifications/helpers/preferences/settings): `[{ group, label,
+  channels: [{ channel, enabled, locked, always_for, always_for_labels,
+  available }] }]` under `model`. Every signed-in user
+  (notification_preferences.manage); a guest gets 401.
+{% enddoc %}
+{% liquid
+  function current_profile = 'modules/user/helpers/current_profile'
+  # platformos-check-disable DeprecatedTag
+  include 'modules/user/helpers/can_do_or_unauthorized', requester: current_profile, do: 'notification_preferences.manage', entity: null, access_callback: null, forbidden_partial: 'modules/notifications/api/forbidden', anonymous_return_to: null, redirect_anonymous_to_login: null
+  # platformos-check-enable DeprecatedTag
+
+  function definitions = 'modules/notifications/helpers/definitions'
+  function settings = 'modules/notifications/helpers/settings'
+  function preference = 'modules/notifications/queries/preferences/find', user_id: current_profile.user.id
+  function available = 'modules/notifications/helpers/available', user_id: current_profile.user.id, email: current_profile.email
+  function object = 'modules/notifications/helpers/preferences/settings', roles: current_profile.roles, preference: preference, available: available, definitions: definitions, settings: settings
+
+  render 'modules/notifications/api/response', object: object, key: null
+%}

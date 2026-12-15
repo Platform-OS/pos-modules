@@ -1,0 +1,90 @@
+{% doc %}
+  Renders a notification text. Admin and default texts are never rendered as
+  Liquid: only placeholders `{{ path }}` and `{{ path | default: "text" }}`
+  are replaced, by the payload's value at the path or else the fallback.
+  Paths outside `variables` render empty and are listed in `unknown`.
+    - html: values and fallbacks are HTML-escaped, except the values of
+      html variables (built by the trigger's code), which are inserted as
+      they are; relative links (href="/...", src="/...") are prefixed with
+      base_url, then the result is sanitized with the allowlist; sanitize
+      drops relative links when it checks schemes, so they are made
+      absolute first
+    - text: the text is converted to plain text first (block ends become
+      spaces), then values are substituted as they are; html variables are
+      converted to plain text the same way
+  Returns `{ output, unknown }`.
+
+  @param {string} text - The template text
+  @param {object} payload - The trigger payload, with `recipient`
+  @param {string[]} variables - The paths templates may use
+  @param {string[]} [html_variables] - Those of them whose value is HTML
+  @param {string} format - html or text
+  @param {object} [allowlist] - sanitize options for html; null keeps the escaped result unsanitized
+  @param {string} [base_url] - The links' https://<host>, for html
+
+  @example
+  {% function rendered = 'modules/notifications/helpers/render', text: texts.in_app.body, payload: payload, variables: variables, html_variables: html_variables, format: 'html', allowlist: settings.allowlists.in_app, base_url: base_url %}
+{% enddoc %}
+{% liquid
+  assign unknown = []
+  assign source = text | append: ''
+  if source == blank
+    assign rendered = { "output": "", "unknown": unknown }
+    return rendered
+  endif
+  if html_variables == blank
+    assign html_variables = []
+  endif
+
+  assign block_ends = '<br\s*/?>|</(p|div|li|h[1-6]|tr|td|blockquote)>'
+  if format == 'text'
+    assign source = source | replace_regex: block_ends, ' ', 'i' | html_to_text | replace_regex: '\s+', ' ' | strip
+  endif
+
+  assign pattern = '(\{\{\s*([A-Za-z0-9_.]+)\s*(?:\|\s*default:\s*"([^"]*)"\s*)?\}\})'
+  assign matches = source | regex_matches: pattern
+  if matches.size > 0
+    assign replacements = {}
+    for match in matches
+      assign path = match[1]
+      assign value = ''
+      assign trusted = false
+      if variables contains path
+        function found = 'modules/notifications/helpers/value', payload: payload, path: path
+        assign value = found.value | append: ''
+        if value != blank and html_variables contains path
+          assign trusted = true
+        endif
+      else
+        assign unknown << path
+      endif
+      if value == blank
+        assign value = match[2] | append: ''
+      endif
+      if trusted
+        if format == 'text'
+          assign value = value | replace_regex: block_ends, ' ', 'i' | html_to_text | replace_regex: '\s+', ' ' | strip
+        endif
+      elsif format == 'html'
+        assign value = value | escape
+      endif
+      assign replacements[match[0]] = value
+    endfor
+    assign source = source | replace_regex: pattern, replacements
+  endif
+
+  if format == 'html'
+    if base_url != blank
+      assign href_prefix = 'href="' | append: base_url | append: '/'
+      assign src_prefix = 'src="' | append: base_url | append: '/'
+      assign source = source | replace: 'href="/', href_prefix | replace: 'src="/', src_prefix
+    endif
+    if allowlist != blank
+      assign source = source | sanitize: allowlist
+    endif
+  endif
+
+  assign unknown = unknown | uniq
+  assign rendered = { "output": source, "unknown": unknown }
+  return rendered
+%}

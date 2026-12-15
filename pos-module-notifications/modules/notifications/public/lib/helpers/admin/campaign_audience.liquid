@@ -1,0 +1,54 @@
+{% doc %}
+  The audience the admin's campaign editor submitted: campaign[audience_match]
+  (all or any), the field checkboxes campaign[audience_values][<field>][]
+  and campaign[audience_records], a JSON list of conditions on the data and
+  groups: `{ audience: { all | any: [...] }, records_json, errors }`; JSON
+  that is not a list of objects is an error. The audience is not checked
+  here (modules/notifications/helpers/audience/check does that).
+
+  @param {object} submitted - context.params.campaign
+
+  @example
+  {% function built = 'modules/notifications/helpers/admin/campaign_audience', submitted: context.params.campaign %}
+{% enddoc %}
+{% liquid
+  assign errors = []
+  assign conditions = []
+  for pair in submitted.audience_values
+    if pair[1] != blank
+      assign condition = { "field": pair[0], "operator": "in", "value": pair[1] }
+      assign conditions << condition
+    endif
+  endfor
+
+  assign records_json = submitted.audience_records | append: '' | strip
+  if records_json != blank
+    assign is_list = records_json | matches: '^\['
+    if is_list
+      try
+        assign records = records_json | parse_json
+        for record in records
+          assign is_object = record | json | matches: '^\{'
+          if is_object
+            assign conditions << record
+          else
+            assign errors << 'Each condition on the data must be a JSON object.'
+          endif
+        endfor
+      catch err
+        assign errors << 'The conditions on the data are not valid JSON.'
+      endtry
+    else
+      assign errors << 'The conditions on the data must be a JSON list.'
+    endif
+  endif
+
+  assign match = 'all'
+  if submitted.audience_match == 'any'
+    assign match = 'any'
+  endif
+  assign audience = {}
+  assign audience[match] = conditions
+  assign result = { "audience": audience, "match": match, "records_json": records_json, "errors": errors }
+  return result
+%}

@@ -1,0 +1,69 @@
+{% doc %}
+  Starts working out what a campaign audience matches now, in a background
+  job (modules/notifications/commands/audience_runs/evaluate), so no page
+  waits for it: the audience is checked (modules/notifications/helpers/audience/check),
+  a run is stored as running and the job is queued. An audience `{ list: {
+  keep: true, mode } }` with a campaign_id uses that campaign's imported
+  list (clients get it without its rows), in the given mode. Returns the
+  run with valid, or `{ valid: false, errors: { audience: [messages] } }`.
+
+  @param {object} object - `{ audience, channels, campaign_id }`; channels among settings.campaign_channels (all when blank)
+  @param {string} [user_id] - Who asks
+  @param {object} [definitions] - modules/notifications/helpers/definitions; loaded when blank
+  @param {object} [settings] - modules/notifications/helpers/settings; loaded when blank
+  @param {boolean} [inline] - Evaluate here instead of in a background job (tests)
+
+  @example
+  {% function run = 'modules/notifications/commands/audience_runs/create', object: context.params.audience_run, user_id: current_profile.user.id, definitions: null, settings: null, inline: false %}
+{% enddoc %}
+{% liquid
+  if definitions == blank
+    function definitions = 'modules/notifications/helpers/definitions'
+  endif
+  if settings == blank
+    function settings = 'modules/notifications/helpers/settings'
+  endif
+
+  assign campaign_id = object.campaign_id | append: '' | strip | default: null
+  assign audience = object.audience
+  if audience.list.keep and campaign_id != blank
+    function stored = 'modules/notifications/queries/campaigns/find', id: campaign_id
+    if stored.audience.list != blank
+      assign kept_mode = audience.list.mode | default: stored.audience.list.mode
+      assign kept = stored.audience.list | hash_merge: mode: kept_mode
+      assign audience = { "list": kept }
+    endif
+  endif
+
+  function checked = 'modules/notifications/helpers/audience/check', filter: audience, definitions: definitions
+  unless checked.valid
+    assign result = { "valid": false, "errors": { "audience": checked.errors } }
+    log result, type: 'ERROR: modules/notifications/commands/audience_runs/create invalid object'
+    return result
+  endunless
+
+  assign given = object.channels | default: settings.campaign_channels
+  assign as_json = given | json
+  assign is_text = as_json | matches: '^"'
+  if is_text
+    assign given = given | split: ','
+  endif
+  assign channels = []
+  for channel in settings.campaign_channels
+    if given contains channel
+      assign channels << channel
+    endif
+  endfor
+
+  assign run = { "campaign_id": campaign_id, "audience": checked.filter, "run_channels": channels, "created_by": user_id }
+  function created = 'modules/core/commands/execute', mutation_name: 'modules/notifications/audience_runs/create', object: run, selection: 'record'
+  if inline
+    function _ = 'modules/notifications/commands/audience_runs/evaluate', run_id: created.id, settings: settings, definitions: definitions
+  else
+    background _job_id = 'modules/notifications/commands/audience_runs/evaluate', max_attempts: 1, source_name: 'modules/notifications/audience_run', run_id: created.id
+  endif
+
+  function run = 'modules/notifications/queries/audience_runs/find', id: created.id
+  assign run.valid = true
+  return run
+%}

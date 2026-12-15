@@ -1,0 +1,24 @@
+{% doc %}
+  Whether a trigger's effective rules reach anybody: `{ reaches_anybody,
+  channels }`, channels being the ones that name at least one resolver.
+  A trigger that reaches nobody is fired without a single notification.
+
+  @param {object} effective - From modules/notifications/helpers/rules/effective
+
+  @example
+  {% function coverage = 'modules/notifications/helpers/rules/coverage', effective: effective %}
+{% enddoc %}
+{% liquid
+  assign channels = []
+  for pair in effective
+    if pair[1].resolvers.size > 0
+      assign channels << pair[0]
+    endif
+  endfor
+  assign reaches = false
+  if channels.size > 0
+    assign reaches = true
+  endif
+  assign coverage = { "reaches_anybody": reaches, "channels": channels }
+  return coverage
+%}

@@ -1,0 +1,19 @@
+---
+slug: notifications/admin/campaigns
+layout: modules/notifications/admin
+---
+{% doc %}
+  The admin's campaign list (modules/notifications/admin/campaigns), 20 a
+  page, filtered by campaign_state. Superadmins only
+  (notifications.campaigns); a guest is sent to sign in.
+{% enddoc %}
+{% liquid
+  function current_profile = 'modules/user/helpers/current_profile'
+  # platformos-check-disable DeprecatedTag
+  include 'modules/user/helpers/can_do_or_unauthorized', requester: current_profile, do: 'notifications.campaigns', entity: null, access_callback: null, forbidden_partial: null, anonymous_return_to: context.location.href, redirect_anonymous_to_login: true
+  # platformos-check-enable DeprecatedTag
+
+  assign page = context.params.page | to_positive_integer: 1
+  function campaigns = 'modules/notifications/queries/campaigns/search', campaign_state: context.params.campaign_state, page: page, limit: 20
+%}
+{% render 'modules/notifications/admin/campaigns', campaigns: campaigns, campaign_state: context.params.campaign_state, page: page %}

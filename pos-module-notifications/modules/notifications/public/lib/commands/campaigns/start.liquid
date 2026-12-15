@@ -1,0 +1,89 @@
+{% doc %}
+  Background job at a campaign's send time: when the campaign is still
+  scheduled with this token, resolves its audience now
+  (modules/notifications/helpers/audience/resolve), marks it sending and
+  splits the users into batches of settings.campaign_batch_size (at most
+  500), each sent by its own job (commands/campaigns/send_batch). A list
+  used as it is (audience.list.mode emails) is split by its addresses
+  instead (the batch's recipients). An empty audience is sent at once.
+  Returns `{ skipped }` or `{ users, batches }` (users: the users or
+  addresses).
+
+  @param {string} campaign_id - The campaign
+  @param {string} token - Its schedule_token when it was scheduled
+  @param {object} [settings] - modules/notifications/helpers/settings; loaded when blank
+  @param {object} [definitions] - modules/notifications/helpers/definitions; loaded when blank
+  @param {boolean} [inline] - Send the batches here instead of in background jobs (tests)
+
+  @example
+  {% background _ = 'modules/notifications/commands/campaigns/start', delay: delay, campaign_id: campaign.id, token: token %}
+{% enddoc %}
+{% liquid
+  function campaign = 'modules/notifications/queries/campaigns/find', id: campaign_id
+  if campaign.campaign_state != 'scheduled' or campaign.schedule_token != token
+    assign result = { "skipped": true }
+    return result
+  endif
+  if settings == blank
+    function settings = 'modules/notifications/helpers/settings'
+  endif
+  if definitions == blank
+    function definitions = 'modules/notifications/helpers/definitions'
+  endif
+  assign none = []
+  assign by_address = false
+  if campaign.audience.list.mode == 'emails'
+    assign by_address = true
+    assign recipients = []
+    for row in campaign.audience.list.rows
+      assign recipient = { "email": row.email, "first_name": row.first_name, "full_name": row.full_name }
+      assign recipients << recipient
+    endfor
+    assign audience_size = recipients.size
+  else
+    function user_ids = 'modules/notifications/helpers/audience/resolve', filter: campaign.audience, definitions: definitions
+    assign audience_size = user_ids.size
+  endif
+
+  assign sending = { "id": campaign.id, "campaign_state": "sending", "send_at": campaign.send_at, "time_zone": campaign.time_zone, "schedule_token": campaign.schedule_token, "sent_at": null, "updated_by": campaign.updated_by }
+  function _ = 'modules/core/commands/execute', mutation_name: 'modules/notifications/campaigns/update_state', object: sending, selection: 'record'
+
+  assign size = settings.campaign_batch_size | to_positive_integer: 250
+  if size > 500
+    assign size = 500
+  endif
+  if by_address
+    assign groups = recipients | array_in_groups_of: size
+  else
+    assign groups = user_ids | array_in_groups_of: size
+  endif
+  assign batch_ids = []
+  for group in groups
+    assign members = group | array_compact
+    assign index = forloop.index
+    if by_address
+      assign batch = { "campaign_id": campaign.id, "batch_index": index, "user_ids": none, "recipients": members }
+    else
+      assign batch = { "campaign_id": campaign.id, "batch_index": index, "user_ids": members, "recipients": null }
+    endif
+    function created = 'modules/core/commands/execute', mutation_name: 'modules/notifications/campaign_batches/create', object: batch, selection: 'record'
+    assign batch_ids << created.id
+  endfor
+
+  for batch_id in batch_ids
+    if inline
+      function _ = 'modules/notifications/commands/campaigns/send_batch', batch_id: batch_id, settings: settings
+    else
+      background _job_id = 'modules/notifications/commands/campaigns/send_batch', max_attempts: 3, source_name: 'modules/notifications/campaign_batch', batch_id: batch_id
+    endif
+  endfor
+
+  if audience_size == 0
+    assign sent_at = 'now' | strftime: '%Y-%m-%dT%H:%M:%SZ', 'UTC'
+    assign done = { "id": campaign.id, "campaign_state": "sent", "send_at": campaign.send_at, "time_zone": campaign.time_zone, "schedule_token": campaign.schedule_token, "sent_at": sent_at, "updated_by": campaign.updated_by }
+    function _ = 'modules/core/commands/execute', mutation_name: 'modules/notifications/campaigns/update_state', object: done, selection: 'record'
+  endif
+
+  assign result = { "users": audience_size, "batches": batch_ids.size }
+  return result
+%}

@@ -1,0 +1,162 @@
+{% doc %}
+  The campaign to store, from the admin's params: title, channels (among
+  settings.campaign_channels), the texts of those channels (titles,
+  subjects, headings and button labels as plain text, bodies sanitized with
+  the channel's allowlist; placeholders only recipient.first_name,
+  recipient.full_name and recipient.email), each channel's action url (a path on the site or
+  https://; texts.url, the older link for every channel, is still accepted
+  and is the fallback when sending), and the audience filter
+  (modules/notifications/helpers/audience/check). An email is either the
+  shared layout (format layout: heading, body, button) or the admin's own
+  full HTML (format html): html is stored unchanged, never sanitized, and
+  may also use the unsubscribe_url placeholder; text is its plain-text
+  part (blank: generated from the HTML when sent). The audience can
+  instead be a list imported from CSV (audience_csv, audience_list_mode
+  users or emails, audience_file_name; helpers/audience/parse_list), or
+  the stored list kept (audience `{ list: { keep: true, mode } }`, its mode
+  changeable); a list used as it is (mode emails) goes by email only.
+  Problems go to `problems` by field for check.
+
+  @param {object} object - `{ title, channels, texts: { url, in_app: { title, body, url }, email: { format, subject, heading, body, button, url, html, text }, push: { title, body, url } }, audience, audience_sentence, audience_csv, audience_list_mode, audience_file_name }`
+  @param {object} [campaign] - The stored campaign, when it is updated
+  @param {string} [user_id] - Who saves it
+  @param {object} definitions - modules/notifications/helpers/definitions
+  @param {object} settings - modules/notifications/helpers/settings
+{% enddoc %}
+{% liquid
+  assign problems = { "title": [], "channels": [], "texts": [], "audience": [], "base": [] }
+  assign title = object.title | append: '' | strip
+
+  assign given = object.channels | default: ''
+  assign as_json = given | json
+  assign is_text = as_json | matches: '^"'
+  if is_text
+    assign given = given | split: ','
+  endif
+  assign channels = []
+  for channel in settings.campaign_channels
+    if given contains channel
+      assign channels << channel
+    endif
+  endfor
+
+  assign variables = ["recipient.first_name", "recipient.full_name", "recipient.email"]
+  assign email_variables = ["recipient.first_name", "recipient.full_name", "recipient.email", "unsubscribe_url"]
+  assign none = []
+  assign texts = object.texts
+  assign stored = {}
+  assign url = texts.url | append: '' | strip | default: null
+  if url != blank
+    assign relative = url | matches: '^/[^/]'
+    assign absolute = url | matches: '^https://'
+    unless relative or absolute
+      assign problems.texts = problems.texts | array_add: 'The link must start with / or https://'
+    endunless
+  endif
+  assign stored.url = url
+
+  assign plain_fields = { "in_app": ["title"], "email": ["subject", "heading", "button"], "push": ["title", "body"] }
+  for channel in channels
+    assign source = texts[channel]
+    assign result = {}
+    assign channel_url = source.url | append: '' | strip | default: null
+    if channel_url != blank
+      assign relative = channel_url | matches: '^/[^/]'
+      assign absolute = channel_url | matches: '^https://'
+      unless relative or absolute
+        assign problems.texts = problems.texts | array_add: 'The action URL must start with / or https://'
+      endunless
+    endif
+    assign result.url = channel_url
+    for field in plain_fields[channel]
+      function checked = 'modules/notifications/helpers/templates/check_text', text: source[field], format: 'text', allowlist: null, variables: variables, optional: none
+      assign result[field] = checked.value | default: null
+      for path in checked.unknown
+        assign message = 'Unknown placeholder ' | append: path | append: ': only recipient.first_name, recipient.full_name and recipient.email'
+        assign problems.texts = problems.texts | array_add: message
+      endfor
+    endfor
+    if channel == 'in_app' or channel == 'email'
+      function checked = 'modules/notifications/helpers/templates/check_text', text: source.body, format: 'html', allowlist: settings.allowlists[channel], variables: variables, optional: none
+      assign result.body = checked.value | default: null
+      for path in checked.unknown
+        assign message = 'Unknown placeholder ' | append: path | append: ': only recipient.first_name, recipient.full_name and recipient.email'
+        assign problems.texts = problems.texts | array_add: message
+      endfor
+    endif
+    if channel == 'email'
+      assign format = 'layout'
+      if source.format == 'html'
+        assign format = 'html'
+      endif
+      assign result.format = format
+      assign html = source.html | append: ''
+      if html == blank
+        assign html = null
+      endif
+      assign result.html = html
+      function checked = 'modules/notifications/helpers/templates/check_text', text: html, format: 'text', allowlist: null, variables: email_variables, optional: none
+      for path in checked.unknown
+        assign message = 'Unknown placeholder ' | append: path | append: ': only recipient.first_name, recipient.full_name, recipient.email and unsubscribe_url'
+        assign problems.texts = problems.texts | array_add: message
+      endfor
+      function checked = 'modules/notifications/helpers/templates/check_text', text: source.text, format: 'text', allowlist: null, variables: email_variables, optional: none
+      assign result.text = checked.value | default: null
+      for path in checked.unknown
+        assign message = 'Unknown placeholder ' | append: path | append: ': only recipient.first_name, recipient.full_name, recipient.email and unsubscribe_url'
+        assign problems.texts = problems.texts | array_add: message
+      endfor
+    endif
+    assign stored[channel] = result
+  endfor
+
+  assign audience = object.audience
+  assign list_parsed = true
+  if object.audience_csv != blank
+    function parsed = 'modules/notifications/helpers/audience/parse_list', csv: object.audience_csv, mode: object.audience_list_mode, file_name: object.audience_file_name
+    if parsed.valid
+      assign audience = { "list": parsed.list }
+    else
+      assign list_parsed = false
+      for message in parsed.errors
+        assign problems.audience = problems.audience | array_add: message
+      endfor
+    endif
+  elsif object.audience.list.keep and campaign.audience.list != blank
+    assign kept_mode = object.audience.list.mode | default: campaign.audience.list.mode
+    assign kept = campaign.audience.list | hash_merge: mode: kept_mode
+    assign audience = { "list": kept }
+  endif
+
+  assign checked = { "valid": false, "errors": [], "filter": null }
+  if list_parsed
+    function checked = 'modules/notifications/helpers/audience/check', filter: audience, definitions: definitions
+    for message in checked.errors
+      assign problems.audience = problems.audience | array_add: message
+    endfor
+  endif
+  if checked.filter.list.mode == 'emails'
+    if channels.size != 1 or channels.first != 'email'
+      assign problems.channels = problems.channels | array_add: 'A list used as it is goes by email only: choose only Email.'
+    endif
+  endif
+
+  if campaign != blank and campaign.campaign_state != 'draft'
+    assign problems.base = problems.base | array_add: 'Only a draft can be changed.'
+  endif
+
+  assign sentence = object.audience_sentence | append: '' | strip | default: null
+  assign owner = user_id | append: '' | strip | default: null
+  assign object = {
+    "id": campaign.id,
+    "title": title,
+    "campaign_channels": channels,
+    "campaign_texts": stored,
+    "audience": checked.filter,
+    "audience_sentence": sentence,
+    "created_by": owner,
+    "updated_by": owner,
+    "problems": problems
+  }
+  return object
+%}

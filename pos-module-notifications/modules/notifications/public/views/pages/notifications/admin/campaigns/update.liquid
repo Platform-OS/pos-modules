@@ -1,0 +1,147 @@
+---
+slug: notifications/admin/campaigns/:id
+method: post
+layout: modules/notifications/admin
+---
+{% doc %}
+  The forms of the admin's campaign page, by commit:
+  - save: the editor (campaign[title, channels, audience_values,
+    audience_records, audience_sentence, texts], or with audience_source
+    list: audience_csv, audience_list_mode, audience_file_name, the saved
+    list kept without a new file; id new creates the draft;
+    modules/notifications/commands/campaigns/save);
+  - translate: fills the audience from audience_sentence with a language
+    model (modules/notifications/helpers/audience/translate) and starts
+    working out who it matches; nothing is saved;
+  - check: starts working out who the editor's current audience matches;
+    nothing is saved;
+  - rerun: works out again who the saved audience matches;
+  - duplicate: copies the campaign into a new draft
+    (commands/campaigns/duplicate) and opens it;
+  - test_send, schedule (schedule[when, date, time, time_zone]), pause,
+    resume or cancel (commands/campaigns/change_state).
+  Who an audience matches is worked out in a background job
+  (commands/audience_runs/create); the page polls it. Done, it goes back to
+  the campaign page with done; else renders the page again, with the errors
+  (400). An unknown id gets 404, an invalid CSRF token 403. Superadmins
+  only (notifications.campaigns); a guest is sent to sign in.
+{% enddoc %}
+{% liquid
+  unless context.csrf_request_valid
+    response_status 403
+    echo 'modules/notifications/ui.errors.session' | t
+    break
+  endunless
+
+  function current_profile = 'modules/user/helpers/current_profile'
+  # platformos-check-disable DeprecatedTag
+  include 'modules/user/helpers/can_do_or_unauthorized', requester: current_profile, do: 'notifications.campaigns', entity: null, access_callback: null, forbidden_partial: null, anonymous_return_to: '/notifications/admin/campaigns', redirect_anonymous_to_login: true
+  # platformos-check-enable DeprecatedTag
+
+  assign campaign = null
+  if context.params.id != 'new'
+    function campaign = 'modules/notifications/queries/campaigns/find', id: context.params.id
+    if campaign == blank
+      response_status 404
+      echo 'modules/notifications/ui.admin.campaigns.not_found' | t
+      break
+    endif
+  endif
+
+  function settings = 'modules/notifications/helpers/settings'
+  function definitions = 'modules/notifications/helpers/definitions'
+  assign commit = context.params.commit | default: 'save'
+  assign user_id = current_profile.user.id
+  assign form = null
+  assign proposal = null
+  assign run_id = null
+  assign result = null
+  assign submitted = context.params.campaign
+  assign editor_commits = "save,translate,check" | split: ','
+  if editor_commits contains commit
+    function built = 'modules/notifications/helpers/admin/campaign_audience', submitted: submitted
+    assign form = { "title": submitted.title, "channels": submitted.channels, "texts": submitted.texts, "match": built.match, "values": submitted.audience_values, "records_json": built.records_json, "sentence": submitted.audience_sentence, "source": submitted.audience_source, "list_mode": submitted.audience_list_mode, "list": campaign.audience.list }
+    assign kept_list = null
+    if submitted.audience_source == 'list'
+      assign kept_list = { "list": { "keep": true, "mode": submitted.audience_list_mode } }
+    endif
+    if built.errors.size > 0 and submitted.audience_source != 'list'
+      assign result = { "valid": false, "errors": { "audience": built.errors } }
+    endif
+  endif
+
+  if result == null
+    case commit
+      when 'save'
+        assign changes = { "title": submitted.title, "channels": submitted.channels, "texts": submitted.texts, "audience": built.audience, "audience_sentence": submitted.audience_sentence }
+        if kept_list != null
+          assign changes = changes | hash_merge: audience: kept_list, audience_csv: submitted.audience_csv, audience_list_mode: submitted.audience_list_mode, audience_file_name: submitted.audience_file_name
+        endif
+        function result = 'modules/notifications/commands/campaigns/save', object: changes, campaign: campaign, user_id: user_id, definitions: definitions, settings: settings
+      when 'translate'
+        function proposal = 'modules/notifications/helpers/audience/translate', sentence: submitted.audience_sentence, definitions: definitions, settings: settings
+        if proposal.valid
+          function shown = 'modules/notifications/helpers/admin/audience_form', filter: proposal.filter
+          assign form.match = shown.match
+          assign form.values = shown.values
+          assign form.records_json = shown.records_json
+          assign run_object = { "audience": proposal.filter, "channels": submitted.channels, "campaign_id": campaign.id }
+          function run = 'modules/notifications/commands/audience_runs/create', object: run_object, user_id: user_id, definitions: definitions, settings: settings, inline: false
+          assign run_id = run.id
+          assign result = { "valid": false, "errors": null }
+        else
+          assign result = { "valid": false, "errors": { "sentence": proposal.errors } }
+        endif
+      when 'check'
+        assign run_object = { "audience": built.audience, "channels": submitted.channels, "campaign_id": campaign.id }
+        if kept_list != null
+          assign run_object.audience = kept_list
+        endif
+        function run = 'modules/notifications/commands/audience_runs/create', object: run_object, user_id: user_id, definitions: definitions, settings: settings, inline: false
+        if run.valid
+          assign run_id = run.id
+          assign result = { "valid": false, "errors": null }
+        else
+          assign result = run
+        endif
+      when 'rerun'
+        assign run_object = { "audience": campaign.audience, "channels": campaign.campaign_channels, "campaign_id": campaign.id }
+        function result = 'modules/notifications/commands/audience_runs/create', object: run_object, user_id: user_id, definitions: definitions, settings: settings, inline: false
+      when 'duplicate'
+        function result = 'modules/notifications/commands/campaigns/duplicate', campaign: campaign, user_id: user_id, definitions: definitions, settings: settings
+      when 'test_send'
+        function result = 'modules/notifications/commands/campaigns/test_send', campaign: campaign, user_id: user_id, settings: settings
+      when 'schedule'
+        function result = 'modules/notifications/commands/campaigns/schedule', campaign: campaign, object: context.params.schedule, user_id: user_id, settings: settings
+      when 'pause', 'resume', 'cancel'
+        function result = 'modules/notifications/commands/campaigns/change_state', campaign: campaign, action: commit, user_id: user_id, inline: false
+      else
+        assign result = { "valid": false, "errors": { "base": ["Unknown form."] } }
+    endcase
+  endif
+
+  if result.valid
+    assign done = commit
+    assign saved_id = campaign.id
+    if commit == 'save'
+      assign done = 'saved'
+      assign saved_id = result.id
+    endif
+    if commit == 'duplicate'
+      assign done = 'duplicated'
+      assign saved_id = result.id
+    endif
+    assign url = '/notifications/admin/campaigns/' | append: saved_id | append: '?done=' | append: done
+    if commit == 'rerun'
+      assign url = url | append: '&run=' | append: result.id
+    endif
+    redirect_to url
+    break
+  endif
+
+  if result.errors != blank
+    response_status 400
+  endif
+  function view = 'modules/notifications/helpers/admin/campaign', campaign: campaign, form: form, run_id: run_id, settings: settings, definitions: definitions
+%}
+{% render 'modules/notifications/admin/campaign', view: view, message: null, errors: result.errors, proposal: proposal %}

@@ -1,0 +1,28 @@
+{% doc %}
+  Background job: sends push that was held for quiet hours
+  (modules/notifications/commands/send) to the recipient's subscribed
+  devices and marks its delivery queued, or failed when no device is left.
+
+  @param {string} delivery_id - The held delivery
+  @param {string} user_id - The recipient
+  @param {object} payload - The push payload `{ title, body, url, tag, notification_id }`
+
+  @example
+  {% background _ = 'modules/notifications/commands/push/release', delay: wait, delivery_id: delivery.id, user_id: user_id, payload: push_payload %}
+{% enddoc %}
+{% liquid
+  assign user_ids = []
+  assign user_ids << user_id
+  function pushed = 'modules/push_notifications/commands/notifications/broadcast', user_ids: user_ids, payload: payload, ttl: null, urgency: null
+
+  assign sent_at = 'now' | strftime: '%Y-%m-%dT%H:%M:%SZ', 'UTC'
+  assign devices = pushed.queued | append: ''
+  if pushed.queued > 0
+    assign changes = { "id": delivery_id, "delivery_status": "queued", "error": null, "provider_id": devices, "sent_at": sent_at }
+  else
+    assign changes = { "id": delivery_id, "delivery_status": "failed", "error": "No subscribed device", "provider_id": devices, "sent_at": sent_at }
+  endif
+  function delivery = 'modules/core/commands/execute', mutation_name: 'modules/notifications/deliveries/update', object: changes, selection: 'record'
+
+  return delivery
+%}

@@ -1,0 +1,60 @@
+{% doc %}
+  Sends the daily digest: one email per recipient listing the notification
+  emails held for it (deliveries with status digest, see
+  modules/notifications/commands/send), oldest first, at most 500 a run;
+  each delivery is then marked sent, or failed with the error. Called by
+  the application's daily job. Returns `{ emails, items, failed }`.
+
+  @example
+  {% function digest = 'modules/notifications/commands/digest/send' %}
+{% enddoc %}
+{% liquid
+  function settings = 'modules/notifications/helpers/settings'
+  function pending = 'modules/notifications/queries/deliveries/search', recipient_id: null, email: null, trigger_key: null, campaign_id: null, delivery_status: 'digest', sort_order: 'ASC', page: 1, limit: 500
+
+  assign by_email = {}
+  assign order = []
+  for delivery in pending.results
+    assign key = delivery.email | downcase
+    if key == blank
+      continue
+    endif
+    if by_email[key] == nil
+      assign by_email[key] = []
+      assign order << key
+    endif
+    assign list = by_email[key] | array_add: delivery
+    assign by_email[key] = list
+  endfor
+
+  assign emails = 0
+  assign items = 0
+  assign failed = 0
+  assign subject = 'modules/notifications/email.digest.subject' | t
+  for key in order
+    assign deliveries = by_email[key]
+    assign entries = deliveries | map: 'digest_item'
+    assign data = { "items": entries }
+    assign email = { "to": key, "from": settings.from, "subject": subject, "partial": "modules/notifications/emails/digest", "layout": settings.email_layout, "data": data }
+    function sent = 'modules/core/commands/email/send', object: email
+
+    assign sent_at = 'now' | strftime: '%Y-%m-%dT%H:%M:%SZ', 'UTC'
+    if sent.valid
+      assign emails = emails | plus: 1
+      assign items = items | plus: deliveries.size
+      assign status = 'sent'
+      assign error = null
+    else
+      assign failed = failed | plus: deliveries.size
+      assign status = 'failed'
+      assign error = sent.errors | json
+    endif
+    for delivery in deliveries
+      assign changes = { "id": delivery.id, "delivery_status": status, "error": error, "provider_id": null, "sent_at": sent_at }
+      function _ = 'modules/core/commands/execute', mutation_name: 'modules/notifications/deliveries/update', object: changes, selection: 'record'
+    endfor
+  endfor
+
+  assign result = { "emails": emails, "items": items, "failed": failed }
+  return result
+%}

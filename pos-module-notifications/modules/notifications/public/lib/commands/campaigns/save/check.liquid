@@ -1,0 +1,43 @@
+{% doc %}
+  A campaign has a title, at least one channel, an in-app title for in-app,
+  a subject and a body (or its own HTML) for email, a push title (its own or the in-app one)
+  for push, valid texts and a valid audience, and is still a draft.
+
+  @param {object} object - From modules/notifications/commands/campaigns/save/build
+{% enddoc %}
+{% liquid
+  assign c = { "errors": {}, "valid": true }
+
+  function c = 'modules/core/validations/presence', c: c, object: object, field_name: 'title'
+  if object.campaign_channels.size == 0
+    function c = 'modules/core/helpers/register_error', contract: c, field_name: 'channels', message: 'Choose at least one channel.', key: null
+  endif
+  assign texts = object.campaign_texts
+  if object.campaign_channels contains 'in_app' and texts.in_app.title == blank
+    function c = 'modules/core/helpers/register_error', contract: c, field_name: 'texts', message: 'Enter the in-app title.', key: null
+  endif
+  if object.campaign_channels contains 'email'
+    if texts.email.format == 'html'
+      if texts.email.subject == blank or texts.email.html == blank
+        function c = 'modules/core/helpers/register_error', contract: c, field_name: 'texts', message: 'Enter the email subject and HTML.', key: null
+      endif
+    elsif texts.email.subject == blank or texts.email.body == blank
+      function c = 'modules/core/helpers/register_error', contract: c, field_name: 'texts', message: 'Enter the email subject and text.', key: null
+    endif
+  endif
+  if object.campaign_channels contains 'push'
+    assign push_title = texts.push.title | default: texts.in_app.title
+    if push_title == blank
+      function c = 'modules/core/helpers/register_error', contract: c, field_name: 'texts', message: 'Enter the push title.', key: null
+    endif
+  endif
+  for pair in object.problems
+    for message in pair[1]
+      function c = 'modules/core/helpers/register_error', contract: c, field_name: pair[0], message: message, key: null
+    endfor
+  endfor
+
+  assign object.valid = c.valid
+  assign object.errors = c.errors
+  return object
+%}

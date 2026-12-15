@@ -1,0 +1,55 @@
+{% doc %}
+  Unsubscribes an address from campaign email through its signed link
+  (modules/notifications/helpers/campaigns/unsubscribe_url). A user's email
+  for the campaigns group (settings.campaign_group) is turned off in their
+  notification settings, where they can turn it back on; an address without
+  a user, or whose settings cannot be saved, is suppressed instead
+  (commands/suppressions/add). Returns `{ valid, email }` or `{ valid:
+  false, errors }`.
+
+  @param {string} [user_id] - The link's user (u)
+  @param {string} email - The link's address (e)
+  @param {string} signature - The link's signature (s)
+
+  @example
+  {% function object = 'modules/notifications/commands/campaigns/unsubscribe', user_id: context.params.u, email: context.params.e, signature: context.params.s %}
+{% enddoc %}
+{% liquid
+  function settings = 'modules/notifications/helpers/settings'
+  function verified = 'modules/notifications/helpers/campaigns/unsubscribe_url', user_id: user_id, email: email, settings: settings, signature: signature, verify: true
+  unless verified
+    assign result = { "valid": false, "errors": { "base": ["This unsubscribe link is not valid."] } }
+    log result, type: 'ERROR: modules/notifications/commands/campaigns/unsubscribe invalid object'
+    return result
+  endunless
+
+  assign email = email | append: '' | strip | downcase
+  assign user_id = user_id | append: '' | strip
+  assign done = false
+  if user_id != blank
+    function preference = 'modules/notifications/queries/preferences/find', user_id: user_id
+    assign choice = { "email": false }
+    assign channels = {}
+    assign channels[settings.campaign_group] = choice
+    assign changes = { "channels": channels }
+    function saved = 'modules/notifications/commands/preferences/save', object: changes, preference: preference, user_id: user_id, definitions: null
+    if saved.valid
+      assign done = true
+    endif
+  endif
+  unless done
+    assign suppression = { "email": email, "reason": "unsubscribe", "source": "link", "campaign_id": null }
+    function added = 'modules/notifications/commands/suppressions/add', object: suppression
+    if added.valid
+      assign done = true
+    endif
+  endunless
+
+  if done
+    assign result = { "valid": true, "email": email }
+  else
+    assign result = { "valid": false, "errors": { "base": ["The unsubscribe could not be saved."] } }
+    log result, type: 'ERROR: modules/notifications/commands/campaigns/unsubscribe invalid object'
+  endif
+  return result
+%}

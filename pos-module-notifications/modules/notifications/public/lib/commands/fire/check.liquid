@@ -1,0 +1,25 @@
+{% doc %}
+  A fired trigger needs a known key, every declared variable's key in the
+  payload and a value for every required variable. A skipped trigger (a
+  null payload) with a known key is valid.
+
+  @param {object} object - From modules/notifications/commands/fire/build
+{% enddoc %}
+{% liquid
+  assign c = { "errors": {}, "valid": true }
+
+  unless object.known
+    function c = 'modules/core/helpers/register_error', contract: c, field_name: 'key', message: "There is no such notification trigger: {{ object.key }}. Add app/lib/notifications/triggers/{{ object.key }}.liquid", key: null
+  endunless
+  for name in object.missing_variables
+    function c = 'modules/core/helpers/register_error', contract: c, field_name: 'payload', message: "The payload has no {{ name }}", key: null
+  endfor
+  for name in object.blank_variables
+    function c = 'modules/core/helpers/register_error', contract: c, field_name: 'payload', message: "{{ name }} is required but blank", key: null
+  endfor
+
+  assign object.valid = c.valid
+  assign object.errors = c.errors
+
+  return object
+%}

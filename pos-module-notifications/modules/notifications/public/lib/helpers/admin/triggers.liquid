@@ -1,0 +1,44 @@
+{% doc %}
+  Every trigger as the admin's trigger list shows it: `{ groups: [{ key,
+  label, position }], triggers: [{ key, label, group, customized_texts,
+  customized_rules, reaches_anybody, channels }] }`, groups by position and
+  triggers by label. customized_texts and customized_rules count the
+  admin's templates and rules of the trigger; channels are the ones its
+  effective rules name somebody on (modules/notifications/helpers/rules/coverage).
+
+  @param {object} definitions - modules/notifications/helpers/definitions
+  @param {object} settings - modules/notifications/helpers/settings
+
+  @example
+  {% function list = 'modules/notifications/helpers/admin/triggers', definitions: definitions, settings: settings %}
+{% enddoc %}
+{% liquid
+  function template_rows = 'modules/notifications/queries/templates/search', trigger_key: null, channel: null, locale: null
+  function rule_rows = 'modules/notifications/queries/rules/search', trigger_key: null, channel: null
+
+  assign groups = []
+  for pair in definitions.groups
+    assign position = pair[1].metadata.position | default: 999
+    assign label = pair[1].metadata.label | default: pair[0]
+    assign group = { "key": pair[0], "label": label, "position": position }
+    assign groups << group
+  endfor
+  assign groups = groups | sort: 'position'
+
+  assign triggers = []
+  for pair in definitions.triggers
+    assign key = pair[0]
+    assign trigger = pair[1]
+    assign rows = rule_rows | where: 'trigger_key', key
+    function effective = 'modules/notifications/helpers/rules/effective', trigger: trigger, rows: rows, channels: settings.channels
+    function coverage = 'modules/notifications/helpers/rules/coverage', effective: effective
+    assign texts = template_rows | where: 'trigger_key', key
+    assign label = trigger.metadata.label | default: key
+    assign entry = { "key": key, "label": label, "group": trigger.metadata.group, "customized_texts": texts.size, "customized_rules": rows.size, "reaches_anybody": coverage.reaches_anybody, "channels": coverage.channels }
+    assign triggers << entry
+  endfor
+  assign triggers = triggers | sort: 'label'
+
+  assign result = { "groups": groups, "triggers": triggers }
+  return result
+%}

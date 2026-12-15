@@ -1,0 +1,50 @@
+{% doc %}
+  Saves an admin's rule of a trigger for one channel
+  (modules/notifications/notification_rule), replacing the trigger's
+  default_rules for it: on or off and the recipient resolvers, among the
+  trigger's recipients. The trigger's required resolvers cannot be removed
+  and a channel that has them cannot be switched off. The change is logged.
+  Returns the rule with `valid` and `reaches_anybody` (false when the
+  trigger now reaches nobody on any channel,
+  modules/notifications/helpers/rules/coverage), or the invalid object.
+
+  @param {object} object - `{ trigger_key, channel, enabled, resolvers }`; enabled true or false ("true", "false" accepted), resolvers an array or comma-separated keys
+  @param {string} [user_id] - Who saves it
+  @param {object} [definitions] - modules/notifications/helpers/definitions; loaded when blank
+  @param {string} [action] - save (default) or import, for the change log
+
+  @example
+  {% function object = 'modules/notifications/commands/rules/save', object: context.params.rule, user_id: current_profile.user.id, definitions: null, action: null %}
+{% enddoc %}
+{% liquid
+  if definitions == blank
+    function definitions = 'modules/notifications/helpers/definitions'
+  endif
+  function object = 'modules/notifications/commands/rules/save/build', object: object, user_id: user_id, definitions: definitions
+  function object = 'modules/notifications/commands/rules/save/check', object: object
+  unless object.valid
+    log object, type: 'ERROR: modules/notifications/commands/rules/save invalid object'
+    return object
+  endunless
+
+  assign args = { "id": object.id, "trigger_key": object.trigger_key, "channel": object.channel, "enabled": object.enabled, "resolvers": object.resolvers, "updated_by": object.updated_by }
+  if object.id == blank
+    function record = 'modules/core/commands/execute', mutation_name: 'modules/notifications/rules/create', object: args, selection: 'record'
+  else
+    function record = 'modules/core/commands/execute', mutation_name: 'modules/notifications/rules/update', object: args, selection: 'record'
+  endif
+
+  assign after = { "enabled": record.enabled, "resolvers": record.resolvers }
+  assign change_action = action | default: 'save'
+  function _ = 'modules/notifications/commands/changes/log', kind: 'rule', trigger_key: object.trigger_key, channel: object.channel, locale: null, action: change_action, before: object.before, after: after, user_id: object.updated_by
+
+  function settings = 'modules/notifications/helpers/settings'
+  function rows = 'modules/notifications/queries/rules/search', trigger_key: object.trigger_key, channel: null
+  assign trigger = definitions.triggers[object.trigger_key]
+  function effective = 'modules/notifications/helpers/rules/effective', trigger: trigger, rows: rows, channels: settings.channels
+  function coverage = 'modules/notifications/helpers/rules/coverage', effective: effective
+
+  assign extra = { "valid": true, "reaches_anybody": coverage.reaches_anybody }
+  assign record = record | hash_merge: extra
+  return record
+%}

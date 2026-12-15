@@ -1,0 +1,112 @@
+{% doc %}
+  The template to save: the trigger and channel looked up, the texts
+  checked (modules/notifications/helpers/templates/check_text: HTML for
+  in_app and email bodies, plain otherwise; no title for SMS; a heading and
+  button label for email only), an html variable alone in a paragraph
+  unwrapped (the rich-text editor puts every block in one), the admin's row
+  for the trigger, channel and locale (to update) and what it held before.
+
+  @param {object} object - `{ trigger_key, channel, locale, title, body, heading, button }`
+  @param {string} [user_id] - Who saves it
+  @param {object} [definitions] - modules/notifications/helpers/definitions; loaded when blank
+{% enddoc %}
+{% liquid
+  if definitions == blank
+    function definitions = 'modules/notifications/helpers/definitions'
+  endif
+  function settings = 'modules/notifications/helpers/settings'
+
+  assign trigger_key = object.trigger_key | append: '' | strip
+  assign channel = object.channel | append: '' | strip
+  assign locale = object.locale | append: '' | strip | default: settings.default_locale
+  assign trigger = definitions.triggers[trigger_key]
+
+  assign known_trigger = false
+  assign variables = ["recipient.first_name", "recipient.full_name", "recipient.email", "link"]
+  assign optional = []
+  assign html_variables = []
+  if trigger != blank
+    assign known_trigger = true
+    assign declared = trigger.metadata.variables | hash_keys
+    assign variables = declared | concat: variables
+    for pair in trigger.metadata.variables
+      assign words = pair[1] | split: ' '
+      if words[0] == 'optional'
+        assign optional << pair[0]
+      endif
+      if words contains 'html'
+        assign html_variables << pair[0]
+      endif
+    endfor
+  endif
+  assign known_channel = false
+  if settings.channels contains channel
+    assign known_channel = true
+  endif
+
+  assign body_format = 'text'
+  if channel == 'in_app' or channel == 'email'
+    assign body_format = 'html'
+  endif
+  assign title = null
+  assign heading = null
+  assign button = null
+  assign unknown = []
+  assign no_fallback = []
+  unless channel == 'sms'
+    function title_check = 'modules/notifications/helpers/templates/check_text', text: object.title, format: 'text', allowlist: null, variables: variables, optional: optional
+    assign title = title_check.value | default: null
+    assign unknown = unknown | concat: title_check.unknown
+    assign no_fallback = no_fallback | concat: title_check.no_fallback
+  endunless
+  if channel == 'email'
+    function heading_check = 'modules/notifications/helpers/templates/check_text', text: object.heading, format: 'text', allowlist: null, variables: variables, optional: optional
+    assign heading = heading_check.value | default: null
+    function button_check = 'modules/notifications/helpers/templates/check_text', text: object.button, format: 'text', allowlist: null, variables: variables, optional: optional
+    assign button = button_check.value | default: null
+    assign unknown = unknown | concat: heading_check.unknown | concat: button_check.unknown
+    assign no_fallback = no_fallback | concat: heading_check.no_fallback | concat: button_check.no_fallback
+  endif
+  function body_check = 'modules/notifications/helpers/templates/check_text', text: object.body, format: body_format, allowlist: settings.allowlists[channel], variables: variables, optional: optional
+  assign body = body_check.value | default: null
+  if body != blank and body_format == 'html'
+    for path in html_variables
+      assign bare = '{{ ' | append: path | append: ' }}'
+      assign wrapped = '<p>' | append: bare | append: '</p>'
+      assign body = body | replace: wrapped, bare
+    endfor
+  endif
+  assign unknown = unknown | concat: body_check.unknown | uniq
+  assign no_fallback = no_fallback | concat: body_check.no_fallback | uniq
+
+  assign existing = null
+  if known_trigger and known_channel
+    function rows = 'modules/notifications/queries/templates/search', trigger_key: trigger_key, channel: channel, locale: locale
+    assign existing = rows.first
+  endif
+  assign before = null
+  if existing != blank
+    assign before = { "title": existing.title, "body": existing.body, "heading": existing.heading, "button": existing.button }
+  endif
+
+  assign updated_by = user_id | append: '' | strip | default: null
+  assign object = {
+    "id": existing.id,
+    "trigger_key": trigger_key,
+    "channel": channel,
+    "locale": locale,
+    "title": title,
+    "body": body,
+    "heading": heading,
+    "button": button,
+    "updated_by": updated_by,
+    "known_trigger": known_trigger,
+    "known_channel": known_channel,
+    "unknown": unknown,
+    "no_fallback": no_fallback,
+    "removed": body_check.removed,
+    "before": before
+  }
+
+  return object
+%}

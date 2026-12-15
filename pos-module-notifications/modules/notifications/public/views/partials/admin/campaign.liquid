@@ -1,0 +1,490 @@
+{% doc %}
+  The admin's campaign page (pages notifications/admin/campaigns/:id): a
+  draft's editor (title, channels, audience: field checkboxes and conditions
+  on the data as JSON, or a CSV list read from a file, matched to users or
+  used as it is; link, texts per channel; the email in the shared
+  layout or as the admin's own HTML, pasted or loaded from a file, with a
+  sandboxed preview), who the audience matches
+  (an audience run, polled from the API by a small script, with a paged
+  list of the users), a test send and the send or schedule form; any other
+  campaign read-only with its audience as sentences, its delivery totals,
+  email results and the pause, resume and cancel buttons its state allows;
+  every campaign can be duplicated. Texts from
+  modules/notifications/ui.admin.campaigns.
+
+  @param {object} view - From modules/notifications/helpers/admin/campaign
+  @param {string} [message] - What was done
+  @param {object} [errors] - `{ "<field>": [messages] }`
+  @param {object} [proposal] - A filter proposed from the description (modules/notifications/helpers/audience/translate); its conditions are already in view.form, its run in view.run_id
+{% enddoc %}
+{% liquid
+  assign campaign = view.campaign
+  assign form = view.form
+  assign none = []
+  assign editable = true
+  if campaign != blank and campaign.campaign_state != 'draft'
+    assign editable = false
+  endif
+  assign campaign_id = campaign.id | default: 'new'
+  assign action_url = '/notifications/admin/campaigns/' | append: campaign_id
+  assign heading = form.title
+  if heading == blank
+    assign heading = 'modules/notifications/ui.admin.campaigns.new_title' | t
+  endif
+  assign state_key = 'modules/notifications/ui.admin.campaigns.states.' | append: campaign.campaign_state
+%}
+<div class="na-page-head">
+  <p><a href="/notifications/admin/campaigns">{{ 'modules/notifications/ui.admin.campaigns.title' | t }}</a></p>
+  <h1>{{ heading }}</h1>
+  {% if campaign != blank %}
+    <p>
+      <span class="na-chip">{{ state_key | t }}</span>
+      {% if campaign.send_at != blank %}
+        {% assign local_time = campaign.send_at | strftime: '%b %-d, %Y %-I:%M %p', campaign.time_zone %}
+        <span class="na-muted">{{ 'modules/notifications/ui.admin.campaigns.send_at' | t: time: local_time, zone: campaign.time_zone }}</span>
+      {% endif %}
+    </p>
+    <form method="post" action="{{ action_url }}" class="na-actions">
+      <input type="hidden" name="authenticity_token" value="{{ context.authenticity_token }}">
+      <button type="submit" name="commit" value="duplicate" class="na-btn">{{ 'modules/notifications/ui.admin.campaigns.duplicate' | t }}</button>
+    </form>
+  {% endif %}
+</div>
+
+{% if message != blank %}
+  <p class="na-alert" role="status" style="margin-bottom: 1rem;">{{ message }}</p>
+{% endif %}
+{% if errors != blank %}
+  <div class="na-alert na-alert-error" role="alert" style="margin-bottom: 1rem;">
+    <ul>
+      {% for pair in errors %}
+        {% for error in pair[1] %}<li>{{ error }}</li>{% endfor %}
+      {% endfor %}
+    </ul>
+  </div>
+{% endif %}
+
+{% if editable %}
+  <section class="na-panel">
+    <form method="post" action="{{ action_url }}">
+      <input type="hidden" name="authenticity_token" value="{{ context.authenticity_token }}">
+      <div class="na-field">
+        <label for="campaign-title">{{ 'modules/notifications/ui.admin.campaigns.title_field' | t }}</label>
+        <input type="text" id="campaign-title" name="campaign[title]" value="{{ form.title }}" required>
+      </div>
+      <fieldset class="na-field">
+        <legend>{{ 'modules/notifications/ui.admin.campaigns.channels' | t }}</legend>
+        {% for channel in view.channels %}
+          {% assign channel_key = 'modules/notifications/ui.channels.' | append: channel %}
+          <label><input type="checkbox" name="campaign[channels][]" value="{{ channel }}" {% if form.channels contains channel %}checked{% endif %}> {{ channel_key | t }}</label>
+        {% endfor %}
+      </fieldset>
+      <fieldset class="na-field">
+        <legend>{{ 'modules/notifications/ui.admin.campaigns.audience' | t }}</legend>
+        {% assign by_list = false %}
+        {% if form.source == 'list' %}{% assign by_list = true %}{% endif %}
+        <label><input type="radio" name="campaign[audience_source]" value="groups" data-audience-source {% unless by_list %}checked{% endunless %}> {{ 'modules/notifications/ui.admin.campaigns.source_groups' | t }}</label>
+        <label><input type="radio" name="campaign[audience_source]" value="list" data-audience-source {% if by_list %}checked{% endif %}> {{ 'modules/notifications/ui.admin.campaigns.source_list' | t }}</label>
+        <div data-audience-part="list" {% unless by_list %}hidden{% endunless %}>
+          <span class="na-hint">{{ 'modules/notifications/ui.admin.campaigns.list_hint' | t }}</span>
+          <label for="campaign-list-file">{{ 'modules/notifications/ui.admin.campaigns.list_file' | t }}</label>
+          <input type="file" id="campaign-list-file" accept=".csv,text/csv" data-list-file>
+          <textarea name="campaign[audience_csv]" hidden data-list-csv></textarea>
+          <input type="hidden" name="campaign[audience_file_name]" value="" data-list-name>
+          {% if form.list != blank %}
+            <ul data-list-sentences>
+              {% for sentence in view.sentences %}<li>{{ sentence }}</li>{% endfor %}
+            </ul>
+            <span class="na-hint">{{ 'modules/notifications/ui.admin.campaigns.list_keep' | t }}</span>
+          {% endif %}
+          <span>{{ 'modules/notifications/ui.admin.campaigns.list_mode' | t }}</span>
+          <label><input type="radio" name="campaign[audience_list_mode]" value="users" {% unless form.list_mode == 'emails' %}checked{% endunless %}> {{ 'modules/notifications/ui.admin.campaigns.list_mode_users' | t }}</label>
+          <label><input type="radio" name="campaign[audience_list_mode]" value="emails" {% if form.list_mode == 'emails' %}checked{% endif %}> {{ 'modules/notifications/ui.admin.campaigns.list_mode_emails' | t }}</label>
+          {% if form.list.skipped.size > 0 %}
+            <p><strong>{{ 'modules/notifications/ui.admin.campaigns.skipped' | t }}</strong></p>
+            <ul>
+              {% for skip in form.list.skipped %}<li>{{ 'modules/notifications/ui.admin.campaigns.skipped_row' | t: line: skip.line, value: skip.value, reason: skip.reason }}</li>{% endfor %}
+            </ul>
+          {% endif %}
+        </div>
+        <div data-audience-part="groups" {% if by_list %}hidden{% endif %}>
+        <span class="na-hint">{{ 'modules/notifications/ui.admin.campaigns.audience_hint' | t }}</span>
+        {% if view.audience_llm != blank %}
+          <label for="campaign-sentence">{{ 'modules/notifications/ui.admin.campaigns.describe' | t }}</label>
+          <input type="text" id="campaign-sentence" name="campaign[audience_sentence]" value="{{ form.sentence }}" maxlength="500">
+          <span class="na-hint">{{ 'modules/notifications/ui.admin.campaigns.describe_hint' | t }}</span>
+          <div class="na-actions">
+            <button type="submit" name="commit" value="translate" class="na-btn">{{ 'modules/notifications/ui.admin.campaigns.translate' | t }}</button>
+          </div>
+        {% elsif form.sentence != blank %}
+          <input type="hidden" name="campaign[audience_sentence]" value="{{ form.sentence }}">
+        {% endif %}
+        {% if proposal.valid and proposal.assumptions.size > 0 %}
+          <div class="na-alert" role="status">
+            <p>{{ 'modules/notifications/ui.admin.campaigns.assumptions' | t }}</p>
+            <ul>
+              {% for assumption in proposal.assumptions %}<li>{{ assumption }}</li>{% endfor %}
+            </ul>
+          </div>
+        {% endif %}
+        <label for="campaign-audience-match">{{ 'modules/notifications/ui.admin.campaigns.match' | t }}</label>
+        <select id="campaign-audience-match" name="campaign[audience_match]" class="na-select">
+          <option value="all" {% if form.match != 'any' %}selected{% endif %}>{{ 'modules/notifications/ui.admin.campaigns.match_all' | t }}</option>
+          <option value="any" {% if form.match == 'any' %}selected{% endif %}>{{ 'modules/notifications/ui.admin.campaigns.match_any' | t }}</option>
+        </select>
+        {% for field in view.fields %}
+          {% assign chosen = form.values[field.key] | default: none %}
+          <p><strong>{{ field.label }}</strong>{% if field.description != blank %} <span class="na-muted">{{ field.description }}</span>{% endif %}</p>
+          {% for option in field.values %}
+            <label><input type="checkbox" name="campaign[audience_values][{{ field.key }}][]" value="{{ option.value }}" {% if chosen contains option.value %}checked{% endif %}> {{ option.label }}</label>
+          {% endfor %}
+        {% endfor %}
+        {% if view.sentences.size > 0 and by_list == false %}
+          <p><strong>{{ 'modules/notifications/ui.admin.campaigns.audience_now' | t }}</strong></p>
+          <ul data-audience-sentences>
+            {% for sentence in view.sentences %}<li>{{ sentence }}</li>{% endfor %}
+          </ul>
+        {% endif %}
+        <label for="campaign-records">{{ 'modules/notifications/ui.admin.campaigns.records' | t }}</label>
+        <textarea id="campaign-records" name="campaign[audience_records]" rows="5" class="na-code">{{ form.records_json }}</textarea>
+        <span class="na-hint">{{ 'modules/notifications/ui.admin.campaigns.records_hint' | t }}</span>
+        </div>
+        <div class="na-actions">
+          <button type="submit" name="commit" value="check" class="na-btn">{{ 'modules/notifications/ui.admin.campaigns.check' | t }}</button>
+        </div>
+      </fieldset>
+      <script>
+        (function () {
+          var radios = document.querySelectorAll('[data-audience-source]');
+          radios.forEach(function (radio) {
+            radio.addEventListener('change', function () {
+              document.querySelectorAll('[data-audience-part]').forEach(function (part) {
+                part.hidden = part.dataset.audiencePart !== radio.value;
+              });
+            });
+          });
+          var file = document.querySelector('[data-list-file]');
+          if (!file) { return; }
+          file.addEventListener('change', function (event) {
+            var chosen = event.target.files[0];
+            if (!chosen) { return; }
+            chosen.text().then(function (content) {
+              document.querySelector('[data-list-csv]').value = content;
+              document.querySelector('[data-list-name]').value = chosen.name;
+            });
+          });
+        })();
+      </script>
+      <p class="na-hint">{{ 'modules/notifications/ui.admin.campaigns.placeholders' | t }} <code class="na-code">{% raw %}{{ recipient.first_name }}{% endraw %}</code> <code class="na-code">{% raw %}{{ recipient.full_name }}{% endraw %}</code> <code class="na-code">{% raw %}{{ recipient.email }}{% endraw %}</code></p>
+
+      <fieldset class="na-field">
+        <legend>{{ 'modules/notifications/ui.channels.in_app' | t }}</legend>
+        <label for="campaign-in-app-title">{{ 'modules/notifications/ui.admin.texts.title_field' | t }}</label>
+        <input type="text" id="campaign-in-app-title" name="campaign[texts][in_app][title]" value="{{ form.texts.in_app.title }}">
+        <label for="campaign-in-app-body">{{ 'modules/notifications/ui.admin.texts.body' | t }}</label>
+        <textarea id="campaign-in-app-body" name="campaign[texts][in_app][body]" rows="4">{{ form.texts.in_app.body }}</textarea>
+        <span class="na-hint">{{ 'modules/notifications/ui.admin.campaigns.body_hint' | t }}</span>
+        {% assign in_app_url = form.texts.in_app.url | default: form.texts.url %}
+        <label for="campaign-in-app-url">{{ 'modules/notifications/ui.admin.campaigns.link' | t }}</label>
+        <input type="text" id="campaign-in-app-url" name="campaign[texts][in_app][url]" value="{{ in_app_url }}">
+        <span class="na-hint">{{ 'modules/notifications/ui.admin.campaigns.link_hint' | t }}</span>
+      </fieldset>
+      {% assign own_email = false %}
+      {% if form.texts.email.format == 'html' %}{% assign own_email = true %}{% endif %}
+      <fieldset class="na-field" data-email-editor>
+        <legend>{{ 'modules/notifications/ui.channels.email' | t }}</legend>
+        <label for="campaign-email-subject">{{ 'modules/notifications/ui.admin.texts.subject' | t }}</label>
+        <input type="text" id="campaign-email-subject" name="campaign[texts][email][subject]" value="{{ form.texts.email.subject }}">
+        <span>{{ 'modules/notifications/ui.admin.campaigns.email_format' | t }}</span>
+        <label><input type="radio" name="campaign[texts][email][format]" value="layout" data-email-format {% unless own_email %}checked{% endunless %}> {{ 'modules/notifications/ui.admin.campaigns.email_layout' | t }}</label>
+        <label><input type="radio" name="campaign[texts][email][format]" value="html" data-email-format {% if own_email %}checked{% endif %}> {{ 'modules/notifications/ui.admin.campaigns.email_own' | t }}</label>
+        <div data-email-part="layout" {% if own_email %}hidden{% endif %}>
+          <label for="campaign-email-heading">{{ 'modules/notifications/ui.admin.texts.heading' | t }}</label>
+          <input type="text" id="campaign-email-heading" name="campaign[texts][email][heading]" value="{{ form.texts.email.heading }}">
+          <label for="campaign-email-body">{{ 'modules/notifications/ui.admin.texts.body' | t }}</label>
+          <textarea id="campaign-email-body" name="campaign[texts][email][body]" rows="6">{{ form.texts.email.body }}</textarea>
+          <span class="na-hint">{{ 'modules/notifications/ui.admin.campaigns.body_hint' | t }}</span>
+          <label for="campaign-email-button">{{ 'modules/notifications/ui.admin.texts.button' | t }}</label>
+          <input type="text" id="campaign-email-button" name="campaign[texts][email][button]" value="{{ form.texts.email.button }}">
+          {% assign email_url = form.texts.email.url | default: form.texts.url %}
+          <label for="campaign-email-url">{{ 'modules/notifications/ui.admin.campaigns.link' | t }}</label>
+          <input type="text" id="campaign-email-url" name="campaign[texts][email][url]" value="{{ email_url }}">
+          <span class="na-hint">{{ 'modules/notifications/ui.admin.campaigns.email_link_hint' | t }}</span>
+        </div>
+        <div data-email-part="html" {% unless own_email %}hidden{% endunless %}>
+          <label for="campaign-email-html">{{ 'modules/notifications/ui.admin.campaigns.own_html' | t }}</label>
+          <textarea id="campaign-email-html" name="campaign[texts][email][html]" rows="14" spellcheck="false" data-email-html>{{ form.texts.email.html }}</textarea>
+          <span class="na-hint">{{ 'modules/notifications/ui.admin.campaigns.own_html_hint' | t }} <code class="na-code">{% raw %}{{ unsubscribe_url }}{% endraw %}</code></span>
+          <label for="campaign-email-file">{{ 'modules/notifications/ui.admin.campaigns.own_html_file' | t }}</label>
+          <input type="file" id="campaign-email-file" accept=".html,.htm,text/html" data-email-file>
+          {% if view.unsubscribe_missing %}
+            <p class="na-alert na-alert-warning" role="alert">{{ 'modules/notifications/ui.admin.campaigns.unsubscribe_missing' | t }} <code class="na-code">{% raw %}{{ unsubscribe_url }}{% endraw %}</code></p>
+          {% endif %}
+          <div class="na-preview">
+            <h3>{{ 'modules/notifications/ui.admin.campaigns.own_preview' | t }}</h3>
+            <iframe title="{{ 'modules/notifications/ui.admin.campaigns.own_preview' | t }}" sandbox srcdoc="{{ form.texts.email.html }}" data-email-preview></iframe>
+          </div>
+          <label for="campaign-email-text">{{ 'modules/notifications/ui.admin.campaigns.own_text' | t }}</label>
+          <textarea id="campaign-email-text" name="campaign[texts][email][text]" rows="4">{{ form.texts.email.text }}</textarea>
+          <span class="na-hint">{{ 'modules/notifications/ui.admin.campaigns.own_text_hint' | t }}</span>
+        </div>
+      </fieldset>
+      <script>
+        (function () {
+          var editor = document.querySelector('[data-email-editor]');
+          if (!editor) { return; }
+          var html = editor.querySelector('[data-email-html]');
+          var preview = editor.querySelector('[data-email-preview]');
+          editor.querySelectorAll('[data-email-format]').forEach(function (radio) {
+            radio.addEventListener('change', function () {
+              editor.querySelectorAll('[data-email-part]').forEach(function (part) {
+                part.hidden = part.dataset.emailPart !== radio.value;
+              });
+            });
+          });
+          html.addEventListener('input', function () { preview.srcdoc = html.value; });
+          editor.querySelector('[data-email-file]').addEventListener('change', function (event) {
+            var file = event.target.files[0];
+            if (!file) { return; }
+            file.text().then(function (content) {
+              html.value = content;
+              preview.srcdoc = content;
+            });
+          });
+        })();
+      </script>
+      <fieldset class="na-field">
+        <legend>{{ 'modules/notifications/ui.channels.push' | t }}</legend>
+        <span class="na-hint">{{ 'modules/notifications/ui.admin.campaigns.push_hint' | t }}</span>
+        <label for="campaign-push-title">{{ 'modules/notifications/ui.admin.texts.title_field' | t }}</label>
+        <input type="text" id="campaign-push-title" name="campaign[texts][push][title]" value="{{ form.texts.push.title }}">
+        <label for="campaign-push-body">{{ 'modules/notifications/ui.admin.texts.body' | t }}</label>
+        <textarea id="campaign-push-body" name="campaign[texts][push][body]" rows="2">{{ form.texts.push.body }}</textarea>
+        {% assign push_url = form.texts.push.url | default: form.texts.url %}
+        <label for="campaign-push-url">{{ 'modules/notifications/ui.admin.campaigns.link' | t }}</label>
+        <input type="text" id="campaign-push-url" name="campaign[texts][push][url]" value="{{ push_url }}">
+        <span class="na-hint">{{ 'modules/notifications/ui.admin.campaigns.link_hint' | t }}</span>
+      </fieldset>
+      <div class="na-actions">
+        <button type="submit" name="commit" value="save" class="na-btn na-btn-primary">{{ 'modules/notifications/ui.admin.campaigns.save' | t }}</button>
+      </div>
+    </form>
+  </section>
+{% endif %}
+
+{% if editable == false and view.sentences.size > 0 %}
+  <section class="na-panel">
+    <h2>{{ 'modules/notifications/ui.admin.campaigns.audience_now' | t }}</h2>
+    <ul>
+      {% for sentence in view.sentences %}<li>{{ sentence }}</li>{% endfor %}
+    </ul>
+  </section>
+{% endif %}
+
+{% if view.run_id != blank %}
+  {% liquid
+    assign channel_labels = {}
+    for channel in view.channels
+      assign channel_key = 'modules/notifications/ui.channels.' | append: channel
+      assign channel_labels[channel] = channel_key | t
+    endfor
+    assign running_text = 'modules/notifications/ui.admin.campaigns.run_running' | t
+    assign failed_text = 'modules/notifications/ui.admin.campaigns.run_failed' | t: error: '__ERROR__'
+    assign total_text = 'modules/notifications/ui.admin.campaigns.run_total' | t: total: '__COUNT__'
+    assign nobody_text = 'modules/notifications/ui.admin.campaigns.nobody_short' | t
+    assign suppressed_text = 'modules/notifications/ui.admin.campaigns.suppressed_short' | t
+    assign unmatched_text = 'modules/notifications/ui.admin.campaigns.unmatched_short' | t
+    assign run_texts = { "running": running_text, "failed": failed_text, "total": total_text, "nobody": nobody_text, "suppressed": suppressed_text, "unmatched": unmatched_text, "channels": channel_labels }
+  %}
+  <section class="na-panel" data-audience-run="{{ view.run_id }}" data-texts="{{ run_texts | json }}">
+    <h2>{{ 'modules/notifications/ui.admin.campaigns.who_matches' | t }}</h2>
+    <p role="status" data-run-status>{{ 'modules/notifications/ui.admin.campaigns.run_running' | t }}</p>
+    <ul data-run-counts></ul>
+    <div class="na-table-wrap">
+      <table class="na-table" data-run-people hidden>
+        <thead>
+          <tr>
+            <th scope="col">{{ 'modules/notifications/ui.admin.campaigns.name' | t }}</th>
+            <th scope="col">{{ 'modules/notifications/ui.admin.campaigns.email' | t }}</th>
+          </tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+    </div>
+    <div class="na-actions" data-run-pages hidden>
+      <button type="button" class="na-btn na-btn-small" data-run-previous>{{ 'modules/notifications/ui.inbox.newer' | t }}</button>
+      <span class="na-muted" data-run-page></span>
+      <button type="button" class="na-btn na-btn-small" data-run-next>{{ 'modules/notifications/ui.inbox.older' | t }}</button>
+    </div>
+    {% if campaign != blank and editable %}
+      <form method="post" action="{{ action_url }}" class="na-actions">
+        <input type="hidden" name="authenticity_token" value="{{ context.authenticity_token }}">
+        <button type="submit" name="commit" value="rerun" class="na-btn na-btn-small">{{ 'modules/notifications/ui.admin.campaigns.check_again' | t }}</button>
+      </form>
+    {% endif %}
+  </section>
+  <script>
+    (function () {
+      var box = document.querySelector('[data-audience-run]');
+      if (!box) { return; }
+      var texts = JSON.parse(box.dataset.texts);
+      var status = box.querySelector('[data-run-status]');
+      var counts = box.querySelector('[data-run-counts]');
+      var table = box.querySelector('[data-run-people]');
+      var pages = box.querySelector('[data-run-pages]');
+      var previous = box.querySelector('[data-run-previous]');
+      var next = box.querySelector('[data-run-next]');
+      var pageText = box.querySelector('[data-run-page]');
+      var page = 1;
+      function add(text) {
+        var item = document.createElement('li');
+        item.textContent = text;
+        counts.appendChild(item);
+      }
+      function render(run) {
+        status.textContent = texts.total.replace('__COUNT__', run.total);
+        counts.textContent = '';
+        (run.channels || []).forEach(function (channel) {
+          add((texts.channels[channel] || channel) + ': ' + ((run.channel_counts || {})[channel] || 0));
+        });
+        add(texts.nobody + ': ' + run.nobody);
+        add(texts.suppressed + ': ' + run.suppressed);
+        if (run.unmatched) {
+          add(texts.unmatched + ': ' + run.unmatched + ' (' + (run.unmatched_rows || []).map(function (row) { return row.email || row.user_id; }).join(', ') + ')');
+        }
+        var body = table.querySelector('tbody');
+        body.textContent = '';
+        run.people.forEach(function (person) {
+          var row = document.createElement('tr');
+          [person.name, person.email].forEach(function (value) {
+            var cell = document.createElement('td');
+            cell.textContent = value || '';
+            row.appendChild(cell);
+          });
+          body.appendChild(row);
+        });
+        table.hidden = run.people.length === 0;
+        pages.hidden = run.total_pages < 2;
+        previous.disabled = page <= 1;
+        next.disabled = page >= run.total_pages;
+        pageText.textContent = page + ' / ' + run.total_pages;
+      }
+      function load() {
+        fetch('/api/notifications/v1/admin/audience_runs/' + box.dataset.audienceRun + '?page=' + page, { headers: { Accept: 'application/json' }, credentials: 'same-origin' })
+          .then(function (response) { return response.json(); })
+          .then(function (data) {
+            var run = data.model;
+            if (!run) { return; }
+            if (run.run_state === 'running') {
+              status.textContent = texts.running;
+              setTimeout(load, 2000);
+            } else if (run.run_state === 'failed') {
+              status.textContent = texts.failed.replace('__ERROR__', run.error || '');
+            } else {
+              render(run);
+            }
+          });
+      }
+      previous.addEventListener('click', function () { page -= 1; load(); });
+      next.addEventListener('click', function () { page += 1; load(); });
+      load();
+    })();
+  </script>
+{% endif %}
+
+{% if campaign.campaign_state == 'draft' %}
+  <section class="na-panel">
+    <h2>{{ 'modules/notifications/ui.admin.campaigns.review' | t }}</h2>
+    {% if view.postal_address_missing %}
+      <p class="na-alert na-alert-warning" role="alert">{{ 'modules/notifications/ui.admin.campaigns.postal_missing' | t }}</p>
+    {% endif %}
+    <form method="post" action="{{ action_url }}" class="na-actions">
+      <input type="hidden" name="authenticity_token" value="{{ context.authenticity_token }}">
+      <button type="submit" name="commit" value="test_send" class="na-btn">{{ 'modules/notifications/ui.admin.campaigns.test_send' | t }}</button>
+    </form>
+  </section>
+
+  <section class="na-panel">
+    <h2>{{ 'modules/notifications/ui.admin.campaigns.send' | t }}</h2>
+    <form method="post" action="{{ action_url }}" onsubmit="return confirm(this.dataset.confirm)" data-confirm="{{ 'modules/notifications/ui.admin.campaigns.confirm_send' | t }}">
+      <input type="hidden" name="authenticity_token" value="{{ context.authenticity_token }}">
+      <fieldset class="na-field">
+        <label><input type="radio" name="schedule[when]" value="now" checked> {{ 'modules/notifications/ui.admin.campaigns.now' | t }}</label>
+        <label><input type="radio" name="schedule[when]" value="later"> {{ 'modules/notifications/ui.admin.campaigns.later' | t }}</label>
+      </fieldset>
+      <div class="na-field">
+        <label for="schedule-date">{{ 'modules/notifications/ui.admin.campaigns.date' | t }}</label>
+        <input type="date" id="schedule-date" name="schedule[date]">
+      </div>
+      <div class="na-field">
+        <label for="schedule-time">{{ 'modules/notifications/ui.admin.campaigns.time' | t }}</label>
+        <input type="time" id="schedule-time" name="schedule[time]">
+      </div>
+      <div class="na-field">
+        <label for="schedule-time-zone">{{ 'modules/notifications/ui.admin.campaigns.time_zone' | t }}</label>
+        <select id="schedule-time-zone" name="schedule[time_zone]" class="na-select">
+          {% for zone in view.time_zones %}
+            <option value="{{ zone }}" {% if zone == view.time_zone %}selected{% endif %}>{{ zone }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="na-actions">
+        <button type="submit" name="commit" value="schedule" class="na-btn na-btn-primary">{{ 'modules/notifications/ui.admin.campaigns.schedule' | t }}</button>
+      </div>
+    </form>
+  </section>
+{% endif %}
+
+{% if view.totals != blank %}
+  <section class="na-panel">
+    <h2>{{ 'modules/notifications/ui.admin.campaigns.deliveries' | t }}</h2>
+    <div class="na-table-wrap">
+      <table class="na-table">
+        <tbody>
+          {% for pair in view.totals %}
+            {% assign status_key = 'modules/notifications/ui.admin.deliveries.statuses.' | append: pair[0] %}
+            <tr><th scope="row">{{ status_key | t }}</th><td>{{ pair[1] }}</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% if view.email_funnel != blank and campaign.campaign_channels contains 'email' %}
+      <h3>{{ 'modules/notifications/ui.admin.campaigns.funnel' | t }}</h3>
+      <div class="na-table-wrap">
+        <table class="na-table" aria-label="{{ 'modules/notifications/ui.admin.campaigns.funnel' | t }}">
+          <tbody>
+            {% assign funnel_keys = "sent,delivered,opened,clicked" | split: ',' %}
+            {% for key in funnel_keys %}
+              {% assign label_key = 'modules/notifications/ui.admin.campaigns.funnel_' | append: key %}
+              {% assign count = view.email_funnel[key] | plus: 0 %}
+              <tr>
+                <th scope="row">{{ label_key | t }}</th>
+                <td>{{ count }}</td>
+                <td class="na-muted">
+                  {% if key != 'sent' and view.email_funnel.sent > 0 %}
+                    {% assign percent = count | times: 100.0 | divided_by: view.email_funnel.sent | round %}
+                    {{ 'modules/notifications/ui.admin.campaigns.funnel_rate' | t: percent: percent }}
+                  {% endif %}
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% endif %}
+    <p><a href="/notifications/admin/deliveries">{{ 'modules/notifications/ui.admin.deliveries.title' | t }}</a></p>
+    <form method="post" action="{{ action_url }}" class="na-actions">
+      <input type="hidden" name="authenticity_token" value="{{ context.authenticity_token }}">
+      {% if campaign.campaign_state == 'sending' %}
+        <button type="submit" name="commit" value="pause" class="na-btn">{{ 'modules/notifications/ui.admin.campaigns.pause' | t }}</button>
+      {% endif %}
+      {% if campaign.campaign_state == 'paused' %}
+        <button type="submit" name="commit" value="resume" class="na-btn">{{ 'modules/notifications/ui.admin.campaigns.resume' | t }}</button>
+      {% endif %}
+      {% assign cancellable = "scheduled,sending,paused" | split: ',' %}
+      {% if cancellable contains campaign.campaign_state %}
+        <button type="submit" name="commit" value="cancel" class="na-btn na-btn-quiet" onclick="return confirm(this.dataset.confirm)" data-confirm="{{ 'modules/notifications/ui.admin.campaigns.confirm_cancel' | t }}">{{ 'modules/notifications/ui.admin.campaigns.cancel' | t }}</button>
+      {% endif %}
+    </form>
+  </section>
+{% endif %}

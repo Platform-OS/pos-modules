@@ -1,0 +1,106 @@
+{% doc %}
+  Checks a list of campaign audience conditions (see
+  modules/notifications/helpers/audience/check). Each is a registered
+  field condition `{ field, operator, value }`, a record condition `{ type:
+  records, ... }` (modules/notifications/helpers/audience/check_records),
+  or a group `{ type: group, match: all | any, conditions: [...] }`
+  checked the same way, nested at most two levels. Returns `{ errors,
+  conditions, tables }` with the conditions normalized; tables (the
+  instance's tables, loaded when a record condition needs them) is passed
+  on to nested groups.
+
+  @param {object[]} conditions - The conditions
+  @param {object} definitions - modules/notifications/helpers/definitions
+  @param {object} [tables] - From modules/notifications/helpers/audience/tables; loaded when needed
+  @param {number} [depth] - 1 for the audience's own list
+
+  @example
+  {% function checked = 'modules/notifications/helpers/audience/check_conditions', conditions: filter.all, definitions: definitions, tables: null, depth: 1 %}
+{% enddoc %}
+{% liquid
+  assign errors = []
+  assign normalized = []
+  assign depth = depth | default: 1
+  assign default_operators = ["in"]
+  for condition in conditions
+    if condition.type == 'group'
+      if depth >= 3
+        assign errors << 'Groups can be nested at most two levels deep.'
+        continue
+      endif
+      assign group_match = condition.match | append: '' | strip | default: 'all'
+      if group_match != 'all' and group_match != 'any'
+        assign errors << 'A group matches all or any of its conditions.'
+        continue
+      endif
+      assign inner_depth = depth | plus: 1
+      function inner = 'modules/notifications/helpers/audience/check_conditions', conditions: condition.conditions, definitions: definitions, tables: tables, depth: inner_depth
+      assign tables = inner.tables
+      if inner.errors.size > 0
+        assign errors = errors | concat: inner.errors
+        continue
+      endif
+      if inner.conditions.size == 0
+        assign errors << 'A group needs at least one condition.'
+        continue
+      endif
+      assign group = { "type": "group", "match": group_match, "conditions": inner.conditions }
+      assign normalized << group
+      continue
+    endif
+
+    if condition.type == 'records'
+      if tables == blank
+        function tables = 'modules/notifications/helpers/audience/tables'
+      endif
+      function checked = 'modules/notifications/helpers/audience/check_records', condition: condition, tables: tables
+      if checked.errors.size > 0
+        assign errors = errors | concat: checked.errors
+      else
+        assign normalized << checked.condition
+      endif
+      continue
+    endif
+
+    assign key = condition.field | append: '' | strip
+    assign field = definitions.audience[key]
+    if field == blank
+      assign message = 'Unknown audience field: ' | append: key
+      assign errors << message
+      continue
+    endif
+    assign operators = field.metadata.operators | default: default_operators
+    unless operators contains condition.operator
+      assign message = 'The ' | append: key | append: ' field has no operator ' | append: condition.operator
+      assign errors << message
+      continue
+    endunless
+
+    assign values = condition.value
+    if values == blank
+      assign message = 'Choose at least one value for ' | append: key
+      assign errors << message
+      continue
+    endif
+    # one value given as a string (or comma-separated) instead of an array
+    assign as_json = values | json
+    assign is_text = as_json | matches: '^"'
+    if is_text
+      assign values = values | split: ','
+    endif
+    if field.metadata.values != blank
+      assign allowed = field.metadata.values | map: 'value'
+      for value in values
+        unless allowed contains value
+          assign message = 'Not a value of ' | append: key | append: ': ' | append: value
+          assign errors << message
+        endunless
+      endfor
+    endif
+    assign field_condition = { "field": key, "operator": condition.operator, "value": values }
+    assign normalized << field_condition
+  endfor
+
+  assign result = { "errors": errors, "conditions": normalized, "tables": tables }
+  return result
+%}

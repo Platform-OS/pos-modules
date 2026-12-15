@@ -1,0 +1,36 @@
+---
+slug: api/notifications/v1/push_subscriptions/:id
+method: delete
+format: json
+layout: ''
+---
+{% doc %}
+  Turns push off for one of the current user's browsers
+  (modules/notifications/commands/push_subscriptions/delete). Only its owner
+  (modules/notifications/helpers/push_subscriptions/can_manage); anyone else
+  gets 403, a guest 401, an invalid CSRF token 403. Responds with `{ id }`
+  under `model`, 404 when there is none.
+{% enddoc %}
+{% liquid
+  unless context.csrf_request_valid
+    response_status 403
+    assign response = { "errors": { "base": ["Your session has expired. Reload the page and try again."] } }
+    echo response | json
+    break
+  endunless
+
+  function current_profile = 'modules/user/helpers/current_profile'
+  function subscription = 'modules/push_notifications/queries/subscriptions/find', id: context.params.id, endpoint: null, user_id: null
+  if subscription == blank
+    render 'modules/notifications/api/response', object: subscription, key: null
+    break
+  endif
+
+  # platformos-check-disable DeprecatedTag
+  include 'modules/user/helpers/can_do_or_unauthorized', requester: current_profile, do: 'notification_preferences.manage', entity: subscription, access_callback: 'modules/notifications/helpers/push_subscriptions/can_manage', forbidden_partial: 'modules/notifications/api/forbidden', anonymous_return_to: null, redirect_anonymous_to_login: null
+  # platformos-check-enable DeprecatedTag
+
+  function object = 'modules/notifications/commands/push_subscriptions/delete', subscription: subscription
+
+  render 'modules/notifications/api/response', object: object, key: null
+%}

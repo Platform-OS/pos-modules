@@ -1,0 +1,36 @@
+---
+slug: api/notifications/v1/admin/templates/preview
+method: post
+format: json
+layout: ''
+---
+{% doc %}
+  Previews a draft text of a trigger for one channel:
+  template[trigger_key, channel, locale, title, body, heading, button], blank
+  fields falling back to the texts in use
+  (modules/notifications/helpers/templates/preview). Responds with `{
+  channel, unknown, filled, empty }` under `model`, 400 for an unknown
+  trigger or channel. Saves nothing. Superadmins only
+  (notifications.manage); a guest gets 401, anybody else and an invalid
+  CSRF token 403.
+{% enddoc %}
+{% liquid
+  unless context.csrf_request_valid
+    response_status 403
+    assign response = { "errors": { "base": ["Your session has expired. Reload the page and try again."] } }
+    echo response | json
+    break
+  endunless
+
+  function current_profile = 'modules/user/helpers/current_profile'
+  # platformos-check-disable DeprecatedTag
+  include 'modules/user/helpers/can_do_or_unauthorized', requester: current_profile, do: 'notifications.manage', entity: null, access_callback: null, forbidden_partial: 'modules/notifications/api/forbidden', anonymous_return_to: null, redirect_anonymous_to_login: null
+  # platformos-check-enable DeprecatedTag
+
+  function definitions = 'modules/notifications/helpers/definitions'
+  function settings = 'modules/notifications/helpers/settings'
+  assign template = context.params.template
+  function object = 'modules/notifications/helpers/templates/preview', trigger_key: template.trigger_key, channel: template.channel, locale: template.locale, title: template.title, body: template.body, heading: template.heading, button: template.button, definitions: definitions, settings: settings
+
+  render 'modules/notifications/api/response', object: object, key: null
+%}

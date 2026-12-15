@@ -1,0 +1,204 @@
+{% doc %}
+  A campaign audience imported from a CSV list. The first row is a header
+  when one of its cells names a column: email (email, e-mail, email
+  address, e-mail address), user id (user_id, user id, id), first name
+  (first_name, first name, firstname), last name (last_name, last name,
+  lastname, surname) or full name (name, full_name, full name). Without
+  one, the first column is the email address (or, matched to users, a user
+  id when it has no @), the second the first name and the third the last
+  name. A row's first_name is its first-name column, else its full-name
+  column; its full_name the full-name column, else the first and last
+  names joined with a space, else first_name. mode users: each row needs
+  an email address or a user id and is matched to a user when sent
+  (helpers/audience/resolve); mode emails: each row needs an email address
+  and is sent to as it is, by email only. Addresses are lowercased; blank
+  rows are left out; rows without what they need and repeated ones are
+  skipped (the first 50 are kept with the reason). At most 10,000 rows.
+  Returns `{ valid, errors, list: { mode, file_name, rows: [{ email,
+  first_name, full_name, user_id }], total_rows, skipped_count, skipped:
+  [{ line, value, reason }] } }`.
+
+  @param {string} csv - The file's text
+  @param {string} mode - users or emails
+  @param {string} [file_name] - The file's name, shown back to the admin
+
+  @example
+  {% function parsed = 'modules/notifications/helpers/audience/parse_list', csv: object.audience_csv, mode: object.audience_list_mode, file_name: object.audience_file_name %}
+{% enddoc %}
+{% liquid
+  assign errors = []
+  assign modes = ["users", "emails"]
+  unless modes contains mode
+    assign errors << 'Choose how the list is used: matched to users or as it is.'
+  endunless
+
+  assign text = csv | append: '' | strip
+  assign table = null
+  if text == blank
+    assign errors << 'The list has no rows.'
+  else
+    try
+      assign table = text | parse_csv
+    catch err
+      assign message = 'The file is not valid CSV: ' | append: err.message
+      assign errors << message
+    endtry
+  endif
+  if errors.size > 0
+    assign result = { "valid": false, "errors": errors, "list": null }
+    return result
+  endif
+
+  assign email_headers = ["email", "e-mail", "email address", "e-mail address"]
+  assign id_headers = ["user_id", "user id", "id"]
+  assign first_headers = ["first_name", "first name", "firstname"]
+  assign last_headers = ["last_name", "last name", "lastname", "surname"]
+  assign full_headers = ["name", "full_name", "full name"]
+  assign email_col = null
+  assign id_col = null
+  assign first_col = null
+  assign last_col = null
+  assign full_col = null
+  assign header = false
+  for cell in table.first
+    assign label = cell | append: '' | strip | downcase
+    assign index = forloop.index0
+    if email_headers contains label and email_col == null
+      assign email_col = index
+      assign header = true
+    elsif id_headers contains label and id_col == null
+      assign id_col = index
+      assign header = true
+    elsif first_headers contains label and first_col == null
+      assign first_col = index
+      assign header = true
+    elsif last_headers contains label and last_col == null
+      assign last_col = index
+      assign header = true
+    elsif full_headers contains label and full_col == null
+      assign full_col = index
+      assign header = true
+    endif
+  endfor
+  assign start = 0
+  if header
+    assign start = 1
+  else
+    assign email_col = 0
+    assign first_col = 1
+    assign last_col = 2
+  endif
+
+  assign data_rows = table.size | minus: start
+  if data_rows > 10000
+    assign result = { "valid": false, "errors": ["A list can have at most 10,000 rows."], "list": null }
+    return result
+  endif
+
+  assign rows = []
+  assign seen = {}
+  assign skipped = []
+  assign skipped_count = 0
+  assign total_rows = 0
+  for cells in table offset: start
+    assign joined = cells | join: '' | strip
+    if joined == blank
+      continue
+    endif
+    assign total_rows = total_rows | plus: 1
+    assign line = forloop.index | plus: start
+
+    assign email = null
+    assign user_id = null
+    assign first = ''
+    assign last = ''
+    assign full = ''
+    if email_col != null
+      assign email = cells[email_col] | append: '' | strip | downcase | default: null
+    endif
+    if id_col != null
+      assign user_id = cells[id_col] | append: '' | strip | default: null
+    endif
+    if first_col != null
+      assign first = cells[first_col] | append: '' | strip
+    endif
+    if last_col != null
+      assign last = cells[last_col] | append: '' | strip
+    endif
+    if full_col != null
+      assign full = cells[full_col] | append: '' | strip
+    endif
+    assign first_name = first | default: full | default: null
+    assign full_name = full
+    if full_name == blank
+      assign full_name = first | append: ' ' | append: last | strip
+    endif
+    assign full_name = full_name | default: first_name | default: null
+    if header == false and mode == 'users' and email != blank
+      assign has_at = email | matches: '@'
+      unless has_at
+        assign user_id = email
+        assign email = null
+      endunless
+    endif
+
+    assign reason = null
+    if email != blank
+      assign valid_email = email | matches: '^[^@\s,;<>]+@[^@\s,;<>]+\.[^@\s,;<>]+$'
+      unless valid_email
+        assign reason = 'Not an email address'
+      endunless
+    endif
+    if user_id != blank
+      assign numeric = user_id | matches: '^\d+$'
+      unless numeric
+        assign reason = 'Not a user ID'
+      endunless
+    endif
+    if reason == null
+      if mode == 'emails' and email == blank
+        assign reason = 'No email address'
+      elsif mode == 'users' and email == blank and user_id == blank
+        assign reason = 'No email address or user ID'
+      endif
+    endif
+    if mode == 'emails'
+      assign user_id = null
+    endif
+    if reason == null
+      assign key = email | default: user_id
+      if mode == 'users' and email != blank
+        assign key = 'e:' | append: email
+      elsif mode == 'users'
+        assign key = 'u:' | append: user_id
+      endif
+      if seen[key]
+        assign reason = 'Repeated'
+      else
+        assign seen[key] = true
+      endif
+    endif
+
+    if reason == null
+      assign row = { "email": email, "first_name": first_name, "full_name": full_name, "user_id": user_id }
+      assign rows << row
+    else
+      assign skipped_count = skipped_count | plus: 1
+      if skipped.size < 50
+        assign value = cells | join: ', ' | truncate: 200
+        assign skip = { "line": line, "value": value, "reason": reason }
+        assign skipped << skip
+      endif
+    endif
+  endfor
+
+  if rows.size == 0
+    assign result = { "valid": false, "errors": ["The list has no usable rows."], "list": null }
+    return result
+  endif
+
+  assign file_name = file_name | append: '' | strip | truncate: 200 | default: null
+  assign list = { "mode": mode, "file_name": file_name, "rows": rows, "total_rows": total_rows, "skipped_count": skipped_count, "skipped": skipped }
+  assign result = { "valid": true, "errors": [], "list": list }
+  return result
+%}

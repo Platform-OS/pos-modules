@@ -1,0 +1,20 @@
+{% doc %}
+  One notification as modules/notifications/notifications/search.graphql
+  returns it, or null when there is none. Whose it is, is the caller's
+  check (modules/notifications/helpers/notifications/can_manage).
+
+  @param {string} id - The notification id
+
+  @example
+  {% function notification = 'modules/notifications/queries/notifications/find', id: context.params.id %}
+{% enddoc %}
+{% liquid
+  assign id = id | append: '' | strip
+  if id == blank
+    return null
+  endif
+
+  graphql r = 'modules/notifications/notifications/search', id: id, limit: 1
+
+  return r.records.results.first
+%}

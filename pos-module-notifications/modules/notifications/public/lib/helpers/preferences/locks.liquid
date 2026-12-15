@@ -1,0 +1,56 @@
+{% doc %}
+  Which channels of each group the user cannot turn off, from the triggers'
+  `required` rules: `{ "<group>": { "<channel>": { locked, always_for } } }`.
+  A channel every trigger of the group requires is locked; otherwise
+  always_for lists the triggers that require it. Groups and channels no
+  trigger requires are left out.
+
+  @param {object} definitions - modules/notifications/helpers/definitions
+
+  @example
+  {% function locks = 'modules/notifications/helpers/preferences/locks', definitions: definitions %}
+{% enddoc %}
+{% liquid
+  assign counts = {}
+  assign requiring = {}
+  for pair in definitions.triggers
+    assign key = pair[0]
+    assign meta = pair[1].metadata
+    assign group_key = meta.group
+    assign total = counts[group_key] | default: 0 | plus: 1
+    assign counts[group_key] = total
+    for rule in meta.required
+      if rule[1].size == 0
+        continue
+      endif
+      assign group_requiring = requiring[group_key]
+      if group_requiring == blank
+        assign group_requiring = {}
+      endif
+      assign keys = group_requiring[rule[0]]
+      if keys == blank
+        assign keys = []
+      endif
+      assign keys << key
+      assign group_requiring[rule[0]] = keys
+      assign requiring[group_key] = group_requiring
+    endfor
+  endfor
+
+  assign locks = {}
+  for group_pair in requiring
+    assign group_locks = {}
+    for channel_pair in group_pair[1]
+      assign keys = channel_pair[1] | sort
+      assign locked = false
+      if keys.size == counts[group_pair[0]]
+        assign locked = true
+        assign keys = []
+      endif
+      assign group_locks[channel_pair[0]] = { "locked": locked, "always_for": keys }
+    endfor
+    assign locks[group_pair[0]] = group_locks
+  endfor
+
+  return locks
+%}

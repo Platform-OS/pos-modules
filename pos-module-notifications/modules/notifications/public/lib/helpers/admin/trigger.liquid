@@ -1,0 +1,148 @@
+{% doc %}
+  One trigger as the admin's trigger screen shows it, or null when there is
+  no such trigger:
+  - `key`, `label`, `group` (`{ key, label }`), `record_type`
+  - `variables`: `[{ path, required, html, builtin }]`, the placeholders a
+    text may use; recipient.first_name, recipient.full_name,
+    recipient.email and link are builtin
+  - `recipients`: `[{ key, label, description }]`, the resolvers a rule may name
+  - `channels` (settings.channels), `default_locale`, `locales` (the
+    default locale, the default files' and the admin's)
+  - `rules`: the effective rules (modules/notifications/helpers/rules/effective)
+    and `coverage` (modules/notifications/helpers/rules/coverage)
+  - `texts`: `{ "<locale>": { "<channel>": { title, body, heading, button,
+    customized, template_id, updated_at, updated_by } } }`, each field the
+    admin's text, else the default file's (the locale's, else the default
+    locale's); title is the email subject. A blank field falls back as
+    modules/notifications/helpers/texts says (an email without a body is the
+    notice).
+
+  @param {string} key - The trigger key
+  @param {object} definitions - modules/notifications/helpers/definitions
+  @param {object} settings - modules/notifications/helpers/settings
+
+  @example
+  {% function trigger = 'modules/notifications/helpers/admin/trigger', key: context.params.key, definitions: definitions, settings: settings %}
+{% enddoc %}
+{% liquid
+  assign key = key | append: '' | strip
+  assign trigger = definitions.triggers[key]
+  if trigger == blank
+    return null
+  endif
+  assign meta = trigger.metadata
+
+  assign group_label = definitions.groups[meta.group].metadata.label | default: meta.group
+  assign group = { "key": meta.group, "label": group_label }
+  assign label = meta.label | default: key
+
+  assign variables = []
+  for pair in meta.variables
+    assign words = pair[1] | split: ' '
+    assign required = false
+    if words.first == 'required'
+      assign required = true
+    endif
+    assign html = false
+    if words contains 'html'
+      assign html = true
+    endif
+    assign variable = { "path": pair[0], "required": required, "html": html, "builtin": false }
+    assign variables << variable
+  endfor
+  assign builtin = ["recipient.first_name", "recipient.full_name", "recipient.email", "link"]
+  for path in builtin
+    assign variable = { "path": path, "required": false, "html": false, "builtin": true }
+    assign variables << variable
+  endfor
+
+  assign recipients = []
+  for name in meta.recipients
+    assign resolver = definitions.recipients[name].metadata
+    assign resolver_label = resolver.label | default: name
+    assign resolver_description = resolver.description | default: null
+    assign recipient = { "key": name, "label": resolver_label, "description": resolver_description }
+    assign recipients << recipient
+  endfor
+
+  function rule_rows = 'modules/notifications/queries/rules/search', trigger_key: key, channel: null
+  function rules = 'modules/notifications/helpers/rules/effective', trigger: trigger, rows: rule_rows, channels: settings.channels
+  function coverage = 'modules/notifications/helpers/rules/coverage', effective: rules
+  function template_rows = 'modules/notifications/queries/templates/search', trigger_key: key, channel: null, locale: null
+
+  assign locales = [settings.default_locale]
+  for pair in definitions.templates
+    assign parts = pair[0] | split: '/'
+    if parts.first == key
+      assign locales << parts.last
+    endif
+  endfor
+  assign row_locales = template_rows | map: 'locale'
+  assign locales = locales | concat: row_locales | uniq
+
+  assign default_key = key | append: '/' | append: settings.default_locale
+  assign texts = {}
+  for locale in locales
+    assign file_key = key | append: '/' | append: locale
+    assign file = definitions.templates[file_key].metadata | default: definitions.templates[default_key].metadata
+    assign by_channel = {}
+    for channel in settings.channels
+      assign row = null
+      for candidate in template_rows
+        if candidate.locale == locale and candidate.channel == channel
+          assign row = candidate
+          break
+        endif
+      endfor
+
+      assign file_title = null
+      assign file_heading = null
+      assign file_button = null
+      case channel
+        when 'email'
+          assign file_title = file.email.subject
+          assign file_heading = file.email.heading
+          assign file_button = file.email.button
+        when 'sms'
+          assign file_title = null
+        else
+          assign file_title = file[channel].title
+      endcase
+      assign file_body = file[channel].body
+
+      assign title = row.title | default: file_title | default: null
+      assign body = row.body | default: file_body | default: null
+      assign heading = row.heading | default: file_heading | default: null
+      assign button = row.button | default: file_button | default: null
+      assign customized = false
+      assign template_id = null
+      assign updated_at = null
+      assign updated_by = null
+      if row
+        assign customized = true
+        assign template_id = row.id
+        assign updated_at = row.updated_at
+        assign updated_by = row.updated_by
+      endif
+      assign text = { "title": title, "body": body, "heading": heading, "button": button, "customized": customized, "template_id": template_id, "updated_at": updated_at, "updated_by": updated_by }
+      assign by_channel[channel] = text
+    endfor
+    assign texts[locale] = by_channel
+  endfor
+
+  assign result = {
+    "key": key,
+    "label": label,
+    "group": group,
+    "record_type": meta.record_type,
+    "variables": variables,
+    "recipients": recipients,
+    "channels": settings.channels,
+    "default_locale": settings.default_locale,
+    "locales": locales,
+    "rules": rules,
+    "coverage": coverage,
+    "texts": texts
+  }
+  return result
+%}

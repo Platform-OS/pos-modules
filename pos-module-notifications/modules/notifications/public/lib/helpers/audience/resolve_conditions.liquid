@@ -1,0 +1,57 @@
+{% doc %}
+  The user ids a list of checked audience conditions matches now: all (a
+  user matches every condition) or any (at least one). A field condition
+  calls its field file, a record condition reads its table
+  (modules/notifications/helpers/audience/record_users), a group is
+  resolved the same way with its own match. Returns `{ user_ids, tables }`;
+  tables is passed on to nested groups.
+
+  @param {object[]} conditions - Checked conditions
+  @param {string} match - all or any
+  @param {object} definitions - modules/notifications/helpers/definitions
+  @param {object} [tables] - From modules/notifications/helpers/audience/tables; loaded when needed
+
+  @example
+  {% function resolved = 'modules/notifications/helpers/audience/resolve_conditions', conditions: filter.all, match: 'all', definitions: definitions, tables: null %}
+{% enddoc %}
+{% liquid
+  assign user_ids = null
+  for condition in conditions
+    if condition.type == 'group'
+      function inner = 'modules/notifications/helpers/audience/resolve_conditions', conditions: condition.conditions, match: condition.match, definitions: definitions, tables: tables
+      assign tables = inner.tables
+      assign matched = inner.user_ids
+    elsif condition.type == 'records'
+      if tables == blank
+        function tables = 'modules/notifications/helpers/audience/tables'
+      endif
+      function matched = 'modules/notifications/helpers/audience/record_users', condition: condition, tables: tables
+    else
+      assign field = definitions.audience[condition.field]
+      function matched = field.path, operator: condition.operator, value: condition.value
+    endif
+    assign matched = matched | default: []
+
+    if user_ids == null
+      assign user_ids = matched | uniq
+    elsif match == 'any'
+      assign user_ids = user_ids | concat: matched | uniq
+    else
+      assign kept = {}
+      for id in matched
+        assign kept[id] = true
+      endfor
+      assign narrowed = []
+      for id in user_ids
+        if kept[id]
+          assign narrowed << id
+        endif
+      endfor
+      assign user_ids = narrowed
+    endif
+  endfor
+
+  assign user_ids = user_ids | default: []
+  assign result = { "user_ids": user_ids, "tables": tables }
+  return result
+%}

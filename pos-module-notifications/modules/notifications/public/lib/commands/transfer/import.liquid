@@ -1,0 +1,83 @@
+{% doc %}
+  Imports templates and rules exported by
+  modules/notifications/commands/transfer/export (on this or another
+  instance): every entry is checked first as saving it would
+  (modules/notifications/commands/templates/save, rules/save); one invalid
+  entry refuses the whole import and nothing is saved. Then each is saved,
+  logged with action import. Templates and rules not in the data stay.
+  Returns `{ valid, templates, rules }` (how many were saved) or `{ valid:
+  false, errors: { import: [messages] } }`.
+
+  @param data - The exported data (an object), or its JSON as a string
+  @param {string} [user_id] - Who imports it
+  @param {object} [definitions] - modules/notifications/helpers/definitions; loaded when blank
+
+  @example
+  {% function object = 'modules/notifications/commands/transfer/import', data: context.params.data, user_id: current_profile.user.id, definitions: null %}
+{% enddoc %}
+{% liquid
+  if definitions == blank
+    function definitions = 'modules/notifications/helpers/definitions'
+  endif
+
+  assign shape = data | json | slice: 0, 1
+  if shape == '"'
+    assign text = data | strip
+    assign first = text | slice: 0, 1
+    if first == '{'
+      assign data = text | parse_json
+    endif
+    assign shape = data | json | slice: 0, 1
+  endif
+  if shape != '{' or data.format != 'modules/notifications/1'
+    assign result = { "valid": false, "errors": { "import": ["This is not an export of notification templates and rules (format modules/notifications/1)."] } }
+    return result
+  endif
+
+  assign none = []
+  assign templates = data.templates | default: none
+  assign rules = data.rules | default: none
+  assign messages = []
+  for entry in templates
+    function object = 'modules/notifications/commands/templates/save/build', object: entry, user_id: user_id, definitions: definitions
+    function object = 'modules/notifications/commands/templates/save/check', object: object
+    unless object.valid
+      assign label = 'Template ' | append: entry.trigger_key | append: ' ' | append: entry.channel | append: ' ' | append: entry.locale | append: ': '
+      for pair in object.errors
+        for error in pair[1]
+          assign message = label | append: error
+          assign messages << message
+        endfor
+      endfor
+    endunless
+  endfor
+  for entry in rules
+    function object = 'modules/notifications/commands/rules/save/build', object: entry, user_id: user_id, definitions: definitions
+    function object = 'modules/notifications/commands/rules/save/check', object: object
+    unless object.valid
+      assign label = 'Rule ' | append: entry.trigger_key | append: ' ' | append: entry.channel | append: ': '
+      for pair in object.errors
+        for error in pair[1]
+          assign message = label | append: error
+          assign messages << message
+        endfor
+      endfor
+    endunless
+  endfor
+  if messages.size > 0
+    assign errors = {}
+    assign errors["import"] = messages
+    assign result = { "valid": false, "errors": errors }
+    return result
+  endif
+
+  for entry in templates
+    function _ = 'modules/notifications/commands/templates/save', object: entry, user_id: user_id, definitions: definitions, action: 'import'
+  endfor
+  for entry in rules
+    function _ = 'modules/notifications/commands/rules/save', object: entry, user_id: user_id, definitions: definitions, action: 'import'
+  endfor
+
+  assign result = { "valid": true, "templates": templates.size, "rules": rules.size }
+  return result
+%}

@@ -1,0 +1,25 @@
+{% doc %}
+  Marks one notification read (once: a read one keeps its read_at) and
+  announces the new unread count (modules/notifications/commands/announce).
+  The caller checks it is the user's own
+  (modules/notifications/helpers/notifications/can_manage). Returns the
+  notification or the invalid object.
+
+  @param {object} notification - From modules/notifications/queries/notifications/find
+
+  @example
+  {% function object = 'modules/notifications/commands/notifications/mark_read', notification: notification %}
+{% enddoc %}
+{% liquid
+  function object = 'modules/notifications/commands/notifications/mark_read/build', notification: notification
+  function object = 'modules/notifications/commands/notifications/mark_read/check', object: object
+  if object.valid
+    function object = 'modules/core/commands/execute', mutation_name: 'modules/notifications/notifications/mark_read', object: object, selection: 'record'
+    function settings = 'modules/notifications/helpers/settings'
+    function _ = 'modules/notifications/commands/announce', user_id: object.recipient_id, notification: null, channel_name: settings.websocket_channel
+  else
+    log object, type: 'ERROR: modules/notifications/commands/notifications/mark_read invalid object'
+  endif
+
+  return object
+%}

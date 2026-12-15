@@ -1,0 +1,26 @@
+{% doc %}
+  Read-only: one page of a table's records matching property filters, each
+  reduced to the property that links it to a user: `{ results: [{ user_id
+  }], total_entries, has_next_page }`. Used to resolve campaign audiences
+  (modules/notifications/helpers/audience/record_users).
+
+  @param {string} table - The table's parameterized name
+  @param {object[]} [properties] - PropertyFilterInput conditions (modules/notifications/helpers/audience/compile)
+  @param {string} user_property - The property holding a user id
+  @param {number} [page] - Default 1
+  @param {number} [limit] - Default 1000, at most 2000
+
+  @example
+  {% function found = 'modules/notifications/queries/records/search', table: 'review', properties: properties, user_property: 'client_id', page: 1, limit: 1000 %}
+{% enddoc %}
+{% liquid
+  assign page = page | to_positive_integer: 1
+  assign limit = limit | to_positive_integer: 1000
+  if limit > 2000
+    assign limit = 2000
+  endif
+  assign none = []
+  assign properties = properties | default: none
+  graphql r = 'modules/notifications/records/search', table: table, properties: properties, user_property: user_property, page: page, limit: limit
+  return r.records
+%}

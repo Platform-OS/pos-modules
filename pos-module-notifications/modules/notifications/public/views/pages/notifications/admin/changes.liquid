@@ -1,0 +1,20 @@
+---
+slug: notifications/admin/changes
+layout: modules/notifications/admin
+---
+{% doc %}
+  The admin's change log of notification texts and rules
+  (modules/notifications/admin/changes), 20 a page, optionally of one
+  trigger (trigger_key). Superadmins only (notifications.manage); a guest
+  is sent to sign in.
+{% enddoc %}
+{% liquid
+  function current_profile = 'modules/user/helpers/current_profile'
+  # platformos-check-disable DeprecatedTag
+  include 'modules/user/helpers/can_do_or_unauthorized', requester: current_profile, do: 'notifications.manage', entity: null, access_callback: null, forbidden_partial: null, anonymous_return_to: context.location.href, redirect_anonymous_to_login: true
+  # platformos-check-enable DeprecatedTag
+
+  assign page = context.params.page | to_positive_integer: 1
+  function changes = 'modules/notifications/queries/changes/search', trigger_key: context.params.trigger_key, page: page, limit: 20
+%}
+{% render 'modules/notifications/admin/changes', changes: changes, trigger_key: context.params.trigger_key, page: page %}

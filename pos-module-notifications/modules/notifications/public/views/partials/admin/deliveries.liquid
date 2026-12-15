@@ -1,0 +1,101 @@
+{% doc %}
+  The admin's delivery log (pages notifications/admin/deliveries): one row
+  per attempt to deliver a notification to a recipient on a channel, newest
+  first, searched by recipient email and trigger. Texts from
+  modules/notifications/ui.admin.deliveries.
+
+  @param {object} deliveries - From modules/notifications/queries/deliveries/search
+  @param {object} triggers - definitions.triggers, for the trigger filter and labels
+  @param {string} [email] - The email searched for
+  @param {string} [trigger_key] - The trigger filtered by
+  @param {number} page - The page shown
+{% enddoc %}
+{% liquid
+  assign filter = ''
+  if email != blank
+    assign filter = filter | append: '&email=' | append: email
+  endif
+  if trigger_key != blank
+    assign filter = filter | append: '&trigger_key=' | append: trigger_key
+  endif
+  assign newer = page | minus: 1
+  assign older = page | plus: 1
+  assign options = []
+  for pair in triggers
+    assign label = pair[1].metadata.label | default: pair[0]
+    assign option = { "key": pair[0], "label": label }
+    assign options << option
+  endfor
+  assign options = options | sort: 'label'
+%}
+<div class="na-page-head">
+  <h1>{{ 'modules/notifications/ui.admin.deliveries.title' | t }}</h1>
+  <p class="na-muted">{{ 'modules/notifications/ui.admin.deliveries.intro' | t }}</p>
+</div>
+<form method="get" action="/notifications/admin/deliveries" class="na-filters" role="search">
+  <div class="na-search">
+    <label for="delivery-email" class="na-sr">{{ 'modules/notifications/ui.admin.deliveries.email' | t }}</label>
+    <input type="search" id="delivery-email" name="email" value="{{ email }}" placeholder="{{ 'modules/notifications/ui.admin.deliveries.email' | t }}" autocomplete="off">
+  </div>
+  <div class="na-field" style="margin: 0;">
+    <label for="delivery-trigger" class="na-sr">{{ 'modules/notifications/ui.admin.deliveries.trigger' | t }}</label>
+    <select id="delivery-trigger" name="trigger_key" class="na-select">
+      <option value="">{{ 'modules/notifications/ui.admin.deliveries.all_triggers' | t }}</option>
+      {% for option in options %}
+        <option value="{{ option.key }}" {% if option.key == trigger_key %}selected{% endif %}>{{ option.label }}</option>
+      {% endfor %}
+    </select>
+  </div>
+  <button type="submit" class="na-btn">{{ 'modules/notifications/ui.admin.search.submit' | t }}</button>
+</form>
+<section class="na-panel">
+  {% if deliveries.results.size == 0 %}
+    <p class="na-muted">{{ 'modules/notifications/ui.admin.deliveries.none' | t }}</p>
+  {% else %}
+    <div class="na-table-wrap">
+      <table class="na-table">
+        <thead>
+          <tr>
+            <th scope="col">{{ 'modules/notifications/ui.admin.changes.when' | t }}</th>
+            <th scope="col">{{ 'modules/notifications/ui.admin.deliveries.recipient' | t }}</th>
+            <th scope="col">{{ 'modules/notifications/ui.admin.deliveries.trigger' | t }}</th>
+            <th scope="col">{{ 'modules/notifications/ui.admin.changes.channel' | t }}</th>
+            <th scope="col">{{ 'modules/notifications/ui.admin.deliveries.status' | t }}</th>
+            <th scope="col">{{ 'modules/notifications/ui.admin.deliveries.details' | t }}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for delivery in deliveries.results %}
+            {% liquid
+              assign channel_key = 'modules/notifications/ui.channels.' | append: delivery.channel
+              assign status_key = 'modules/notifications/ui.admin.deliveries.statuses.' | append: delivery.delivery_status
+              assign trigger_label = triggers[delivery.trigger_key].metadata.label | default: delivery.trigger_key
+            %}
+            <tr>
+              <td style="white-space: nowrap;">{{ delivery.created_at | to_time | date: '%b %-d, %Y %-I:%M %p' }}</td>
+              <td>{{ delivery.email | default: delivery.recipient_id }}{% if delivery.recipient_id != blank %}<div class="na-muted" style="font-size: .75rem;">#{{ delivery.recipient_id }}</div>{% endif %}</td>
+              <td>{{ trigger_label }}</td>
+              <td>{{ channel_key | t }}</td>
+              <td><span class="na-chip{% if delivery.delivery_status == 'failed' %} na-chip-alert{% endif %}">{{ status_key | t }}</span></td>
+              <td class="na-muted">
+                {% if delivery.error != blank %}{{ delivery.error }}{% endif %}
+                {% if delivery.held_until != blank %}{{ 'modules/notifications/ui.admin.deliveries.held_until' | t: time: delivery.held_until }}{% endif %}
+                {% if delivery.sent_at != blank %}{{ 'modules/notifications/ui.admin.deliveries.sent_at' | t: time: delivery.sent_at }}{% endif %}
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% if deliveries.has_previous_page or deliveries.has_next_page %}
+      <div class="na-actions" style="margin-top: 1rem;">
+        {% if deliveries.has_previous_page %}
+          <a class="na-btn na-btn-small" href="/notifications/admin/deliveries?page={{ newer }}{{ filter }}">{{ 'modules/notifications/ui.inbox.newer' | t }}</a>
+        {% endif %}
+        {% if deliveries.has_next_page %}
+          <a class="na-btn na-btn-small" href="/notifications/admin/deliveries?page={{ older }}{{ filter }}">{{ 'modules/notifications/ui.inbox.older' | t }}</a>
+        {% endif %}
+      </div>
+    {% endif %}
+  {% endif %}
+</section>

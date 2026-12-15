@@ -1,0 +1,62 @@
+{% doc %}
+  Export and import of admin templates and rules with test definitions
+  (rolled back): an export holds the saved ones and imports back, logged as
+  import; an import with one invalid entry (an unknown trigger) or in
+  another format saves nothing.
+
+  @param {object} contract - test contract passed in by the modules/tests runner
+{% enddoc %}
+{% liquid
+  echo '=== notification export and import ==='
+
+  assign trigger_metadata = { "label": "Test", "group": "test_group", "variables": { "item.id": "required", "url": "required" }, "recipients": ["people"], "default_rules": { "in_app": ["people"] } }
+  assign definitions = {
+    "triggers": { "test_trigger": { "key": "test_trigger", "path": "modules/notifications/tests/fixtures/trigger", "metadata": trigger_metadata } },
+    "recipients": { "people": { "key": "people", "path": "modules/notifications/tests/fixtures/people", "metadata": {} } },
+    "groups": {},
+    "templates": {}
+  }
+  assign s = 8 | random_string | downcase
+  assign admin_id = 'transfer-admin-' | append: s
+
+  transaction
+    assign title = 'Exported #{{ item.id }}'
+    assign object = { "trigger_key": "test_trigger", "channel": "in_app", "locale": "en", "title": title, "body": "<p>Body</p>" }
+    function _ = 'modules/notifications/commands/templates/save', object: object, user_id: admin_id, definitions: definitions, action: null
+    assign object = { "trigger_key": "test_trigger", "channel": "in_app", "enabled": "true", "resolvers": ["people"] }
+    function _ = 'modules/notifications/commands/rules/save', object: object, user_id: admin_id, definitions: definitions, action: null
+
+    function data = 'modules/notifications/commands/transfer/export'
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'format', given: data.format, expected: 'modules/notifications/1'
+    assign exported = data.templates | where: 'trigger_key', 'test_trigger'
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'template_exported', given: exported.first.title, expected: title
+    assign exported_rules = data.rules | where: 'trigger_key', 'test_trigger'
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'rule_exported', given: exported_rules.size, expected: 1
+
+    # the JSON text imports back; only this test's entries, as the instance may have admin texts and rules of its own
+    assign own = { "format": data.format, "exported_at": data.exported_at, "templates": exported, "rules": exported_rules }
+    assign json = own | json
+    function imported = 'modules/notifications/commands/transfer/import', data: json, user_id: admin_id, definitions: definitions
+    function contract = 'modules/tests/assertions/valid_object', contract: contract, field_name: 'imported', object: imported
+    function changes = 'modules/notifications/queries/changes/search', trigger_key: 'test_trigger', page: 1, limit: 2
+    assign actions = changes.results | map: 'action' | join: ','
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'logged_as_import', given: actions, expected: 'import,import'
+
+    # one bad entry: nothing saved
+    assign good = { "trigger_key": "test_trigger", "channel": "email", "locale": "en", "title": "Fine", "body": null }
+    assign bad = { "trigger_key": "no_such_trigger", "channel": "email", "locale": "en", "title": "Bad", "body": null }
+    assign entries = [good, bad]
+    assign broken = { "format": "modules/notifications/1", "templates": entries, "rules": [] }
+    function refused = 'modules/notifications/commands/transfer/import', data: broken, user_id: admin_id, definitions: definitions
+    function contract = 'modules/tests/assertions/not_valid_object', contract: contract, field_name: 'bad_entry_refused', object: refused
+    function rows = 'modules/notifications/queries/templates/search', trigger_key: 'test_trigger', channel: 'email', locale: null
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'nothing_saved', given: rows.size, expected: 0
+
+    assign other = { "something": "else" }
+    function refused = 'modules/notifications/commands/transfer/import', data: other, user_id: admin_id, definitions: definitions
+    function contract = 'modules/tests/assertions/not_valid_object', contract: contract, field_name: 'other_format_refused', object: refused
+    rollback
+  endtransaction
+
+  echo '=== done ==='
+%}

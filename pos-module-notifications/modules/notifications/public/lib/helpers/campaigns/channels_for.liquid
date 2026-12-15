@@ -1,0 +1,83 @@
+{% doc %}
+  The channels each person gets a campaign on, at most 500 people a call:
+  among the campaign's channels, the ones the person can get (in-app with
+  an account, email with an address that is not suppressed, push with an
+  active subscription) and has on for the campaigns group
+  (settings.campaign_group: the person's choice, else the group's default;
+  modules/notifications/helpers/channels). A person without an account
+  (an address from a list used as it is) has no choice, so the group's
+  default applies. Returns `[{ person, channels, suppressed }]` in the
+  people's order.
+
+  @param {object[]} people - From modules/notifications/queries/people/search
+  @param {object} campaign - The campaign
+  @param {object} settings - modules/notifications/helpers/settings
+  @param {object} definitions - modules/notifications/helpers/definitions
+
+  @example
+  {% function targets = 'modules/notifications/helpers/campaigns/channels_for', people: people, campaign: campaign, settings: settings, definitions: definitions %}
+{% enddoc %}
+{% liquid
+  assign targets = []
+  if people.size == 0
+    return targets
+  endif
+  assign user_ids = people | map: 'user_id' | array_compact
+  assign emails = people | map: 'email' | array_compact
+
+  function preferences = 'modules/notifications/queries/preferences/search', user_ids: user_ids
+  assign choices_by_user = {}
+  for preference in preferences.results
+    assign choices_by_user[preference.user_id] = preference.channels[settings.campaign_group]
+  endfor
+
+  assign pushable = {}
+  if campaign.campaign_channels contains 'push' and user_ids.size > 0
+    function subscriptions = 'modules/push_notifications/queries/subscriptions/search', user_id: null, user_ids: user_ids, active: true, limit: 1000, page: 1
+    for subscription in subscriptions.results
+      assign pushable[subscription.user_id] = true
+    endfor
+  endif
+
+  function suppressions = 'modules/notifications/queries/suppressions/search', emails: emails, page: 1
+  assign suppressed = {}
+  for suppression in suppressions.results
+    assign suppressed[suppression.email] = true
+  endfor
+
+  assign defaults = settings.group_defaults
+  assign group = definitions.groups[settings.campaign_group]
+  if group.metadata.defaults != blank
+    assign defaults = defaults | hash_merge: group.metadata.defaults
+  endif
+  assign none = []
+
+  for person in people
+    assign has_account = false
+    if person.user_id != blank
+      assign has_account = true
+    endif
+    assign is_suppressed = false
+    if person.email != blank and suppressed[person.email]
+      assign is_suppressed = true
+    endif
+    assign can_email = false
+    if person.email != blank and is_suppressed == false
+      assign can_email = true
+    endif
+    assign can_push = false
+    if pushable[person.user_id]
+      assign can_push = true
+    endif
+    assign available = { "in_app": has_account, "email": can_email, "push": can_push, "sms": false }
+    assign choices = null
+    if has_account
+      assign choices = choices_by_user[person.user_id]
+    endif
+    function channels = 'modules/notifications/helpers/channels', all: settings.channels, candidate: campaign.campaign_channels, forced: none, available: available, defaults: defaults, choices: choices
+    assign target = { "person": person, "channels": channels, "suppressed": is_suppressed }
+    assign targets << target
+  endfor
+
+  return targets
+%}

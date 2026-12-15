@@ -1,0 +1,17 @@
+# The notification preferences of many users at once (campaign counts and batches)
+query ($user_ids: [String!]!, $limit: Int = 500) {
+  records(
+    per_page: $limit
+    filter: {
+      table: { value: "modules/notifications/notification_preference" }
+      properties: [{ name: "user_id", value_in: $user_ids }]
+    }
+  ) {
+    results {
+      id
+      user_id: property(name: "user_id")
+      channels: property_json(name: "channels")
+      digest: property_json(name: "digest")
+    }
+  }
+}
