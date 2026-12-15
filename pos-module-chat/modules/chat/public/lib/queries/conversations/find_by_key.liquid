@@ -1,0 +1,27 @@
+{% doc %}
+  The conversation whose people have this participants_key (helpers/participants_key) - only its
+  id and last_message_at, null when there is none. Conversations aren't unique by their people
+  (a conversation of two that someone was added to is theirs no more, and a group left down to two
+  is theirs again), so of several the one with the newest message is taken (one without a message
+  only when none has any). The light lookup behind queries/conversations/find_by_participants (the
+  inbox page) and commands/conversations/find_or_create (a draft's first message), so both take
+  the same one.
+
+  @param {string} participants_key - helpers/participants_key of the conversation's people
+{% enddoc %}
+{% liquid
+  if participants_key == blank
+    return null
+  endif
+
+  # the one with the newest message; only when none has a message, the oldest without one - the
+  # same for every request, so commands/conversations/find_or_create and the page agree on it
+  graphql r = 'modules/chat/conversations/by_participants_key', participants_key: participants_key, has_message: true
+  assign found = r.conversations.results.first
+  if found == blank
+    graphql r = 'modules/chat/conversations/by_participants_key', participants_key: participants_key, has_message: false
+    assign found = r.conversations.results.first
+  endif
+
+  return found
+%}

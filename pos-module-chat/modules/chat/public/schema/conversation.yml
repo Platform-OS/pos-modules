@@ -9,17 +9,14 @@ properties:
   # conversation without it (no message yet) isn't listed
   - name: last_message_at
     type: datetime
-  # "group" for a group conversation (commands/groups/create), not set at all for a
-  # conversation between two people - the existing ones have none, so a direct conversation
-  # is found by the property not existing (see graphql/conversations/oldest_by_participants)
-  - name: kind
-    type: string
-  # a new value with every change of a group's participants - only so the update takes the
-  # row's database lock (see commands/groups/lock)
+  # a new value with every change of a conversation's participants - only so the update takes the
+  # row's database lock (see commands/conversations/lock_participants)
   - name: lock_token
     type: string
-  # a group's profile ids, sorted and separated by commas (helpers/participants_key) - written with
-  # every change of participant_ids, so the group of exactly some people is one exact match
-  # (queries/groups/find_by_participants). Not set for a conversation between two people
+  # the profile ids, sorted and separated by commas (helpers/participants_key) - written with every
+  # change of participant_ids, so the conversation of exactly some people (two, or more in a group)
+  # is one exact match (queries/conversations/find_by_key). A conversation of more than two people
+  # is a group - there is no other marker, so a conversation of two that someone is added to
+  # becomes one, and a group that people leave down to two is the conversation of those two
   - name: participants_key
     type: string

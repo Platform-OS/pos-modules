@@ -1,11 +1,14 @@
 {% doc %}
   Takes the current user out of a group conversation - only themselves, nobody can remove
   anyone else. From then on they don't see it, its messages or its files, and aren't notified of
-  it. A conversation between two people can't be left. A group everyone has left stays in the
-  database, seen by nobody.
+  it. Only a conversation of three or more people can be left - a conversation of two can't, so
+  a group left down to two stays the conversation of those two (the one the inbox opens between
+  them, unless they have a newer one - see queries/conversations/find_by_key).
 
-  Takes the group's lock (commands/groups/lock) like groups/add_participants, so an addition at
-  the same time doesn't bring them back. Publishes chat_participant_left.
+  Takes the conversation's lock (commands/conversations/lock_participants) like
+  conversations/add_participants, so an addition at the same time doesn't bring them back, and
+  two people leaving a group of three at the same time don't both get out. Publishes
+  chat_participant_left.
 
   A live view of the group (its `conversate` room) they have open already keeps getting its
   messages until it's closed or reconnects - a subscription is only checked when it's opened.
@@ -24,8 +27,8 @@
   if conversation == blank
     assign object.not_found = true
     function object = 'modules/core/helpers/register_error', contract: object, field_name: 'conversation_id', key: 'modules/chat/validation.conversation_not_found'
-  elsif conversation.kind != 'group'
-    function object = 'modules/core/helpers/register_error', contract: object, field_name: 'conversation_id', key: 'modules/chat/validation.not_a_group'
+  elsif conversation.participant_ids.size < 3
+    function object = 'modules/core/helpers/register_error', contract: object, field_name: 'conversation_id', key: 'modules/chat/validation.cannot_leave'
   endif
   if object.valid != true
     return object
@@ -33,10 +36,13 @@
 
   assign left = false
   transaction timeout: 10
-    function _ = 'modules/chat/commands/groups/lock', id: conversation.id
+    function _ = 'modules/chat/commands/conversations/lock_participants', id: conversation.id
     # again, under the lock - of two requests leaving at the same time, the second finds them gone
     function conversation = 'modules/chat/queries/conversations/find_member', id: object.conversation_id, participant_id: current_profile.id
-    if conversation
+    if conversation and conversation.participant_ids.size < 3
+      # someone else left meanwhile - two are left
+      function object = 'modules/core/helpers/register_error', contract: object, field_name: 'conversation_id', key: 'modules/chat/validation.cannot_leave'
+    elsif conversation
       # the key of the people left - read under the lock, like the list it goes with
       assign leaving = [current_profile.id]
       assign remaining_ids = conversation.participant_ids | array_subtract: leaving

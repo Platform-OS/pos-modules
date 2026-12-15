@@ -3,15 +3,16 @@ import { LogInPage } from './pages/login';
 import { ChannelClient } from './pages/channel';
 
 /*
-  Group conversations, through their endpoints (POST /api/chat/groups, POST and DELETE
-  /api/chat/groups/participants), and the "New conversation" picker that starts them - the rest
-  of their UI isn't there yet. A group's messages are sent from the inbox opened on it, which
-  works for any conversation.
+  Group conversations - a conversation of more than two people - through their endpoints (POST
+  /api/chat/conversations, POST and DELETE /api/chat/conversations/participants), the "New
+  conversation" picker that starts them, and the header's + that adds people to a conversation
+  (a conversation of two becomes a group). A group's messages are sent from the inbox opened on
+  it, which works for any conversation.
 
   No other test talks to Dummy21 to Dummy29 (seeded by tests/post_import, password "password"),
   and each test here has people of its own, as they run at the same time. Texts are unique per run.
   The picker's test (as Dummy29) is the only one talking to Dummy11 and Dummy12, the test of adding
-  people from a group's header the only one with Dummy13 to Dummy15.
+  people from the header the only one with Dummy13 to Dummy16.
 */
 
 const person = (n: number) => ({ email: `dummy${n}@example.com`, name: `Dummy${n} User` });
@@ -48,9 +49,10 @@ const uuidOf = (page: Page, name: string): Promise<string> => page.evaluate(asyn
   return new URL(link!.href).searchParams.get('to_uuid')!;
 }, name);
 
-const createGroup = (page: Page, uuids: string[]) => api(page, 'POST', '/api/chat/groups', { participant_uuids: uuids });
-const addToGroup = (page: Page, id: string, uuids: string[]) => api(page, 'POST', '/api/chat/groups/participants', { conversation_id: id, participant_uuids: uuids });
-const leaveGroup = (page: Page, id: string) => api(page, 'DELETE', '/api/chat/groups/participants', { conversation_id: id });
+// the conversation of the user and these people - theirs when they have one, a new one otherwise
+const startConversation = (page: Page, uuids: string[]) => api(page, 'POST', '/api/chat/conversations', { participant_uuids: uuids });
+const addParticipants = (page: Page, id: string, uuids: string[]) => api(page, 'POST', '/api/chat/conversations/participants', { conversation_id: id, participant_uuids: uuids });
+const leave = (page: Page, id: string) => api(page, 'DELETE', '/api/chat/conversations/participants', { conversation_id: id });
 
 // the texts of the conversation's messages the user can load - none when they don't take part in it
 const messageTexts = (page: Page, id: string): Promise<string[]> => page.evaluate(async (id) => {
@@ -69,7 +71,7 @@ const sendMessage = async (page: Page, id: string, text: string) => {
 };
 
 test.describe('Group conversations', () => {
-  test('a group is started with several people, all of them get its messages, and it is never the conversation between two of them', async ({ browser }) => {
+  test('a group is started with several people, all of them get its messages, and it is the one conversation of exactly them', async ({ browser }) => {
     // four people log in and many requests follow - more than the default 30 s on a busy staging instance
     test.setTimeout(90_000);
     const [creator, second, third, outsider] = [person(21), person(22), person(23), person(24)];
@@ -82,17 +84,25 @@ test.describe('Group conversations', () => {
 
     const secondUuid = await uuidOf(a.page, second.name);
     const thirdUuid = await uuidOf(a.page, third.name);
+    const outsiderUuid = await uuidOf(a.page, outsider.name);
 
     let groupId = '';
-    await test.step('the group is started, and starting it again with the same people starts another one', async () => {
-      const first = await createGroup(a.page, [secondUuid, thirdUuid]);
+    await test.step('the group is started, and starting it again with the same people gives the same one', async () => {
+      let first = await startConversation(a.page, [secondUuid, thirdUuid]);
       expect(first.status).toBe(200);
+      // a run before (or a retry) started the group of these people already - it's moved out of the
+      // way by adding someone else, so this run's messages don't follow that run's
+      if ((await messageTexts(a.page, String(first.json.id))).length > 0) {
+        expect((await addParticipants(a.page, String(first.json.id), [outsiderUuid])).status).toBe(200);
+        first = await startConversation(a.page, [secondUuid, thirdUuid]);
+        expect(first.status).toBe(200);
+      }
       groupId = String(first.json.id);
       expect(groupId).toBeTruthy();
 
-      const again = await createGroup(a.page, [secondUuid, thirdUuid]);
+      const again = await startConversation(a.page, [thirdUuid, secondUuid]);
       expect(again.status).toBe(200);
-      expect(String(again.json.id)).not.toBe(groupId);
+      expect(String(again.json.id)).toBe(groupId);
     });
 
     await test.step('its people can open its live view, anyone else can\'t', async () => {
@@ -166,38 +176,28 @@ test.describe('Group conversations', () => {
       await expect(a.page.locator('li.pos-chat-message', { hasText: reply }).locator('.pos-chat-message-author')).toBeVisible();
     });
 
-    await test.step('the conversation between two of its people is another one, even with a group of just the two of them', async () => {
-      // started before their own conversation, so looking it up by its two people would find the group
-      const pair = await createGroup(a.page, [secondUuid]);
-      expect(pair.status).toBe(200);
-      const pairId = String(pair.json.id);
-
-      const direct = await api(a.page, 'POST', '/api/chat/conversations', { to_uuid: secondUuid });
+    await test.step('the conversation between two of its people is another one, and it can\'t be left', async () => {
+      const direct = await startConversation(a.page, [secondUuid]);
       expect(direct.status).toBe(200);
       expect(String(direct.json.id)).not.toBe(groupId);
-      expect(String(direct.json.id)).not.toBe(pairId);
 
       // and opening the chat with them by to_uuid shows their conversation, not the group
       const inbox = await (await a.page.request.get(`/inbox?to_uuid=${secondUuid}`)).text();
       expect(inbox.match(/data-conversation-id="([^"]*)"/)?.[1]).toBe(String(direct.json.id));
       expect(await messageTexts(a.page, String(direct.json.id))).not.toContain(text);
 
-      // and it can't be left, and nobody can be added to it, unlike a group
-      expect((await leaveGroup(a.page, String(direct.json.id))).status).toBe(422);
-      const addToDirect = await addToGroup(a.page, String(direct.json.id), [thirdUuid]);
-      expect(addToDirect.status).toBe(422);
-      expect(addToDirect.json.errors.conversation_id).toBeTruthy();
-      expect(await messageTexts(c.page, String(direct.json.id)), `${third.name} doesn't get into it`).toEqual([]);
+      const left = await leave(a.page, String(direct.json.id));
+      expect(left.status).toBe(422);
+      expect(left.json.errors.conversation_id).toBeTruthy();
     });
 
-    await test.step('with reuse (the picker\'s draft), the group of exactly these people is taken - the one with the newest message - and requests at the same time start just one', async () => {
-      const reused = await api(a.page, 'POST', '/api/chat/groups', { participant_uuids: [thirdUuid, secondUuid], reuse: true });
+    await test.step('the group of exactly these people is taken - the one with the newest message - and requests at the same time start just one', async () => {
+      const reused = await startConversation(a.page, [thirdUuid, secondUuid]);
       expect(reused.status).toBe(200);
-      expect(String(reused.json.id), 'the group with the message, not the empty one').toBe(groupId);
+      expect(String(reused.json.id)).toBe(groupId);
 
       // nobody has a group with just these two yet - the requests race to start it
-      const outsiderUuid = await uuidOf(a.page, outsider.name);
-      const both = await Promise.all([1, 2, 3].map(() => api(a.page, 'POST', '/api/chat/groups', { participant_uuids: [thirdUuid, outsiderUuid], reuse: true })));
+      const both = await Promise.all([1, 2, 3].map(() => startConversation(a.page, [thirdUuid, outsiderUuid])));
       both.forEach(response => expect(response.status).toBe(200));
       expect(new Set(both.map(response => String(response.json.id))).size).toBe(1);
       expect(String(both[0].json.id)).not.toBe(groupId);
@@ -208,7 +208,7 @@ test.describe('Group conversations', () => {
     }
   });
 
-  test('anyone in a group can add people, who see its whole history, and whoever leaves it stops seeing it', async ({ browser }) => {
+  test('people added to a conversation of two make it a group, see its whole history, and whoever leaves it stops seeing it', async ({ browser }) => {
     // three people log in and a dozen requests follow - more than the default 30 s on a busy staging instance
     test.setTimeout(90_000);
     const [creator, member, newcomer] = [person(25), person(26), person(27)];
@@ -221,14 +221,15 @@ test.describe('Group conversations', () => {
     const memberUuid = await uuidOf(a.page, member.name);
     const newcomerUuid = await uuidOf(a.page, newcomer.name);
 
-    const created = await createGroup(a.page, [memberUuid]);
+    // the conversation of the two - left down to two by the run before, when there was one
+    const created = await startConversation(a.page, [memberUuid]);
     expect(created.status).toBe(200);
     const groupId = String(created.json.id);
     await sendMessage(a.page, groupId, text);
 
     await test.step('someone not in it can\'t add anyone, leave it or read it', async () => {
-      expect((await addToGroup(n.page, groupId, [newcomerUuid])).status).toBe(404);
-      expect((await leaveGroup(n.page, groupId)).status).toBe(404);
+      expect((await addParticipants(n.page, groupId, [newcomerUuid])).status).toBe(404);
+      expect((await leave(n.page, groupId)).status).toBe(404);
       expect(await messageTexts(n.page, groupId)).toEqual([]);
     });
 
@@ -237,8 +238,8 @@ test.describe('Group conversations', () => {
     await newcomerNotifications.startListening(await newcomerNotifications.ownNotificationsRoomId());
     let joinedCount = 0;
 
-    await test.step('a member who didn\'t start it adds someone, once', async () => {
-      const added = await addToGroup(b.page, groupId, [newcomerUuid]);
+    await test.step('a member who didn\'t start it adds someone, once - the same conversation, now of three', async () => {
+      const added = await addParticipants(b.page, groupId, [newcomerUuid]);
       expect(added.status).toBe(200);
       expect(added.json.added_participant_uuids).toEqual([newcomerUuid]);
 
@@ -248,9 +249,13 @@ test.describe('Group conversations', () => {
       expect(joined.unread_conversations).toBeGreaterThanOrEqual(1);
       joinedCount = joined.unread_conversations;
 
-      const again = await addToGroup(b.page, groupId, [newcomerUuid, memberUuid]);
+      const again = await addParticipants(b.page, groupId, [newcomerUuid, memberUuid]);
       expect(again.status).toBe(200);
       expect(again.json.added_participant_uuids).toEqual([]);
+
+      // the two have no conversation of their own any more - opening one starts a new, empty one
+      const inbox = await (await a.page.request.get(`/inbox?to_uuid=${memberUuid}`)).text();
+      expect(inbox.match(/data-conversation-id="([^"]*)"/)?.[1]).toBe('');
     });
 
     await test.step('the person added sees the whole history, as unread, and can open the live view', async () => {
@@ -265,8 +270,8 @@ test.describe('Group conversations', () => {
     });
 
     await test.step('after leaving, they don\'t see it, can\'t open it and can\'t add anyone', async () => {
-      expect((await leaveGroup(n.page, groupId)).status).toBe(200);
-      expect((await leaveGroup(n.page, groupId)).status).toBe(404);
+      expect((await leave(n.page, groupId)).status).toBe(200);
+      expect((await leave(n.page, groupId)).status).toBe(404);
 
       // they're told too, and the group, unread for them, no longer counts
       const left = await newcomerNotifications.collectNotificationWith({ type: 'conversation_left', conversation_id: groupId });
@@ -275,10 +280,16 @@ test.describe('Group conversations', () => {
 
       expect(await messageTexts(n.page, groupId)).toEqual([]);
       expect(await new ChannelClient(n.page, 'conversate').subscribe(groupId)).not.toBe('confirm_subscription');
-      expect((await addToGroup(n.page, groupId, [memberUuid])).status).toBe(404);
+      expect((await addParticipants(n.page, groupId, [memberUuid])).status).toBe(404);
 
       // and the others still do
       expect(await messageTexts(b.page, groupId)).toContain(text);
+    });
+
+    await test.step('left down to two, it\'s the conversation of those two again, and can\'t be left any more', async () => {
+      const inbox = await (await a.page.request.get(`/inbox?to_uuid=${memberUuid}`)).text();
+      expect(inbox.match(/data-conversation-id="([^"]*)"/)?.[1]).toBe(groupId);
+      expect((await leave(b.page, groupId)).status).toBe(422);
     });
 
     for (const { context } of [a, b, n]) {
@@ -286,27 +297,27 @@ test.describe('Group conversations', () => {
     }
   });
 
-  test('a group is only started with the CSRF token, and with people who exist, not too many of them', async ({ browser }) => {
+  test('a conversation is only started with the CSRF token, and with people who exist, not too many of them', async ({ browser }) => {
     const user = await logIn(browser, person(28).email);
     const page = user.page;
 
-    const response = await page.request.post('/api/chat/groups', { form: { 'participant_uuids[]': 'whatever' } });
+    const response = await page.request.post('/api/chat/conversations', { form: { 'participant_uuids[]': 'whatever' } });
     expect(response.status()).toBe(403);
 
-    const empty = await createGroup(page, []);
+    const empty = await startConversation(page, []);
     expect(empty.status).toBe(422);
     expect(empty.json.errors.participant_uuids).toBeTruthy();
 
-    const unknown = await createGroup(page, ['00000000-0000-4000-8000-000000000000']);
+    const unknown = await startConversation(page, ['00000000-0000-4000-8000-000000000000']);
     expect(unknown.status).toBe(422);
     expect(unknown.json.errors.participant_uuids).toBeTruthy();
 
-    const notText = await api(page, 'POST', '/api/chat/groups', { participant_uuids: [{ id: 1 }] });
+    const notText = await api(page, 'POST', '/api/chat/conversations', { participant_uuids: [{ id: 1 }] });
     expect(notText.status).toBe(422);
 
     // more than the default maximum of 50 - refused before they're looked up
     const many = Array.from({ length: 51 }, (_, i) => `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`);
-    const tooMany = await createGroup(page, many);
+    const tooMany = await startConversation(page, many);
     expect(tooMany.status).toBe(422);
     expect(JSON.stringify(tooMany.json.errors.participant_uuids)).toContain('50');
 
@@ -328,11 +339,14 @@ test.describe('Group conversations', () => {
     const addButton = picker.locator('.pos-chat-picker-add');
     const messageInput = page.locator('#chat-messageInput');
 
+    // the inbox opened with this many people picked
+    const picked = (count: number) => (url: URL) => url.searchParams.getAll('to_uuids[]').length === count;
+
     // picking opens the inbox with the people picked
-    const pick = async (name: string, url: RegExp) => {
+    const pick = async (name: string, count: number) => {
       await input.fill(name);
       await results.locator('.pos-chat-picker-result', { hasText: name }).click();
-      await page.waitForURL(url);
+      await page.waitForURL(picked(count));
       await expect(people.filter({ hasText: name })).toBeVisible();
     };
 
@@ -344,7 +358,7 @@ test.describe('Group conversations', () => {
     });
 
     await test.step('one person opens the conversation between the two, the picker stays to pick more', async () => {
-      await pick(first.name, /[?&]to_uuid=/);
+      await pick(first.name, 1);
       await expect(messageInput).toBeEnabled();
       await expect(input).toBeFocused();
     });
@@ -364,7 +378,7 @@ test.describe('Group conversations', () => {
     // then the picker opens it right away, with no conversation to start
     let started = false;
     await test.step('more people open their group, created with the first message', async () => {
-      await pick(second.name, /to_uuids/);
+      await pick(second.name, 2);
       await expect(people).toHaveCount(2);
       await expect(messageInput).toBeEnabled();
       started = !!(await inbox.getAttribute('data-to-uuids'));
@@ -414,8 +428,8 @@ test.describe('Group conversations', () => {
 
     await test.step('picking the same people again opens that group, with its messages', async () => {
       await page.goto('/inbox?new=true');
-      await pick(first.name, /[?&]to_uuid=/);
-      await pick(second.name, /to_uuids/);
+      await pick(first.name, 1);
+      await pick(second.name, 2);
       await expect(inbox).toHaveAttribute('data-conversation-id', groupId);
       await expect(page.locator('.pos-chat-message-text', { hasText: text })).toBeVisible();
 
@@ -426,7 +440,7 @@ test.describe('Group conversations', () => {
 
     await test.step('Backspace takes the last person off, back to the conversation between the two', async () => {
       await input.press('Backspace');
-      await page.waitForURL(/[?&]to_uuid=/);
+      await page.waitForURL(picked(1));
       await expect(people).toHaveCount(1);
       await expect(inbox).not.toHaveAttribute('data-conversation-id', groupId);
     });
@@ -434,32 +448,37 @@ test.describe('Group conversations', () => {
     await user.context.close();
   });
 
-  test("the + at the end of a group's header adds people to it, one after another", async ({ browser }) => {
-    // only this test talks to Dummy13 to Dummy15
-    const [member, newcomer] = [person(14), person(15)];
+  test("the + at the end of a conversation's header adds people to it, one after another - a conversation of two becomes a group", async ({ browser }) => {
+    // only this test talks to Dummy13 to Dummy16
+    test.setTimeout(90_000);
+    const [member, newcomer, another] = [person(14), person(15), person(16)];
     const user = await logIn(browser, person(13).email);
     const page = user.page;
+    const text = `before the group ${run}`;
 
-    const created = await createGroup(page, [await uuidOf(page, member.name)]);
+    // the conversation of the two - the run before made a group of it, so it's a new one
+    const memberUuid = await uuidOf(page, member.name);
+    const created = await startConversation(page, [memberUuid]);
     expect(created.status).toBe(200);
     const groupId = String(created.json.id);
+    await sendMessage(page, groupId, text);
 
-    const header = page.locator('.pos-chat-conversation-header-group');
+    const header = page.locator('.pos-chat-conversation-header');
     const names = header.locator('.pos-chat-conversation-header-person');
     const picker = header.locator('#pos-chat-picker');
     const addButton = picker.locator('.pos-chat-picker-add');
     const input = picker.locator('.pos-chat-picker-input');
     const results = picker.locator('.pos-chat-picker-results');
 
-    await test.step("the group's header shows its people with their avatars stacked, and the + button closed", async () => {
+    await test.step("the header of a conversation of two names the other person, and has the + button, closed", async () => {
       await page.goto(`/inbox?conversation_id=${groupId}`);
-      await expect(names).toHaveText([member.name]);
-      await expect(header.locator('.pos-chat-conversation-header-avatars .pos-avatar')).toHaveCount(1);
+      await expect(header.locator('.pos-chat-conversation-header-name')).toHaveText(member.name);
+      await expect(page.locator('.pos-chat-conversation-header-group')).toHaveCount(0);
       await expect(addButton).toBeVisible();
       await expect(input).toBeHidden();
     });
 
-    await test.step('+ opens the search, which leaves out the people in the group', async () => {
+    await test.step('+ opens the search, which leaves out the people in the conversation', async () => {
       await addButton.click();
       await expect(input).toBeFocused();
 
@@ -497,14 +516,35 @@ test.describe('Group conversations', () => {
         input.press('Enter')
       ]);
 
+      // the same conversation, with its history - a group's header now
+      await expect(page.locator('.pos-chat-conversation-header-group')).toBeVisible();
       await expect(names).toHaveText([member.name, newcomer.name]);
       await expect(header.locator('.pos-chat-conversation-header-avatars .pos-avatar')).toHaveCount(2);
       await expect(page.locator('#pos-chat-inbox')).toHaveAttribute('data-conversation-id', groupId);
+      await expect(page.locator('.pos-chat-message-text', { hasText: text })).toBeVisible();
       // the message input is unlocked once the channel connects, and leaves the focus in the search
       await expect(page.locator('#chat-messageInput')).toBeEnabled();
       await expect(input).toBeFocused();
       // the hash that reopened it is gone, so reloading doesn't open it again
       expect(new URL(page.url()).hash).toBe('');
+    });
+
+    await test.step('the person added sees the messages from before', async () => {
+      const n = await logIn(browser, newcomer.email);
+      expect(await messageTexts(n.page, groupId)).toContain(text);
+      await n.context.close();
+    });
+
+    await test.step("the group's + adds more people the same way", async () => {
+      // the search is open again after the pick before - + would close it
+      await expect(input).toBeFocused();
+      await input.fill(another.name);
+      await Promise.all([
+        page.waitForEvent('load'),
+        results.locator('.pos-chat-picker-result', { hasText: another.name }).click()
+      ]);
+      await expect(names).toHaveText([member.name, newcomer.name, another.name]);
+      await expect(page.locator('#pos-chat-inbox')).toHaveAttribute('data-conversation-id', groupId);
     });
 
     await user.context.close();

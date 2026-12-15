@@ -1,16 +1,17 @@
 ---
-slug: api/chat/groups/participants
+slug: api/chat/conversations/participants
 method: post
 ---
 
 {% doc %}
-  Add people to a group conversation the current user takes part in (commands/groups/add_participants)
-  - anyone in a group can. The people already in it are skipped.
+  Add people to a conversation the current user takes part in (commands/conversations/add_participants)
+  - anyone in a group can; added to a conversation of two, they make it a group, which needs
+  `chat.groups.create`. The people already in it are skipped.
 
   Responds with { id, added_participant_uuids } (the people who weren't in it yet), 404 when the
   current user doesn't take part in the conversation, or 422 with { errors }.
 
-  @param {string} conversation_id - the group's id
+  @param {string} conversation_id - the conversation's id
   @param {array} participant_uuids - the uuids of the profiles to add
 {% enddoc %}
 
@@ -21,7 +22,7 @@ method: post
   include 'modules/user/helpers/can_do_or_unauthorized', requester: current_profile, do: 'chat.inbox', entity: null, access_callback: null, redirect_anonymous_to_login: null, forbidden_partial: null
   # platformos-check-enable ConvertIncludeToRender, UnreachableCode, DeprecatedTag, MetadataParamsCheck
 
-  # whether they take part in it first - someone else's group gets a 404, whatever else is wrong
+  # whether they take part in it first - someone else's conversation gets a 404, whatever else is wrong
   assign conversation_id = context.params.conversation_id
   assign participant_uuids = context.params.participant_uuids
 
@@ -42,7 +43,7 @@ method: post
   endif
 
   assign object = { "conversation_id": conversation.id, "participant_ids": found.ids }
-  function result = 'modules/chat/commands/groups/add_participants', object: object, current_profile: current_profile, conversation: conversation
+  function result = 'modules/chat/commands/conversations/add_participants', object: object, current_profile: current_profile, conversation: conversation
 
   if result.valid
     assign added_uuids = []

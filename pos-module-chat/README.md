@@ -95,12 +95,11 @@ The table below outlines the [resourceful routes](https://documentation.platform
 
 | HTTP method   | slug  | page file path |  description |
 |---|---|---|---|
-| GET  | /inbox | `modules/chat/public/views/pages/inbox.liquid` | Renders a chat. `?to_uuid=<profile uuid>` opens the chat with that profile - the conversation is created when its first message is sent, so linking to it is safe | 
-| POST | /api/chat/conversations | `modules/chat/public/views/pages/api/conversations/create.json.liquid` | Starts the conversation with `to_uuid`, used by the chat itself | 
+| GET  | /inbox | `modules/chat/public/views/pages/inbox.liquid` | Renders a chat. `?to_uuid=<profile uuid>` opens the chat with that profile (`?to_uuids[]=...&to_uuids[]=...` with several people) - the conversation is created when its first message is sent, so linking to it is safe | 
+| POST | /api/chat/conversations | `modules/chat/public/views/pages/api/conversations/create.json.liquid` | Starts the conversation with `participant_uuids` (or returns theirs), used by the chat itself, see [Group conversations](#group-conversations) | 
 | GET | /api/chat/notifications.json | `modules/chat/public/views/pages/api/notifications/show.json.liquid` | The current user's number of unread conversations, see [Live notifications](#live-notifications) | 
-| POST | /api/chat/groups | `modules/chat/public/views/pages/api/groups/create.json.liquid` | Starts a group conversation, see [Group conversations](#group-conversations) | 
-| POST | /api/chat/groups/participants | `modules/chat/public/views/pages/api/groups/participants/create.json.liquid` | Adds people to a group | 
-| DELETE | /api/chat/groups/participants | `modules/chat/public/views/pages/api/groups/participants/delete.json.liquid` | Leaves a group | 
+| POST | /api/chat/conversations/participants | `modules/chat/public/views/pages/api/conversations/participants/create.json.liquid` | Adds people to a conversation - a conversation of two becomes a group | 
+| DELETE | /api/chat/conversations/participants | `modules/chat/public/views/pages/api/conversations/participants/delete.json.liquid` | Leaves a group | 
 
 #### Who can be found and messaged
 
@@ -108,16 +107,17 @@ The search in the inbox finds people by their name (not their email) and only li
 
 #### Group conversations
 
-Besides conversations between two people, the chat has group conversations of any number of people. Every message, live notification and push notification goes to everyone in the group.
+A conversation has two or more people - one of more than two is a group. There's no other difference: they're one kind of conversation, found by its people, and every message, live notification and push notification goes to everyone in it.
 
-In the inbox, the sidebar's "New conversation" button (`/inbox?new=true`) opens a people picker in the conversation's header: picking one person opens the conversation between the two of you, picking more opens the group of exactly them - or an empty one, started with its first message. A group's header shows its people's stacked avatars and names, and its + button adds people. In a group, each message shows its author's avatar and, above the bubbles, their name - followed by the time when that's shown ("Jane Doe, 1 minute ago"); both are shown once for messages sent one after another and again whenever the author changes. Leaving a group has no button yet - use the endpoint below.
+In the inbox, the sidebar's "New conversation" button (`/inbox?new=true`) opens a people picker in the conversation's header: picking one person opens the conversation between the two of you, picking more opens the group of exactly them - or an empty one, started with its first message. A group's header shows its people's stacked avatars and names. The + button at the end of the header adds people - to a group, or to a conversation of two, which then becomes a group: the same conversation, its whole history included. In a group, each message shows its author's avatar and, above the bubbles, their name - followed by the time when that's shown ("Jane Doe, 1 minute ago"); both are shown once for messages sent one after another and again whenever the author changes. Leaving a group has no button yet - use the endpoint below.
 
 Avatars - in the sidebar, the headers, the people search and the messages - come from the profiles the user module's `modules/user/profiles/search` GraphQL returns (`avatar.photo.versions.sm`). Overwrite that GraphQL to add your profiles' avatar; without one, people are shown by their initials.
 
-Groups are opt-in: starting one requires the `chat.groups.create` permission, on top of `chat.inbox`. Grant it in your permissions overwrite, for example `"authenticated": ["chat.inbox", "chat.groups.create"]`.
+Groups are opt-in: starting one - or turning a conversation of two into one by adding people - requires the `chat.groups.create` permission, on top of `chat.inbox`. Without it, the + button isn't shown in a conversation of two. Grant it in your permissions overwrite, for example `"authenticated": ["chat.inbox", "chat.groups.create"]`.
 
-* A group has no name and no admins - it's told by its people. Each one started is a new group, even with the same people, and a group is never the conversation between two people (opening the chat with someone by `to_uuid` never opens a group).
-* Anyone in a group can add people to it. They see its whole history, and it's unread for them. Anyone can leave a group, but nobody can remove anyone else. A conversation between two people can't be left.
+* A conversation has no name and no admins - it's told by its people. Starting one with the same people as an existing one opens that one (of several, the one with the newest message).
+* Adding someone to a conversation of two makes it a group - the two then have no conversation of their own any more: opening the chat with the other one (by `to_uuid`) starts a new, empty one.
+* Anyone in a group can add people to it. They see its whole history, and it's unread for them. Anyone can leave a group of three or more people, but nobody can remove anyone else. A conversation of two can't be left - so a group its people leave down to two becomes the conversation of those two (the one opened between them, unless they have a newer one).
 * The people a group is started with, and the people added to it, have to pass the same rule as starting a conversation with someone (`commands/conversations/find_or_create/check`, see [Who can be found and messaged](#who-can-be-found-and-messaged)) - your overwrite of it applies to groups too.
 * A group has at most 50 people (its creator included). Set the `CHAT_GROUP_MAX_PARTICIPANTS` constant to change it - every message is delivered to each of them, so keep it small.
 * Like any conversation, a group is only listed once it has a message.
@@ -126,11 +126,11 @@ All three endpoints take JSON (or form data) with the CSRF token (the `X-CSRF-To
 
 | Request | Parameters | Response |
 |---|---|---|
-| `POST /api/chat/groups` | `participant_uuids` - the others' uuids; optional `reuse: true` - return the group of exactly these people when there is one (the one with the newest message) instead of starting another; requests sent at the same time start just one | `{ "id": "12" }`; 403 without `chat.groups.create`; 422 with `{ "errors": { "participant_uuids": [...] } }` for an unknown uuid, nobody else or too many people, or with the errors of your `find_or_create/check` |
-| `POST /api/chat/groups/participants` | `conversation_id`, `participant_uuids` - the people to add | `{ "id": "12", "added_participant_uuids": [...] }` - the ones who weren't in it yet; 404 when the user isn't in the conversation; 422 for a conversation between two people and as above |
-| `DELETE /api/chat/groups/participants` | `conversation_id` | `{ "id": "12" }`; 404 when the user isn't in the conversation (any more); 422 for a conversation between two people |
+| `POST /api/chat/conversations` | `participant_uuids` - the others' uuids: one for a conversation of two, more for a group. Returns the conversation of exactly these people when there is one (the one with the newest message) instead of starting another; requests sent at the same time start just one | `{ "id": "12" }`; 422 with `{ "errors": { "participant_uuids": [...] } }` for an unknown uuid, nobody else or too many people, with `{ "errors": { "group": [...] } }` for a group without `chat.groups.create`, or with the errors of your `find_or_create/check` |
+| `POST /api/chat/conversations/participants` | `conversation_id`, `participant_uuids` - the people to add | `{ "id": "12", "added_participant_uuids": [...] }` - the ones who weren't in it yet; 404 when the user isn't in the conversation; 422 for a conversation of two without `chat.groups.create` and as above |
+| `DELETE /api/chat/conversations/participants` | `conversation_id` | `{ "id": "12" }`; 404 when the user isn't in the conversation (any more); 422 for a conversation of two people |
 
-The same can be done from Liquid with `modules/chat/commands/groups/create` (`object: { participant_ids }`), `modules/chat/commands/groups/add_participants` (`object: { conversation_id, participant_ids }`) and `modules/chat/commands/groups/leave` (`object: { conversation_id }`) - each with the `current_profile` doing it, and profile ids instead of uuids.
+The same can be done from Liquid with `modules/chat/commands/conversations/find_or_create` (`object: { participant_ids }` - or `modules/chat/commands/conversations/create`, which always starts a new one), `modules/chat/commands/conversations/add_participants` (`object: { conversation_id, participant_ids }`) and `modules/chat/commands/conversations/leave` (`object: { conversation_id }`) - each with the `current_profile` doing it, and profile ids instead of uuids.
 
 Adding people publishes the `chat_participants_added` event (`conversation_id`, `participant_ids` - the people added, `added_by_id`), leaving publishes `chat_participant_left` (`conversation_id`, `participant_id`) - add a consumer to react to them, for example to send an email. The people added, and the person who left, get a live notification of the `conversation_joined` / `conversation_left` type with their new number of unread conversations, so the badges and the inbox's list follow it (no `pos-chat:message` is fired).
 

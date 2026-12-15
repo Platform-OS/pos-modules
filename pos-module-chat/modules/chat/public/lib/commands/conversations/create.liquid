@@ -1,9 +1,20 @@
+{% doc %}
+  Starts a new conversation of the current user and the given people - one other person for a
+  conversation of two, more for a group (which needs `chat.groups.create`). It's never looked up:
+  each call creates one, even when these people have one already - commands/conversations/find_or_create
+  is what takes theirs (the inbox and POST api/chat/conversations go through it).
+
+  Like any conversation it's only listed once it has a message (last_message_at).
+
+  @param {object} object - { participant_ids } - the profile ids of the others
+  @param {object} current_profile - the profile starting it, a participant too
+{% enddoc %}
 {% liquid
   function object = 'modules/chat/commands/conversations/create/build', object: object, current_profile: current_profile
-  function object = 'modules/chat/commands/conversations/create/check', object: object
+  function object = 'modules/chat/commands/conversations/create/check', object: object, current_profile: current_profile
 
   if object.valid
-    function object = 'modules/core/commands/execute', mutation_name: 'modules/chat/conversations/create' object: object, selection: 'record_create'
+    function object = 'modules/core/commands/execute', mutation_name: 'modules/chat/conversations/create', object: object, selection: 'record_create'
   endif
 
   return object

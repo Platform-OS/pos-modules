@@ -1,8 +1,11 @@
 {% doc %}
-  Whether the current user may add these people to the group: they have to take part in it
-  themselves, and the people not in it yet have to pass commands/conversations/find_or_create/check
-  (who may contact whom - the same rule as for starting a conversation) and fit into
-  queries/groups/max_participants. Sets `new_participant_ids` - the ones not in the group yet -
+  Whether the current user may add these people to the conversation: they have to take part in it
+  themselves; adding people to a conversation of two makes it a group, which needs
+  `chat.groups.create` (adding more people to a group doesn't - anyone in it can); the people not in
+  it yet have to pass commands/conversations/find_or_create/check (who may contact whom - the same
+  rule as for starting a conversation) and fit into queries/conversations/max_participants. Sets
+  `new_participant_ids` - the ones not in it yet -, `can_create_groups` - whether the current user
+  may turn a conversation of two into a group (add_participants checks it again under the lock) -
   and `not_found` - true when the current user doesn't take part in the conversation.
 
   @param {object} object - { conversation_id, participant_ids } as built by add_participants/build
@@ -21,20 +24,23 @@
   if conversation == blank
     assign not_found = true
     function c = 'modules/core/helpers/register_error', contract: c, field_name: 'conversation_id', key: 'modules/chat/validation.conversation_not_found'
-  elsif conversation.kind != 'group'
-    function c = 'modules/core/helpers/register_error', contract: c, field_name: 'conversation_id', key: 'modules/chat/validation.not_a_group'
   endif
 
   if object.participant_ids.size == 0
     function c = 'modules/core/helpers/register_error', contract: c, field_name: 'participant_ids', key: 'modules/core/validation.blank'
   endif
 
+  function can_create_groups = 'modules/user/helpers/can_do', requester: current_profile, do: 'chat.groups.create', entity: null, access_callback: null
+
   if c.valid
     assign new_participant_ids = object.participant_ids | array_subtract: conversation.participant_ids
 
-    function max = 'modules/chat/queries/groups/max_participants'
+    function max = 'modules/chat/queries/conversations/max_participants'
     assign size = conversation.participant_ids.size | plus: new_participant_ids.size
-    if size > max
+    if new_participant_ids.size > 0 and conversation.participant_ids.size < 3 and can_create_groups != true
+      # a conversation of two would become a group
+      function c = 'modules/core/helpers/register_error', contract: c, field_name: 'group', key: 'modules/chat/validation.groups_not_allowed'
+    elsif size > max
       assign too_many = 'modules/chat/validation.group_too_large' | t: count: max
       function c = 'modules/core/helpers/register_error', contract: c, field_name: 'participant_ids', message: too_many
     elsif new_participant_ids.size > 0
@@ -48,6 +54,7 @@
   endif
 
   assign object.new_participant_ids = new_participant_ids
+  assign object.can_create_groups = can_create_groups
   assign object.not_found = not_found
   assign object.valid = c.valid
   assign object.errors = c.errors

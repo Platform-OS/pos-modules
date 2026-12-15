@@ -1,6 +1,6 @@
 {% doc %}
-  The profile ids for the uuids of people a request names (the group endpoints take uuids, like
-  `to_uuid`), checked: a list of text, not longer than a group can be (so a request can't make
+  The profile ids for the uuids of people a request names (the endpoints take uuids, and so does
+  the inbox page), checked: a list of text, not longer than a conversation can be (so a request can't make
   the query huge), each one a profile's uuid. Duplicates count once.
 
   Returns { valid, ids, profiles, errors }: `ids` - the profile ids, `profiles` - { id, uuid } of
@@ -19,7 +19,7 @@
 
   # the size first, so a huge list is refused before it's walked through below
   assign uuids = uuids | uniq
-  function max = 'modules/chat/queries/groups/max_participants'
+  function max = 'modules/chat/queries/conversations/max_participants'
   if uuids.size > max
     assign too_many = 'modules/chat/validation.group_too_large' | t: count: max
     function result = 'modules/core/helpers/register_error', contract: result, field_name: 'participant_uuids', message: too_many

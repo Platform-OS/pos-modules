@@ -4,11 +4,17 @@ method: post
 ---
 
 {% doc %}
-  Start a conversation with the given profile, or return the one that already exists.
-  Called by pos-chat.js when the first message or attachment of a new conversation is
-  sent - the inbox page only reads, see views/pages/inbox.
+  Start the conversation of the current user and the given people - one other person for a
+  conversation of two, more for a group (which needs `chat.groups.create` on top of `chat.inbox`) -
+  or return the one these people have already (commands/conversations/find_or_create, under a lock,
+  so requests at the same time start just one). Called by pos-chat.js when the first message or
+  attachment of a conversation the inbox shows as a draft is sent - the inbox page only reads, see
+  views/pages/inbox. Like any conversation, it's listed (and its people notified) once it has a
+  message - send one over its `conversate` room.
 
-  @param {string} to_uuid - the uuid of the profile to talk to
+  Responds with { id }, or 422 with { errors }.
+
+  @param {array} participant_uuids - the uuids of the others' profiles
 {% enddoc %}
 
 {% liquid
@@ -18,19 +24,16 @@ method: post
   include 'modules/user/helpers/can_do_or_unauthorized', requester: current_profile, do: 'chat.inbox', entity: null, access_callback: null, redirect_anonymous_to_login: null, forbidden_partial: null
   # platformos-check-enable ConvertIncludeToRender, UnreachableCode, DeprecatedTag, MetadataParamsCheck
 
-  assign to_uuid = context.params.to_uuid
-
-  if to_uuid != blank
-    function record = 'modules/chat/queries/records/find_by_uuid', uuid: to_uuid
-  endif
-  if record == blank or record.id == current_profile.id
+  assign participant_uuids = context.params.participant_uuids
+  function found = 'modules/chat/queries/participants/ids_by_uuids', uuids: participant_uuids
+  if found.valid != true
     response_status 422
-    assign res = { "errors": { "to_uuid": ["not found"] } }
+    assign res = { "errors": found.errors }
     echo res
     break
   endif
 
-  assign object = { "to_id": record.id }
+  assign object = { "participant_ids": found.ids }
   function conversation = 'modules/chat/commands/conversations/find_or_create', object: object, current_profile: current_profile
 
   if conversation.id

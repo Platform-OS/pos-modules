@@ -1,0 +1,28 @@
+{% doc %}
+  Background job for migrations/20261215120000_set_conversations_participants_key - sets
+  participants_key on one page of conversations that have none, from their participant_ids.
+
+  @param {number} page - page of the conversations table, sorted by id
+  @param {number} per_page - conversations per page
+{% enddoc %}
+{% liquid
+  graphql r = 'modules/chat/conversations/search_for_participants_key', page: page, limit: per_page
+
+  assign updated = 0
+  for conversation in r.conversations.results
+    # set already - a group, or changed since
+    if conversation.participants_key != blank or conversation.participant_ids.size == 0
+      continue
+    endif
+
+    function participants_key = 'modules/chat/helpers/participants_key', participant_ids: conversation.participant_ids
+    # one update per conversation is unavoidable - each gets a different value
+    # platformos-check-disable GraphqlInForLoop, NestedGraphQLQuery
+    graphql _update = 'modules/chat/conversations/set_participants_key', id: conversation.id, participants_key: participants_key
+    # platformos-check-enable GraphqlInForLoop, NestedGraphQLQuery
+    assign updated = updated | plus: 1
+  endfor
+
+  assign summary = { "page": page, "updated": updated }
+  log summary, type: 'chat: set conversations participants_key'
+%}

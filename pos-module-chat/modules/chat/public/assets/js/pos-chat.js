@@ -115,11 +115,12 @@ window.pos.modules.chat = function(userSettings = {}){
 
   // stores all the people picker related stuff - "New conversation" picks the people in the
   // conversation's header (partials/picker), searched like the sidebar's search (object); an open
-  // group's header has its + button and search too, to add people to it (partials/inbox)
+  // conversation's header has its + button and search too, to add people to it (partials/inbox) -
+  // added to a conversation of two, they make it a group
   module.settings.picker = {};
-  // the picker - on the page opened with the "New conversation" button, or of an open group (dom node)
+  // the picker - on the page opened with the "New conversation" button, or of an open conversation (dom node)
   module.settings.picker.root = document.querySelector('#pos-chat-picker');
-  // 'new' picks the people of a new conversation, 'add' adds them to the open group (string)
+  // 'new' picks the people of a new conversation, 'add' adds them to the open one (string)
   module.settings.picker.mode = module.settings.picker.root?.dataset.mode || 'new';
   // the input the names are typed into (dom node)
   module.settings.picker.input = module.settings.picker.root?.querySelector('.pos-chat-picker-input');
@@ -135,11 +136,11 @@ window.pos.modules.chat = function(userSettings = {}){
   module.settings.picker.personTemplate = document.querySelector('#pos-chat-template-picker-person');
   // what the search says instead of results - nobody found, or that it failed (dom node)
   module.settings.picker.status = module.settings.picker.root?.querySelector('.pos-chat-picker-status');
-  // how many people can be picked - 1 when the user can't start groups; in a group, how many
-  // other people it can have (int)
+  // how many people can be picked - 1 when the user can't start groups; in an open conversation,
+  // how many other people it can have (int)
   module.settings.picker.maxSelected = parseInt(module.settings.picker.root?.dataset.maxSelected, 10) || 1;
-  // the people picked, in the order they were picked - read from the page on init; in a group,
-  // the other people in it (array of { uuid, name })
+  // the people picked, in the order they were picked - read from the page on init; in an open
+  // conversation, the other people in it (array of { uuid, name })
   module.settings.picker.selected = [];
   // the page with the people picked is being opened, so nothing more is picked meanwhile (bool)
   module.settings.picker.navigating = false;
@@ -224,16 +225,11 @@ window.pos.modules.chat = function(userSettings = {}){
   module.channel = null;
   // the id for the conversation, empty until a new conversation is started (string)
   module.conversationId = module.settings.inbox.getAttribute('data-conversation-id');
-  // uuid of the profile a new conversation is opened with - the conversation is only created
-  // once its first message or attachment is sent (string)
-  module.toUuid = module.settings.inbox.getAttribute('data-to-uuid');
-  // uuids of the people a new group is opened with (picked in the picker) - like toUuid, the group
-  // is only created once its first message or attachment is sent (array of strings)
+  // uuids of the people a new conversation is opened with (one, or several for a group) - the
+  // conversation is only created once its first message or attachment is sent (array of strings)
   module.toUuids = (module.settings.inbox.getAttribute('data-to-uuids') || '').split(',').filter(Boolean);
-  // url to start a new group conversation (string)
-  module.settings.createGroupUrl = '/api/chat/groups';
-  // url to add people to a group (string)
-  module.settings.addParticipantsUrl = '/api/chat/groups/participants';
+  // url to add people to a conversation (string)
+  module.settings.addParticipantsUrl = '/api/chat/conversations/participants';
   // url to start a new conversation (string)
   module.settings.createConversationUrl = '/api/chat/conversations';
   // starting of the new conversation, so it's only done once (promise)
@@ -295,7 +291,7 @@ window.pos.modules.chat = function(userSettings = {}){
     // create subscription for the channel, a failed one is already shown by module.blocked
     if(module.conversationId){
       module.createSubscription().catch(() => {});
-    } else if((module.toUuid || module.toUuids.length) && module.settings.messageInput){
+    } else if(module.toUuids.length && module.settings.messageInput){
       // a conversation not started yet has no channel to connect to, it can be typed in right away
       module.settings.messageInput.disabled = false;
       module.focusMessageInput();
@@ -829,7 +825,7 @@ window.pos.modules.chat = function(userSettings = {}){
   };
 
 
-  // purpose:		starts the conversation opened with module.toUuid (or the group with module.toUuids) if it doesn't exist yet -
+  // purpose:		starts the conversation opened with module.toUuids if it doesn't exist yet -
   //				    on its first message or attachment, not on opening the page - and connects to its channel
   // returns:		resolves with the conversation id once connected (promise), rejects when that fails
   // ------------------------------------------------------------------------
@@ -840,18 +836,17 @@ window.pos.modules.chat = function(userSettings = {}){
 
     if(!module.settings.starting){
       module.settings.starting = (async () => {
-        const group = module.toUuids.length > 0;
-        const response = await module.request(group ? module.settings.createGroupUrl : module.settings.createConversationUrl, {
+        const response = await module.request(module.settings.createConversationUrl, {
           method: 'POST',
           credentials: 'same-origin',
           headers: {
             'Content-Type': 'application/json',
             'X-CSRF-Token': window.pos.csrfToken
           },
-          // reuse: the group of exactly these people, if it was started meanwhile (another of them,
-          // another tab, or this request sent again after it timed out here but went through on
-          // the server) - see commands/groups/find_or_create
-          body: JSON.stringify(group ? { participant_uuids: module.toUuids, reuse: true } : { to_uuid: module.toUuid })
+          // the conversation of exactly these people is returned if it was started meanwhile
+          // (another of them, another tab, or this request sent again after it timed out here but
+          // went through on the server) - see commands/conversations/find_or_create
+          body: JSON.stringify({ participant_uuids: module.toUuids })
         });
         const data = await response.json().catch(() => null);
 
@@ -1564,7 +1559,7 @@ window.pos.modules.chat = function(userSettings = {}){
       return;
     }
 
-    // the people picked already, rendered by the server - in a group, the people in it, left out
+    // the people picked already, rendered by the server - in an open conversation, the people in it, left out
     // of the results like the people picked
     if(picker.mode === 'add'){
       picker.selected = (picker.root.dataset.participantUuids || '').split(',').filter(Boolean).map(uuid => ({ uuid }));
@@ -1590,7 +1585,7 @@ window.pos.modules.chat = function(userSettings = {}){
     module.search.bind(picker);
 
     picker.input.addEventListener('keydown', event => {
-      // Backspace in the empty input takes the last person picked off (nobody is taken off a group here)
+      // Backspace in the empty input takes the last person picked off (nobody is taken off an open conversation here)
       if(event.key === 'Backspace' && picker.input.value === '' && picker.selected.length && picker.mode === 'new'){
         event.preventDefault();
         module.picker.remove(picker.selected[picker.selected.length - 1].uuid);
@@ -1629,7 +1624,7 @@ window.pos.modules.chat = function(userSettings = {}){
     module.picker.update();
 
     // right after a pick the picker keeps the focus, so more people can be picked one after another -
-    // otherwise the message is next once somebody is picked (a group's search waits for its + button)
+    // otherwise the message is next once somebody is picked (an open conversation's search waits for its + button)
     const picking = window.location.hash === picker.focusHash;
     if(picking){
       const url = new URL(window.location.href);
@@ -1732,7 +1727,7 @@ window.pos.modules.chat = function(userSettings = {}){
     }
 
     if(picker.mode === 'add'){
-      module.picker.addToGroup(uuid);
+      module.picker.addParticipant(uuid);
       return;
     }
 
@@ -1766,7 +1761,7 @@ window.pos.modules.chat = function(userSettings = {}){
   };
 
 
-  // purpose:		says why a person couldn't be added to the group, from POST api/chat/groups/participants'
+  // purpose:		says why a person couldn't be added to the conversation, from POST api/chat/conversations/participants'
   //				    answer - its errors are a form's ({ field: [text] }), not sentences, so the cases the
   //				    + button can run into are told apart by status and field
   // arguments:	the response's status (int), its errors (object or undefined)
@@ -1775,7 +1770,7 @@ window.pos.modules.chat = function(userSettings = {}){
   module.picker.addError = (status, errors = {}) => {
     const text = window.pos.translations.chat;
 
-    // not in the group any more (left it in another tab)
+    // not in the conversation any more (left it in another tab)
     if(status === 404){
       return text.notInGroup;
     }
@@ -1785,7 +1780,7 @@ window.pos.modules.chat = function(userSettings = {}){
       if(errors?.to_id){
         return text.recipientUnavailable;
       }
-      // the group reached queries/groups/max_participants meanwhile
+      // the conversation reached queries/conversations/max_participants meanwhile
       if(errors?.participant_ids){
         return text.groupFull;
       }
@@ -1795,12 +1790,13 @@ window.pos.modules.chat = function(userSettings = {}){
   };
 
 
-  // purpose:		adds a person to the open group, then reloads the page with them in it and the
+  // purpose:		adds a person to the open conversation (a conversation of two becomes a group - the
+  //				    same one, its history included), then reloads the page with them in it and the
   //				    search open again, so more people can be added one after another - like the
   //				    picker of a new conversation opens the page again after each pick
   // arguments:	the person's uuid (string)
   // ------------------------------------------------------------------------
-  module.picker.addToGroup = async (uuid) => {
+  module.picker.addParticipant = async (uuid) => {
     const picker = module.settings.picker;
 
     picker.navigating = true;
@@ -1824,10 +1820,10 @@ window.pos.modules.chat = function(userSettings = {}){
         const data = await response.json().catch(() => null);
         message = module.picker.addError(response.status, data?.errors) || message;
 
-        throw new Error(`Could not add the person to the group (${response.status})`);
+        throw new Error(`Could not add the person to the conversation (${response.status})`);
       }
     } catch(error) {
-      pos.modules.debug(module.settings.debug, module.settings.id, 'Could not add the person to the group', error);
+      pos.modules.debug(module.settings.debug, module.settings.id, 'Could not add the person to the conversation', error);
 
       picker.navigating = false;
       module.picker.update();
@@ -1836,7 +1832,7 @@ window.pos.modules.chat = function(userSettings = {}){
       return;
     }
 
-    pos.modules.debug(module.settings.debug, module.settings.id, 'Added a person to the group', uuid);
+    pos.modules.debug(module.settings.debug, module.settings.id, 'Added a person to the conversation', uuid);
 
     // the same url with the hash - a change of the hash alone doesn't load the page again
     const url = new URL(window.location.href);
@@ -1877,11 +1873,7 @@ window.pos.modules.chat = function(userSettings = {}){
     const url = new URL('/inbox', window.location.origin);
 
     url.searchParams.set('new', 'true');
-    if(picker.selected.length === 1){
-      url.searchParams.set('to_uuid', picker.selected[0].uuid);
-    } else {
-      picker.selected.forEach(person => url.searchParams.append('to_uuids[]', person.uuid));
-    }
+    picker.selected.forEach(person => url.searchParams.append('to_uuids[]', person.uuid));
     url.hash = picker.focusHash;
 
     picker.navigating = true;

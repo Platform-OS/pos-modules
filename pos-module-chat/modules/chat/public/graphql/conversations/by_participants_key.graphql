@@ -1,0 +1,28 @@
+# the conversation of exactly these people, found by their participants_key (helpers/participants_key)
+# - queries/conversations/find_by_key. Conversations aren't unique by their people (a conversation
+# of two that someone was added to is a group of three now, and the two may start a new one, which
+# is theirs again when the third leaves), so there can be several: has_message: true gives the one
+# with the newest message, false the oldest one without a message - asked only when none has a
+# message. Filtered rather than walked past, as in a DESC sort the ones without a message come
+# first, and any number of them could hide the right one
+query by_participants_key($participants_key: String!, $has_message: Boolean!) {
+  conversations: records(
+    per_page: 1
+    filter: {
+      table: { exact: "modules/chat/conversation" }
+      properties: [
+        { name: "participants_key", value: $participants_key }
+        { name: "last_message_at", exists: $has_message }
+      ]
+    }
+    sort: [
+      { properties: { name: "last_message_at", order: DESC } }
+      { id: { order: ASC } }
+    ]
+  ) {
+    results {
+      id
+      last_message_at: property(name: "last_message_at")
+    }
+  }
+}

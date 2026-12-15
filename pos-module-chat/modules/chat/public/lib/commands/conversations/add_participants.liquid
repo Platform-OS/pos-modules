@@ -1,40 +1,47 @@
 {% doc %}
-  Adds people to a group conversation the current user takes part in - anyone in a group can
-  add people. They see its whole history, and it's unread for them. The people already in it are
-  skipped, so adding someone twice changes nothing.
+  Adds people to a conversation the current user takes part in. Added to a conversation of two,
+  they make it a group - the same conversation, not a copy - which needs `chat.groups.create`; the
+  two then have no conversation of their own any more (opening one with the other starts a new
+  one). Anyone in a group can add people to it. The people added see the whole history, and it's
+  unread for them. The people already in it are skipped, so adding someone twice changes nothing.
 
-  Every change of a group's participants (this and groups/leave) takes the group's own lock
-  (commands/groups/lock) and reads the participants again under it, so two changes of the same
-  group at the same time can't overwrite each other, and the group can't grow past
-  queries/groups/max_participants. Publishes chat_participants_added with the people added.
+  Every change of a conversation's participants (this and conversations/leave) takes its own lock
+  (commands/conversations/lock_participants) and reads the participants again under it, so two
+  changes of the same conversation at the same time can't overwrite each other, and it can't grow
+  past queries/conversations/max_participants. Publishes chat_participants_added with the people
+  added.
 
   Returns the object with `valid`, `errors`, `added_participant_ids` and `not_found` - true when
   the current user doesn't take part in the conversation (or left it meanwhile), for a 404.
 
   @param {object} object - { conversation_id, participant_ids } - the profile ids to add
-  @param {object} current_profile - the profile adding them, a participant of the group
-  @param {object} [conversation] - the group as queries/conversations/find_member returns it for
+  @param {object} current_profile - the profile adding them, a participant of the conversation
+  @param {object} [conversation] - the conversation as queries/conversations/find_member returns it for
     current_profile, when the caller has looked it up already (saves the check doing it again)
 {% enddoc %}
 {% liquid
-  function object = 'modules/chat/commands/groups/add_participants/build', object: object
-  function object = 'modules/chat/commands/groups/add_participants/check', object: object, current_profile: current_profile, conversation: conversation
+  function object = 'modules/chat/commands/conversations/add_participants/build', object: object
+  function object = 'modules/chat/commands/conversations/add_participants/check', object: object, current_profile: current_profile, conversation: conversation
   if object.valid != true
     return object
   endif
 
   assign added = []
   if object.new_participant_ids.size > 0
-    function max = 'modules/chat/queries/groups/max_participants'
+    function max = 'modules/chat/queries/conversations/max_participants'
 
     transaction timeout: 10
-      function _ = 'modules/chat/commands/groups/lock', id: object.conversation_id
+      function _ = 'modules/chat/commands/conversations/lock_participants', id: object.conversation_id
       # again, under the lock - someone may have been added or left since the check
       function conversation = 'modules/chat/queries/conversations/find_member', id: object.conversation_id, participant_id: current_profile.id
       if conversation
         assign added = object.new_participant_ids | array_subtract: conversation.participant_ids
         assign participant_ids = conversation.participant_ids | concat: added
-        if participant_ids.size > max
+        if added.size > 0 and conversation.participant_ids.size < 3 and object.can_create_groups != true
+          # was a group at the check, left down to two meanwhile - adding would make a new group
+          assign added = []
+          function object = 'modules/core/helpers/register_error', contract: object, field_name: 'group', key: 'modules/chat/validation.groups_not_allowed'
+        elsif participant_ids.size > max
           assign added = []
           assign too_many = 'modules/chat/validation.group_too_large' | t: count: max
           function object = 'modules/core/helpers/register_error', contract: object, field_name: 'participant_ids', message: too_many
@@ -52,7 +59,7 @@
           graphql _ = 'modules/chat/conversations/set_participant_ids', id: conversation.id, participant_ids: participant_ids, participant_read_ids: read_ids, participants_key: participants_key
         endif
       else
-        # left the group meanwhile
+        # left the conversation meanwhile
         assign object.not_found = true
         function object = 'modules/core/helpers/register_error', contract: object, field_name: 'conversation_id', key: 'modules/chat/validation.conversation_not_found'
       endif
