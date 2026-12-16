@@ -13,18 +13,12 @@
 {% enddoc %}
 
 
-{%- comment -%} a literal line break - Liquid strings have no "\n" escape {%- endcomment -%}
-{%- capture newline %}
-{% endcapture -%}
 {% liquid
-  # messages are stored as typed and shown as plain text with line breaks - each line is
-  # printed with an output tag, which escapes it. This is the only place a message is
+  # messages are stored as typed and rendered here, as Markdown (helpers/message_html: what it
+  # allows, and how what it doesn't is shown as typed). This is the only place a message is
   # rendered: the inbox, the older messages (messages.frame) and the live ones (rendered
   # by channels/conversate/receive and broadcast as HTML) all come from here.
-  # Not markdown: with only <br> allowed it rendered no formatting but still ate the
-  # syntax (link URLs, list numbers, asterisks, backslashes). Not html_safe either: it unescapes, so
-  # `escape | newline_to_br | html_safe` would output the user's HTML as-is.
-  assign lines = message.message | split: newline
+  # Never html_safe the text: on platformOS it unescapes, so it would output the user's HTML as-is.
 
   # show_time defaults to true - callers only pass false when this message sits
   # within 7 minutes of the previous one and the timestamp would be redundant
@@ -131,11 +125,8 @@
   {% endif %}
 
   {% if message.message != blank %}
-    <div class="pos-chat-message-content pos-chat-message-text">
-      {%- for line in lines -%}
-        {{ line }}{% unless forloop.last %}<br>{% endunless %}
-      {%- endfor -%}
-    </div>
+    {% function message_html = 'modules/chat/helpers/message_html', text: message.message %}
+    <div class="pos-chat-message-content pos-chat-message-text pos-prose">{% print message_html %}</div>
   {% endif %}
 
 </li>
