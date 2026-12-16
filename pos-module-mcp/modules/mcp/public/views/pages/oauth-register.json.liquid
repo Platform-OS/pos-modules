@@ -4,20 +4,14 @@ method: post
 format: json
 ---
 {%- comment -%}
-  Dynamic Client Registration (RFC 7591) — see commands/oauth/register. Per-IP rate
-  limited (unauthenticated endpoint that writes a row).
+  Dynamic Client Registration (RFC 7591) — see commands/oauth/endpoints/register
+  (per-IP rate limit, then commands/oauth/register).
+  oauth-register.liquid is its HTML-format twin, for clients that send no Accept header.
 {%- endcomment -%}
 {%- liquid
-  function cfg = 'modules/mcp/helpers/config'
   function hdrs = 'modules/mcp/queries/oauth/endpoint_headers', cacheable: false
   response_headers hdrs
-  assign rl_scope = 'oauth_register_ip:' | append: context.visitor.ip
-  function rl = 'modules/mcp/commands/limits/check', scope: rl_scope, limit: cfg.oauth.registration_rate_limit_per_min
-  if rl.allowed
-    function out = 'modules/mcp/commands/oauth/register', params: context.params
-  else
-    function out = 'modules/mcp/helpers/oauth/error', error: 'slow_down', error_description: 'Too many registrations', http_status: 429
-  endif
+  function out = 'modules/mcp/commands/oauth/endpoints/register', params: context.params, ip: context.visitor.ip
   response_status out.http_status
   echo out.body
 -%}
