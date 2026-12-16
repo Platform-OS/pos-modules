@@ -1,6 +1,7 @@
 {% doc %}
   A short, one-line summary of a message, for the inbox sidebar, the live notifications and
-  the push notifications: the text with its line breaks and runs of spaces made single spaces,
+  the push notifications: the text as it reads in the message (its Markdown taken off - "**hi**"
+  is "hi", a link is its text), with its line breaks and runs of spaces made single spaces,
   cut to `length` characters (with "…"). A message with attachments only has no text, so it's
   summarized as "Sent an image" or "Sent an attachment" instead - only the first attachment's
   type is checked (a single upload lookup).
@@ -16,7 +17,15 @@
 {% liquid
   assign length = length | default: 150
 
-  assign preview = message | default: '' | replace_regex: '\s+', ' ' | strip | truncate: length, '…'
+  # the text without its Markdown, as it reads in the message: rendered like helpers/message_html,
+  # but with no tags allowed (their text is kept), and the entities that leaves made characters
+  # again - &amp; last, so an escaped "&lt;" typed isn't decoded twice
+  assign preview = ''
+  if message != blank
+    function markdown = 'modules/chat/helpers/message_markdown', text: message
+    assign preview = markdown | markdown: '{ "elements": [] }' | replace: '&lt;', '<' | replace: '&gt;', '>' | replace: '&quot;', '"' | replace: '&#39;', "'" | replace: '&nbsp;', ' ' | replace: '&amp;', '&'
+  endif
+  assign preview = preview | replace_regex: '\s+', ' ' | strip | truncate: length, '…'
 
   if preview == blank and media.size > 0
     if media_type == blank

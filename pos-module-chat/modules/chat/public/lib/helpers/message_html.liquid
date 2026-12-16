@@ -1,0 +1,26 @@
+{% doc %}
+  A message's text as HTML: Markdown (platformOS's `markdown` filter, GitHub-flavored) - bold,
+  italic, ~~strikethrough~~, links (also the URLs and email addresses typed bare), quotes, lists,
+  `code` and code blocks, and a line break for every new line. No headings, horizontal rules,
+  tables, images or typed HTML: helpers/message_markdown escapes them, so they're shown as typed.
+
+  What the HTML can hold is decided here, by the filter's allowlist - the tags below, links only
+  to http(s) and mailto, opened in a new tab, code not highlighted. Print the result with `print` - `{{ }}` would escape
+  it. Never `html_safe` the text itself: on platformOS it unescapes.
+
+  @param {string} text - the message's text, as typed
+{% enddoc %}
+{%- capture br_newline %}<br>
+{% endcapture -%}
+{% liquid
+  function markdown = 'modules/chat/helpers/message_markdown', text: text
+
+  # code gets "nohighlight": common-styling's init highlights every `pre code` on the page when it
+  # loads - not the live messages, and in colors made for neither bubble.
+  # The filter ends every <br> with a line break - only noise outside <pre>, where a <br> can't be
+  # (code is text there), and a reader of the text that turns each <br> into a line break would
+  # see two
+  assign html = markdown | markdown: '{ "elements": ["a", "br", "p", "strong", "em", "del", "blockquote", "ul", "ol", "li", "code", "pre"], "attributes": { "a": ["href"], "ol": ["start"] }, "protocols": { "a": { "href": ["http", "https", "mailto"] } }, "add_attributes": { "a": { "rel": "nofollow noopener noreferrer ugc", "target": "_blank" }, "code": { "class": "nohighlight" } } }' | replace: br_newline, '<br>' | strip
+
+  return html
+%}

@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file. Dates are displayed in UTC.
 
+## Unreleased
+
+* Feature: messages are formatted with Markdown - bold, italic, strikethrough, links (also the URLs and email addresses typed bare, opened in a new tab), quotes, bulleted and numbered lists, inline code and code blocks; a new line is still a line break. Headings, horizontal rules, tables, images and typed HTML are shown as typed, so HTML can be pasted as a code example. The messages sent before are shown formatted too, as they're stored as typed. The sidebar, the live notifications' `preview` and the push notifications show the text without its Markdown (the live notifications' `message` is still the text as typed). Rendered by the new `modules/chat/helpers/message_html` (and `message_markdown`, which escapes what isn't formatted), and styled by common-styling's `pos-prose`.
+
+How to update from 4.1:
+
+* Upgrade: an overwrite of `views/partials/message.liquid` keeps showing the text as plain text until it renders it with `{% function message_html = 'modules/chat/helpers/message_html', text: message.message %}{% print message_html %}`. An overwrite of `lib/queries/messages/preview.liquid` keeps the Markdown in the previews. A message's text is now paragraphs, lists and the like - if your CSS styles `.pos-chat-message-text`, check how they look.
+
 ## v4.1.0
 
 * Feature: adding people to a conversation adds a system message to it - a line among the messages saying who added whom ("Anna Smith added Bob Jones", the new `modules/chat/system.participants_added` translation), sent live to everyone who has the conversation open. It isn't shown on the sidebar's card, sends no notifications, doesn't make the conversation unread and doesn't move it up the list. Messages have two new properties, `system` and `subject_ids`; the messages people write don't have them.

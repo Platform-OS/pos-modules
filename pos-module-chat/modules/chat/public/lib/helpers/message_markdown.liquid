@@ -1,0 +1,132 @@
+{% doc %}
+  A message's text as the Markdown the chat renders (helpers/message_html) - the text as typed, with
+  backslashes put before what the chat doesn't format, so that it's shown as typed:
+
+  - typed HTML (`<b>`, `<div>`, `<!-- -->`) - platformOS's `markdown` filter keeps the allowed tags
+    of HTML in its input and drops the others, keeping their text. Only `<` is escaped; `<https://…>`
+    and `<name@example.com>` stay links
+  - entities (`&copy;`, `&lt;`) - they'd be decoded. A bare `&` isn't escaped: the autolinks are
+    found in the text as typed, so a backslash would end up in a link's URL
+  - headings (`# Title`, and a line underlined with `===` or `---`), horizontal rules, tables (their
+    `|---|---|` line), images (`![alt](url)`) and link reference definitions (`[x]: url`) - not
+    allowed, they would lose their syntax or disappear
+
+  Code is left as typed: fenced code blocks (``` or ~~~), indented code blocks and `code spans`
+  (escaping there would show the backslashes). Code spans are told apart by counting backticks on
+  each line - a span over several lines, or one delimited by double backticks around a single one,
+  can show a backslash; so can a fenced block inside a list or a quote. That only changes how such a
+  message looks: what HTML can come out is decided by message_html's allowlist alone.
+
+  @param {string} [text] - the message's text, as typed (none is an empty text)
+{% enddoc %}
+{%- capture newline %}
+{% endcapture -%}
+{% liquid
+  # a split drops the empty strings at its end - this one marks the end of a line, so that a line
+  # ending with a backtick keeps them, and is taken off again after the line is joined
+  assign line_end = '<pos-chat-line-end>'
+
+  assign lines = text | default: '' | replace_regex: '\r\n?', newline | split: newline
+  assign result = '' | split: ''
+
+  assign fence = ''
+  assign in_indented_code = false
+  assign previous_blank = true
+  assign in_list = false
+
+  for typed_line in lines
+    # a new name - an assign doesn't change the loop's variable
+    assign line = typed_line
+
+    # inside a fenced code block, until a fence of the same character, at least as long
+    if fence != ''
+      assign fence_char = fence | slice: 0
+      assign close_pattern = '^ {0,3}' | append: fence_char | append: '{' | append: fence.size | append: ',}[ \t]*$'
+      assign probe = line | replace_regex: close_pattern, ''
+      if probe != line
+        assign fence = ''
+      endif
+      assign result = result | array_add: line
+      continue
+    endif
+
+    assign stripped = line | strip
+    assign is_blank = false
+    if stripped == ''
+      assign is_blank = true
+    endif
+
+    # a fence opening a code block
+    assign probe = line | replace_regex: '^ {0,3}(`{3,}|~{3,})', ''
+    if probe != line
+      assign fence = stripped | replace_regex: '^(`+|~+).*$', '\1'
+      assign in_indented_code = false
+      assign previous_blank = false
+      assign result = result | array_add: line
+      continue
+    endif
+
+    # an indented code block: 4 spaces (or a tab) after a blank line, but not in a list, where
+    # they indent the item's own text or a nested list
+    assign probe = line | replace_regex: '^( {4}| {0,3}\t)', ''
+    assign indented = false
+    if probe != line
+      assign indented = true
+    endif
+    if in_indented_code
+      unless is_blank or indented
+        assign in_indented_code = false
+      endunless
+    elsif indented and previous_blank and in_list == false
+      assign in_indented_code = true
+    endif
+    if in_indented_code
+      assign previous_blank = is_blank
+      assign result = result | array_add: line
+      continue
+    endif
+
+    assign probe = line | replace_regex: '^[ \t]*(?:>[ \t]*)*([-+*]|\d{1,9}[.)])([ \t]|$)', ''
+    if probe != line
+      assign in_list = true
+    elsif previous_blank and is_blank == false and indented == false
+      assign in_list = false
+    endif
+    assign previous_blank = is_blank
+
+    # a table's delimiter line, which makes the line above it a table's header - its pipes escaped,
+    # it's text (a line of dashes alone is taken care of below)
+    if line contains '|'
+      assign probe = line | replace_regex: '^[ \t]*(?:>[ \t]*)*\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$', ''
+      if probe != line
+        assign line = line | replace: '|', '\|'
+      endif
+    endif
+
+    # a heading (also in a quote or a list item), a line of = or - under text (a heading too), a
+    # horizontal rule, and a link reference definition, which would disappear
+    assign line = line | replace_regex: '^((?:[ \t]*>|[ \t]*(?:[-+*]|\d{1,9}[.)])[ \t])*[ \t]*)(?=#{1,6}(?:[ \t]|$))', '\1\\' | replace_regex: '^((?:[ \t]*>)*[ \t]*)(?=[-=*_][-=*_ \t]*$)', '\1\\' | replace_regex: '^((?:[ \t]*>)*[ \t]*)(?=\[[^\]]+\]:)', '\1\\'
+
+    # what's between backticks is a code span, left as typed: the odd parts of the line split by
+    # them, but not the one after a backtick that has no pair
+    assign parts = line | append: line_end | split: '`'
+    assign last_index = parts.size | minus: 1
+    assign escaped_parts = '' | split: ''
+    for typed_part in parts
+      assign part = typed_part
+      assign code_index = forloop.index0 | modulo: 2
+      if code_index == 1 and forloop.index0 < last_index
+        assign escaped_parts = escaped_parts | array_add: part
+      else
+        assign part = part | replace: line_end, '' | replace_regex: '<(?!(?:[a-zA-Z][a-zA-Z0-9+.-]{1,31}:[^\s<>]*|[^\s<>@]+@[^\s<>@]+)>)', '\\<' | replace_regex: '(?=&#?[a-zA-Z0-9]+;)', '\\' | replace: '![', '!\['
+        assign escaped_parts = escaped_parts | array_add: part
+      endif
+    endfor
+    assign line = escaped_parts | join: '`'
+
+    assign result = result | array_add: line
+  endfor
+
+  assign markdown = result | join: newline
+  return markdown
+%}
