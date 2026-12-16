@@ -2,7 +2,7 @@
 
 All notable changes to this project will be documented in this file. Dates are displayed in UTC.
 
-## Unreleased
+## v4.2.0
 
 * Feature: messages are formatted with Markdown - bold, italic, strikethrough, links (also the URLs and email addresses typed bare, opened in a new tab), quotes, bulleted and numbered lists, inline code and code blocks; a new line is still a line break. Headings, horizontal rules, tables, images and typed HTML are shown as typed, so HTML can be pasted as a code example. The messages sent before are shown formatted too, as they're stored as typed. The sidebar, the live notifications' `preview` and the push notifications show the text without its Markdown (the live notifications' `message` is still the text as typed). Rendered by the new `modules/chat/helpers/message_html` (and `message_markdown`, which escapes what isn't formatted), and styled by common-styling's `pos-prose`.
 
