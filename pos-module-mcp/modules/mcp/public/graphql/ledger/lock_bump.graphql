@@ -2,7 +2,14 @@ mutation lock_bump($id: ID!, $token: String!) {
   # UPDATE the mutex row → Postgres row-write-lock held until the surrounding
   # {% transaction %} commits. `token` is always a fresh unique value so ActiveRecord
   # never skips the write (a no-op update would take no lock). Serializes ledger appends.
-  record: record_update(id: $id, record: {
+  #
+  # `_index_update: false` because this row is bookkeeping that nothing searches, and the
+  # legacy records search index is written INSIDE the critical section every other append
+  # queues behind. What that costs is per-instance, measured with
+  # tests/perf/index-update-bench.mjs on 2026-12-06: ~55 ms of every record_update on a
+  # busy instance, and nothing distinguishable from noise on a small one. Enforced for the
+  # whole engine by tests/ci-static.sh.
+  record: record_update(id: $id, _index_update: false, record: {
     table: "modules/mcp/mcp_chain_lock"
     properties: [{ name: "token", value: $token }]
   }) {

@@ -36,6 +36,11 @@ const { setConstant, unsetConstant } = makeConstants(adm);
 // issuer, the endpoints and the RFC 8707 resource (= <origin>/mcp).
 const ORIGIN = base.replace(/\/+$/, '');
 const RESOURCE = ORIGIN + '/mcp';
+// RFC 9728 §3.1 builds the metadata URL by inserting the RESOURCE's path after the well-known
+// segment. This resource has a path (/mcp), so the canonical document is
+// …/oauth-protected-resource/mcp, not the root one. The root is served as well, for clients that
+// only ever ask there.
+const RESOURCE_METADATA = ORIGIN + '/.well-known/oauth-protected-resource/mcp';
 
 const T_TOKEN = 'modules/mcp/mcp_token';
 const T_CODE = 'modules/mcp/mcp_oauth_code';
@@ -301,8 +306,47 @@ describe('oauth · built-in OAuth 2.1 authorization server', () => {
       ok(`${path}: bearer via header only`, JSON.stringify(d.bearer_methods_supported) === '["header"]');
       ok(`${path}: scopes_supported`, Array.isArray(d.scopes_supported) && d.scopes_supported.includes('mcp:write'));
     }
+    // The documents must answer whatever Accept header the client sends. A page declaring
+    // `format: json` is routed to only when the request's Accept header resolves to json, so these
+    // exact values answered 404 — from the router, before the page ran, which is why nothing was
+    // logged and why the cause took so long to find. Every value below is one a real client sends:
+    // the first is what a well-behaved API client sends, the second is the default of several HTTP
+    // libraries, the third is any browser.
+    for (const accept of [
+      'application/json',
+      'application/json, text/plain, */*',
+      'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+    ]) {
+      for (const path of [
+        '.well-known/oauth-protected-resource',
+        '.well-known/oauth-protected-resource/mcp',
+        '.well-known/oauth-authorization-server',
+      ]) {
+        const r = await fetchRetry(base + path, { headers: { Accept: accept } });
+        ok(
+          `${path} with Accept: ${accept} → 200 JSON`,
+          r.status === 200 && /json/.test(r.headers.get('content-type') || ''),
+          `status=${r.status} content-type=${r.headers.get('content-type')}`,
+        );
+      }
+    }
+
     const anon = await callTool(null, 'test_public', {});
-    ok('/mcp without a bearer → 401 + resource_metadata link', anon.status === 401 && www(anon).includes(`resource_metadata="${ORIGIN}/.well-known/oauth-protected-resource"`), www(anon));
+    const challenge = www(anon);
+    ok('/mcp without a bearer → 401', anon.status === 401, 'status=' + anon.status);
+
+    // The challenge must name the PATH-AWARE document, not the root one. A client that derives the
+    // URL for itself — the MCP discovery algorithm probes the sub-path address before the root — then
+    // looks in the same place the challenge points to. While the two disagreed, discovery ended one
+    // hop short and the client reported that this server offered no OAuth at all.
+    const advertised = (challenge.match(/resource_metadata="([^"]+)"/) || [])[1];
+    ok('the 401 advertises the path-aware metadata URL (RFC 9728 §3.1)', advertised === RESOURCE_METADATA, String(advertised));
+
+    // Spelling it correctly is not enough: follow it and check it serves THIS resource's metadata.
+    // The address is useless if a client cannot fetch it, which is how this last broke — the document
+    // answered 404 to every client whose Accept header did not resolve to json.
+    const followed = advertised ? await fetchRetry(advertised).then((r) => r.json()).catch(() => null) : null;
+    ok('following the advertised URL returns this resource’s metadata', followed?.resource === RESOURCE, JSON.stringify(followed));
   });
 
   // ==== Dynamic Client Registration ============================================

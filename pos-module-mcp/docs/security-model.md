@@ -71,7 +71,7 @@ Keeping the agent/principal split in the contract from v1 means `on_behalf_of` c
 
 ### 2.4 OAuth resource-server posture (RFC 9728)
 
-The module is an OAuth **protected resource**. On a `401` it emits `WWW-Authenticate: Bearer resource_metadata="…/.well-known/oauth-protected-resource"`, and that well-known document (`views/pages/well-known-oauth-protected-resource.json.liquid`) advertises:
+The module is an OAuth **protected resource**. On a `401` it emits `WWW-Authenticate: Bearer resource_metadata="…/.well-known/oauth-protected-resource/mcp"` — the path-inserted URL, because RFC 9728 §3.1 builds it from the *resource's* path and this resource is `https://<host>/mcp`. The URL is derived in one place, `queries/oauth/resource_metadata_url`, and used by the `401` (`identity/resolve_principal`) and by both `insufficient_scope` `403`s (`rpc/tools_call`, `resources/read_provided`), so the three challenges cannot drift apart. The document is served at that address (`views/pages/well-known-oauth-protected-resource-mcp.liquid`) and at the root one (`well-known-oauth-protected-resource.liquid`) for clients that only ask there. Both advertise:
 
 - `resource` — the per-instance resource identifier (`https://<host>/mcp`), so multi-tenant instances are distinguishable (§15);
 - `resource_name`, `bearer_methods_supported: ["header"]`;

@@ -1,0 +1,33 @@
+name: mcp_idem_lock
+# Per-key serialization lock for concurrent idempotent retries (docs/decisions/0002).
+#
+# WHY A ROW. platformOS Liquid offers no advisory lock, no unique index and no compare-and-set,
+# and {% transaction %} is a plain READ COMMITTED Rails transaction — so the only mutual
+# exclusion available is to UPDATE a row and not commit. rpc/tools_call UPDATEs the row for
+# (key, principal, tool) as the FIRST operation inside its transaction, which takes a Postgres
+# row-write lock held until commit: a concurrent retry of the SAME key blocks there and then
+# reads the winner's committed replay record instead of executing the handler twice.
+#
+# WHY NOT mcp_chain_lock, which this replaced. That row is the mutex EVERY ledger append takes,
+# so holding it for a handler's duration made one caller's slow tool block every other caller's
+# attestation, instance-wide — platformOS measured transactions open up to 11.6 s on 2026-12-05.
+# Keyed on the call instead, only the retries of one key wait for each other.
+#
+# `token` is written with a UNIQUE value every time so ActiveRecord always issues a real UPDATE;
+# a no-op update would take no lock. The value is meaningless, only the write-lock matters.
+#
+# `scope` is sha256 of key, principal_id and tool_name joined by "|" in that order, rather than
+# the three as separate properties: one filter on the hot path, and no delimiter inside a
+# client-supplied key can be arranged to collide with another caller's scope.
+#
+# SWEPT by commands/maintenance/sweep once expires_at has passed, which is set an hour BEYOND
+# the idempotency window the lock protects. A retry arriving after that finds no replay record
+# either, so re-execution is already the defined behaviour and losing the lock changes nothing.
+# Holds no secrets.
+properties:
+  - name: scope
+    type: string
+  - name: token
+    type: string
+  - name: expires_at
+    type: integer

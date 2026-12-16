@@ -1,0 +1,22 @@
+---
+slug: mcp
+method: options
+---
+{%- comment -%}
+  CORS preflight for POST /mcp.
+
+  WITHOUT THIS THE ENDPOINT IS UNREACHABLE FROM A BROWSER, and in a way that looks like missing OAuth
+  support rather than a missing route. A cross-origin POST carrying Authorization or
+  Content-Type: application/json is preflighted; OPTIONS /mcp had no page, so it answered 404, the
+  browser refused to send the POST, and the 401 that advertises this server's OAuth discovery was
+  never produced. A client probing for OAuth concluded there was none — which is exactly what was
+  reported for Mistral's auto-discovery connector.
+
+  Every OAuth endpoint already had one of these (oauth/token, oauth/register, oauth/revoke). The MCP
+  endpoint is the one a client reaches FIRST, and it was the one without.
+{%- endcomment -%}
+{%- liquid
+  function hdrs = 'modules/mcp/queries/oauth/endpoint_headers', cacheable: false
+  response_headers hdrs
+  response_status 204
+-%}

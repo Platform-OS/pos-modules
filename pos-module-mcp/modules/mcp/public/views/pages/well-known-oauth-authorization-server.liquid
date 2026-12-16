@@ -1,0 +1,35 @@
+---
+slug: .well-known/oauth-authorization-server
+method: get
+layout: ''
+---
+{%- comment -%}
+  RFC 8414 Authorization Server Metadata for the built-in AS (docs/oauth.md). 404 when
+  it is disabled (oauth.authorization_server false).
+
+  NO json FORMAT, ON PURPOSE. A format: json page is routed to only when the request's Accept header
+  resolves to json, and this document is fetched by clients whose headers we do not control. Measured
+  on a live instance: `application/json, text/plain, */*` (the default of several HTTP clients), any
+  browser Accept, and a request with no Accept header at all were answered 404 by the router, before
+  the page ran — so those requests left no trace in the log either. The content type the format used
+  to supply now comes from queries/oauth/endpoint_headers.
+
+  print, NOT echo. Without the json format the page's output is sanitized. A hash is serialized to
+  JSON and not re-escaped, so echo and print are identical for the document itself; a STRING is
+  HTML-escaped, which would render the not_found body below as {&quot;error&quot;:&quot;not_found&quot;}.
+  print is used for both, so that a body which becomes a string later cannot quietly corrupt the JSON.
+{%- endcomment -%}
+{%- liquid
+  function cfg = 'modules/mcp/helpers/config'
+  function hdrs = 'modules/mcp/queries/oauth/endpoint_headers', cacheable: true
+  response_headers hdrs
+  if cfg.oauth.builtin
+    function doc = 'modules/mcp/queries/oauth/server_metadata'
+    response_status 200
+    print doc
+  else
+    assign missing = '{"error":"not_found"}'
+    response_status 404
+    print missing
+  endif
+-%}

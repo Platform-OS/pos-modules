@@ -1,6 +1,7 @@
 {%- comment -%}
   Reclaim short-lived rows that nothing reads any more: closed rate/abuse counter
-  windows, expired idempotency records, expired OAuth authorization codes and the
+  windows, expired idempotency records and their per-key lock rows, expired OAuth
+  authorization codes and the
   retired refresh-token digests of grants past their absolute lifetime. Also closes
   approvals whose window has passed (approval/expire_due), so each expiry is attested in
   the ledger even when no operator opens the console. These tables otherwise grow by a
@@ -26,6 +27,9 @@
 
   assign now_s = now_unix | append: ''
   graphql _i = 'modules/mcp/idempotency/sweep', now: now_s
+  # The per-key lock rows expire an hour AFTER the replay records they protect, so this
+  # reclaims them a sweep or two later and never while a retry could still block on one.
+  graphql _il = 'modules/mcp/idempotency/lock_sweep', now: now_s
   graphql _c = 'modules/mcp/oauth/code_sweep', now: now_s
   graphql _t = 'modules/mcp/tokens/retired_refresh_sweep', now: now_s
   function _e = 'modules/mcp/commands/approval/expire_due', limit: 20

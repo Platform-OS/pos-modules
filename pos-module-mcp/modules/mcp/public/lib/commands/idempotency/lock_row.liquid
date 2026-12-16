@@ -1,0 +1,39 @@
+{%- comment -%}
+  Ensure the lock row for (key, principal, tool) exists and return its id
+  (docs/decisions/0002).
+
+  MUST BE CALLED OUTSIDE the transaction that will take the lock. A row created INSIDE that
+  transaction is invisible to a concurrent caller until it commits, so both callers would
+  create a row, lock different rows and execute in parallel — precisely the double execution
+  the lock exists to prevent. Created here, the row is committed immediately and the other
+  caller can see it.
+
+  Two callers that both find nothing both create a row, and that is harmless: the re-read
+  below sees every committed row for the scope, so both converge on the LOWEST id. The
+  loser's row is litter and is swept with the rest.
+
+  @param {string} key - the client-supplied idempotency key
+  @param {string} principal_id
+  @param {string} tool_name
+  @param {integer} window - the idempotency window in seconds; the row outlives it by an hour
+  @return {string} the lock row id, or '' when one could not be established
+{%- endcomment -%}
+{% liquid
+  assign scope = key | append: '|' | append: principal_id | append: '|' | append: tool_name | digest: 'sha256'
+  graphql probe = 'modules/mcp/idempotency/lock_find', scope: scope
+  assign row = probe.records.results.first
+
+  if row == blank
+    assign now_unix = 'now' | to_time | strftime: '%s' | plus: 0
+    assign keep = window | plus: 3600
+    assign expires_at = now_unix | plus: keep
+    graphql _seed = 'modules/mcp/idempotency/lock_create', scope: scope, token: 'genesis', expires_at: expires_at
+    graphql probe = 'modules/mcp/idempotency/lock_find', scope: scope
+    assign row = probe.records.results.first
+  endif
+
+  if row == blank
+    return ''
+  endif
+  return row.id
+%}

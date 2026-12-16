@@ -1,15 +1,20 @@
 ---
 slug: .well-known/oauth-protected-resource
 method: get
-format: json
+layout: ''
 ---
 {%- comment -%}
   RFC 9728 Protected Resource Metadata — see queries/oauth/protected_resource_metadata.
+
+  NO json FORMAT, and print rather than echo — see well-known-oauth-authorization-server.liquid, which
+  carries the measurement, and queries/oauth/endpoint_headers for the content type. The body here is a
+  hash, for which print and echo are identical; print is used across these pages so that a body which
+  becomes a string later cannot quietly corrupt the JSON.
 {%- endcomment -%}
 {%- liquid
   function doc = 'modules/mcp/queries/oauth/protected_resource_metadata'
   function hdrs = 'modules/mcp/queries/oauth/endpoint_headers', cacheable: true
   response_headers hdrs
   response_status 200
-  echo doc
+  print doc
 -%}

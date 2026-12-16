@@ -2,7 +2,10 @@ mutation lock_advance($id: ID!, $head_seq: Int!, $head_hash: String!) {
   # Record the new end of chain on the mutex row. Runs inside the append transaction
   # (which already holds this row's lock), so the recorded end commits or rolls back
   # together with the entry it describes. Only these two properties change.
-  record: record_update(id: $id, record: {
+  #
+  # `_index_update: false` for the same reason as ledger/lock_bump, and this is the SECOND
+  # indexed write to the mutex row in one append — both were paid inside the lock.
+  record: record_update(id: $id, _index_update: false, record: {
     table: "modules/mcp/mcp_chain_lock"
     properties: [
       { name: "head_seq", value_int: $head_seq }

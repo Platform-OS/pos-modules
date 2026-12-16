@@ -1,0 +1,35 @@
+{% doc %}
+  The URL to advertise in WWW-Authenticate's `resource_metadata` parameter.
+
+  RFC 9728 §3.1 BUILDS IT FROM THE RESOURCE'S PATH. This server's resource identifier is
+  https://<host>/mcp, so the metadata URL for it is
+  https://<host>/.well-known/oauth-protected-resource/mcp — the path inserted AFTER the well-known
+  segment. The challenge advertised the root document instead, which is a different URL from the one
+  a path-aware client derives for itself. Both are served and both return the same document, but a
+  client that builds the canonical URL rather than following ours was never pointed at anything.
+
+  ONE DEFINITION, BECAUSE THERE ARE THREE CHALLENGES. identity/resolve_principal issues the 401 that
+  starts discovery; rpc/tools_call and resources/read_provided issue 403s with the same parameter
+  once a token is already present. Built inline in each, they drift — which is how the 401 and the
+  documents disagreed in the first place.
+
+  IT FALLS BACK TO THE ROOT URL rather than guessing: if the resource identifier is empty, or is not
+  under this origin (a custom domain configured by hand), the path cannot be derived safely and the
+  root document — which is always served — is what gets advertised.
+
+  @return {string} absolute URL of this resource's protected resource metadata
+{% enddoc %}
+{% liquid
+  function origin = 'modules/mcp/queries/origin'
+  function cfg = 'modules/mcp/helpers/config'
+  assign base = origin | replace_regex: '/+\z', ''
+  assign url = base | append: '/.well-known/oauth-protected-resource'
+  assign rid = cfg.resource_identifier | default: '' | replace_regex: '/+\z', ''
+  if rid contains base
+    assign rpath = rid | remove_first: base
+    if rpath != blank
+      assign url = url | append: rpath
+    endif
+  endif
+  return url
+%}

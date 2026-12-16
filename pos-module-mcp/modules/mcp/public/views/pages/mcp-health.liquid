@@ -1,6 +1,6 @@
 ---
 slug: mcp-health
-format: json
+layout: ''
 ---
 {%- comment -%}
   Liveness + readiness probe. Public and cheap by design: it exercises config
@@ -8,9 +8,25 @@ format: json
   chain verification (expensive) or expose any counts/data. 200 when ready, 503 when
   a dependency is unreachable. Chain-integrity status lives in the operator console,
   where it is run deliberately.
+
+  NO json FORMAT, ON PURPOSE. A format: json page is routed to only when the request's Accept header
+  resolves to json, so a monitor that sends no Accept header — or a browser Accept — was answered 404
+  by the router, which reads as an outage rather than a routing quirk. See
+  well-known-oauth-authorization-server.liquid for the measurement. print rather than echo: the body
+  is a hash, for which the two are byte-identical, but a string body would be HTML-escaped.
+
+  Cache-Control is explicit now that no format implies one: a cached liveness answer would report a
+  dead instance as healthy, which is the one thing this page must never do.
+
+  response_headers TAKES JSON TEXT, NOT A HASH. Handed the hash itself it stringifies as a Ruby hash
+  (`"Content-Type" => "…"`), fails to parse, and the page 500s — which is how this was found, because
+  the tag accepts the argument without complaint and nothing flags it before the request.
 {%- endcomment -%}
 {%- liquid
   function cfg = 'modules/mcp/helpers/config'
+  assign hdrs = { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" }
+  assign hdrs_json = hdrs | json
+  response_headers hdrs_json
 
   assign db_ok = true
   try
@@ -42,5 +58,5 @@ format: json
     "checks": checks
   }
   assign out['time'] = 'now' | to_time | strftime: '%Y-%m-%dT%H:%M:%SZ'
-  echo out
+  print out
 -%}
