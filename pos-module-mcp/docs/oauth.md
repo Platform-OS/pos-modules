@@ -48,6 +48,12 @@ off; only manual tokens then work.
 `/oauth/token`, `/oauth/register` and `/oauth/revoke` answer CORS preflights so browser
 clients can call them.
 
+The metadata documents, `/oauth/token`, `/oauth/register` and `/oauth/revoke` answer JSON
+whatever the `Accept` header. platformOS routes a request with no `Accept` header, or a
+browser-like list such as `application/json, text/plain, */*`, to a page's HTML format, so
+each of these endpoints has an HTML-format page beside its JSON one, with the same answer.
+Clients built on Node's `http` module send no `Accept` header unless they set one.
+
 ## Who may authorize
 
 Consent requires the same permission as minting a manual token,

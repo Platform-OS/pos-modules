@@ -5,7 +5,8 @@
  * discovery (RFC 8414 + RFC 9728) → Dynamic Client Registration (RFC 7591) →
  * /oauth/authorize (sign-in, consent, PKCE S256, state + iss) → /oauth/token
  * (authorization_code, refresh_token rotation + reuse detection) → using the access
- * token on /mcp (expiry, audience, scope step-up) → /oauth/revoke (RFC 7009). Code and
+ * token on /mcp (expiry, audience, scope step-up) → /oauth/revoke (RFC 7009), and the
+ * same machine endpoints for clients that send no Accept header. Code and
  * token rows are inspected / aged through admin GraphQL (only digests are stored, so
  * the suite looks rows up by sha256 of the raw value, exactly as the server does).
  *
@@ -23,6 +24,8 @@
  */
 import { describe, it, beforeAll, afterAll, afterEach, expect } from 'vitest';
 import { createHash, randomBytes } from 'node:crypto';
+import http from 'node:http';
+import https from 'node:https';
 import { loadEnv, makeAdmin, pruneRate, fetchRetry } from './fixtures.mjs';
 import { makeMcp, makeConstants, makeWeb } from './lib/harness.mjs';
 import { FIXT, applyReset } from './seed/seed.mjs';
@@ -103,6 +106,41 @@ async function register(meta) {
   if (r.json?.client_id) createdClients.add(r.json.client_id);
   return r;
 }
+
+// ---- machine endpoints without an Accept header -------------------------------
+// platformOS routes a request with no Accept header, or a browser-like list, to a page's
+// HTML format, so every machine endpoint has an HTML-format twin of its JSON page.
+// fetch always sends Accept (*/* by default); node:http sends only the headers given,
+// as clients built on it do (Paperclip, for one).
+function bare(method, path, { headers = {}, body } = {}) {
+  const url = new URL(path, base);
+  const data = body === undefined ? undefined : Buffer.from(body);
+  const all = { ...headers };
+  if (data) all['content-length'] = data.length;
+  return new Promise((resolve, reject) => {
+    const req = (url.protocol === 'https:' ? https : http).request(url, { method, headers: all }, (res) => {
+      const chunks = [];
+      res.on('data', (c) => chunks.push(c));
+      res.on('end', () => {
+        const text = Buffer.concat(chunks).toString('utf8');
+        let json = null; try { json = JSON.parse(text); } catch {}
+        resolve({ status: res.statusCode, headers: res.headers, json, text });
+      });
+    });
+    req.on('error', reject);
+    if (data) req.write(data);
+    req.end();
+  });
+}
+// The reference request, and the ones platformOS sends to the HTML format.
+const ACCEPT_BASELINE = { accept: '*/*' };
+const ACCEPT_VARIANTS = [
+  ['no Accept header', {}],
+  ['a browser-like Accept list', { accept: 'application/json, text/plain, */*' }],
+  ['Accept: text/html', { accept: 'text/html' }],
+];
+const isJsonType = (r) => /^application\/json/.test(r.headers['content-type'] || '');
+const FORM = { 'content-type': 'application/x-www-form-urlencoded' };
 
 // ---- /oauth/authorize (browser) ----------------------------------------------
 /**
@@ -862,5 +900,67 @@ describe('oauth · built-in OAuth 2.1 authorization server', () => {
     // A manual (/mcp-tools) token is never revocable through the OAuth endpoint.
     await revoke({ token: mem.rawToken, client_id: clientA });
     ok('manual token unaffected by /oauth/revoke', isOkResult(await callTool(mem.rawToken, 'test_public', {})));
+  });
+
+  // ==== Requests without an Accept header ======================================
+
+  it('Accept — the metadata documents answer the same JSON with no Accept header or a browser-like one', async () => {
+    for (const path of ['.well-known/oauth-protected-resource', '.well-known/oauth-protected-resource/mcp', '.well-known/oauth-authorization-server']) {
+      const want = await bare('GET', path, { headers: ACCEPT_BASELINE });
+      ok(`${path} with */* → 200 JSON`, want.status === 200 && isJsonType(want) && !!want.json, 'status=' + want.status);
+      for (const [label, headers] of ACCEPT_VARIANTS) {
+        const got = await bare('GET', path, { headers });
+        ok(`${path} with ${label} → 200 JSON`, got.status === 200 && isJsonType(got), `${got.status} ${got.headers['content-type']}`);
+        ok(`${path} with ${label}: the same document`, got.text === want.text, got.text.slice(0, 120));
+        ok(`${path} with ${label}: the same caching`, got.headers['cache-control'] === want.headers['cache-control'], String(got.headers['cache-control']));
+        ok(`${path} with ${label}: readable cross-origin`, got.headers['access-control-allow-origin'] === '*');
+      }
+    }
+  });
+
+  it('Accept — token, registration and revocation answer the same JSON with no Accept header or a browser-like one', async () => {
+    const calls = [
+      ['token: unsupported grant', 'oauth/token', FORM, new URLSearchParams({ grant_type: 'password', client_id: clientA }).toString()],
+      ['token: unknown code', 'oauth/token', FORM, new URLSearchParams({ grant_type: 'authorization_code', code: 'mcp_ac_' + '0'.repeat(64), code_verifier: 'v'.repeat(43), client_id: clientA, redirect_uri: REDIRECT_A }).toString()],
+      ['revoke: unknown token', 'oauth/revoke', FORM, new URLSearchParams({ token: 'mcp_at_' + '0'.repeat(64), client_id: clientA }).toString()],
+      ['register: http redirect on a public host', 'oauth/register', { 'content-type': 'application/json' }, JSON.stringify({ client_name: 'CI OAuth no Accept', redirect_uris: ['http://client.example.test/cb'] })],
+    ];
+    for (const [what, path, headers, body] of calls) {
+      const want = await bare('POST', path, { headers: { ...ACCEPT_BASELINE, ...headers }, body });
+      if (want.json?.client_id) createdClients.add(want.json.client_id);
+      ok(`${what} with */* → a JSON answer`, want.status < 500 && isJsonType(want), `${want.status} ${want.text.slice(0, 120)}`);
+      for (const [label, accept] of ACCEPT_VARIANTS) {
+        const got = await bare('POST', path, { headers: { ...accept, ...headers }, body });
+        if (got.json?.client_id) createdClients.add(got.json.client_id);
+        ok(`${what} with ${label}: the same status`, got.status === want.status, `${got.status}, expected ${want.status}`);
+        ok(`${what} with ${label}: JSON`, isJsonType(got), String(got.headers['content-type']));
+        ok(`${what} with ${label}: the same answer`, got.text === want.text, got.text.slice(0, 120));
+        ok(`${what} with ${label}: no-store`, /no-store/.test(got.headers['cache-control'] || ''));
+      }
+    }
+  });
+
+  it('Accept — a client that never sends Accept registers, exchanges a code, refreshes and revokes', async () => {
+    const redirect = 'http://localhost:33418/callback';
+    const reg = await bare('POST', 'oauth/register', {
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ client_name: 'CI OAuth no Accept', redirect_uris: [redirect], grant_types: ['authorization_code', 'refresh_token'], response_types: ['code'], token_endpoint_auth_method: 'none', application_type: 'native' }),
+    });
+    const cid = reg.json?.client_id;
+    if (cid) createdClients.add(cid);
+    ok('registration → 201 with a client_id', reg.status === 201 && !!cid, `${reg.status} ${reg.text.slice(0, 160)}`);
+
+    const c = await getCode({ clientId: cid, redirectUri: redirect });
+    ok('got a code', !!c.code);
+    const ex = await bare('POST', 'oauth/token', { headers: FORM, body: new URLSearchParams({ grant_type: 'authorization_code', code: c.code || '', code_verifier: c.verifier, client_id: cid, redirect_uri: redirect, resource: RESOURCE }).toString() });
+    ok('code exchange → 200 with a Bearer pair', ex.status === 200 && ex.json?.token_type === 'Bearer' && !!ex.json?.refresh_token, ex.text.slice(0, 160));
+    ok('the access token works on /mcp', isOkResult(await callTool(ex.json?.access_token, 'test_public', {})));
+
+    const rf = await bare('POST', 'oauth/token', { headers: FORM, body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: ex.json?.refresh_token || '', client_id: cid }).toString() });
+    ok('refresh → 200 with a new access token', rf.status === 200 && !!rf.json?.access_token && rf.json.access_token !== ex.json?.access_token, rf.text.slice(0, 160));
+
+    const rv = await bare('POST', 'oauth/revoke', { headers: FORM, body: new URLSearchParams({ token: rf.json?.access_token || '', client_id: cid }).toString() });
+    ok('revoke → 200', rv.status === 200, 'status=' + rv.status);
+    ok('the revoked grant → 401', isInvalidToken401(await callTool(rf.json?.access_token, 'test_public', {})));
   });
 });

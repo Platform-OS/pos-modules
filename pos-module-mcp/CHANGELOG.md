@@ -5,6 +5,22 @@ All notable changes to **pos-module-mcp** are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- **OAuth endpoints answer requests with no `Accept` header.** platformOS routes a request
+  with no `Accept` header, or a browser-like list such as `application/json, text/plain,
+  */*`, to a page's HTML format, and the OAuth endpoints had JSON pages only, so those
+  requests got the 404 page. Clients built on Node's `http` module (Paperclip, for one)
+  send no `Accept` header: they found no authorization server and asked for an API key
+  instead of offering sign-in. The three metadata documents, `/oauth/register`,
+  `/oauth/token` and `/oauth/revoke` now each have an HTML-format twin with the same
+  answer. Each pair shares its logic (`commands/oauth/endpoints/register`,
+  `commands/oauth/endpoints/token`, `queries/oauth/endpoints/authorization_server`), and
+  `queries/oauth/endpoint_headers` sets `Content-Type: application/json` for every
+  OAuth endpoint (#185).
+
 ## [0.3.0] - 2026-11-24
 
 ### Added
@@ -535,6 +551,7 @@ Hardening from the pre-release security review:
   (`GET /mcp-admin/ledger-export.json`, honors active filters, capped with an explicit
   `capped` flag).
 
+[Unreleased]: https://example.com/compare/v0.3.0...HEAD
 [0.3.0]: https://example.com/compare/v0.2.0...v0.3.0
 [0.2.0]: https://example.com/compare/v0.1.0...v0.2.0
 [0.1.0]: https://example.com/releases/tag/v0.1.0

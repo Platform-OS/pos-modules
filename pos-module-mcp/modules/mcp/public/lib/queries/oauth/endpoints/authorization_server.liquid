@@ -1,0 +1,21 @@
+{%- comment -%}
+  GET /.well-known/oauth-authorization-server, shared by its two pages:
+  well-known-oauth-authorization-server.json.liquid and its HTML-format twin
+  well-known-oauth-authorization-server.liquid (clients that send no Accept header).
+
+  RFC 8414 Authorization Server Metadata for the built-in AS (docs/oauth.md); 404 when
+  it is disabled (oauth.authorization_server false).
+
+  @return {object} { http_status, body }
+{%- endcomment -%}
+{% liquid
+  function cfg = 'modules/mcp/helpers/config'
+  if cfg.oauth.builtin
+    function doc = 'modules/mcp/queries/oauth/server_metadata'
+    assign out = { "http_status": 200, "body": doc }
+  else
+    assign out = { "http_status": 404 }
+    assign out['body'] = '{"error":"not_found"}'
+  endif
+  return out
+%}
