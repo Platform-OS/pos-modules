@@ -1,5 +1,6 @@
   /*
-  handles focus for popover menus and provides fallback for firefox lacking anchor positioning
+  handles focus for popover menus, tells the css which side of the trigger the popover was placed on
+  and provides a fallback for browsers lacking anchor positioning
 
   usage:
 */
@@ -110,11 +111,30 @@ window.pos.modules.popover = function(container, userSettings = {}){
       });
     }
 
-    // polyfill for Firefox and Safari lacking support for anchor positioning
-    // can be deleted from code as is when all browsers support it
+    // the arrow pointing at the trigger is drawn above or below it depending on where the browser placed the popover
+    // (it gets flipped above when there is no room below), this tells the css which side to draw it on
     // only applies to popovers opened via a [popovertarget] trigger - popovers positioned
     // programmatically (e.g. the @mention popup) have no trigger and manage their own position
-    if(!('anchorName' in document.documentElement.style) && module.settings.trigger){
+    if(window.pos.modules.popover.anchorPositioningWorks() && module.settings.trigger){
+      module.settings.popover.addEventListener('toggle', event => {
+        if(event.newState == 'open'){
+          module.updatePosition();
+          window.addEventListener('scroll', module.updatePositionOnNextFrame, { capture: true, passive: true });
+          window.addEventListener('resize', module.updatePositionOnNextFrame);
+        } else {
+          window.removeEventListener('scroll', module.updatePositionOnNextFrame, { capture: true });
+          window.removeEventListener('resize', module.updatePositionOnNextFrame);
+        }
+      });
+    }
+
+    // polyfill for browsers lacking support for anchor positioning (like Safari on iOS 18)
+    // can be deleted from code as is when all browsers support it
+    // only applies to popovers opened via a [popovertarget] trigger, same as above
+    if(!window.pos.modules.popover.anchorPositioningWorks() && module.settings.trigger){
+      // tells the css to draw the arrow attached to the trigger, as the popover is always placed below it
+      module.settings.container.setAttribute('data-pos-popover-fallback', '');
+
       module.settings.popover.addEventListener('toggle', event => {
         if(event.newState == 'open'){
           module.positionPopoverFallback();
@@ -244,39 +264,111 @@ window.pos.modules.popover = function(container, userSettings = {}){
   };
 
 
+  // purpose:		marks if the browser placed the popover above or below the trigger
+  // output:    data-pos-popover-position="above" or "below" on the container
+  // ------------------------------------------------------------------------
+  module.updatePosition = () => {
+    if(!module.settings.opened && !module.settings.popover.matches(':popover-open')){
+      return;
+    }
+
+    const position = (module.settings.popover.getBoundingClientRect().bottom <= module.settings.trigger.getBoundingClientRect().top) ? 'above' : 'below';
+
+    if(module.settings.container.getAttribute('data-pos-popover-position') !== position){
+      module.settings.container.setAttribute('data-pos-popover-position', position);
+      pos.modules.debug(module.settings.debug, module.settings.id, `Popover placed ${position} the trigger`, module.settings.container);
+    }
+  };
+
+  // purpose:		checks the position once per frame at most, as scroll and resize events fire often
+  //            (two frames later, as right after scrolling the browser can still report the popover where it was,
+  //            and once more when the scrolling stops to be sure)
+  // ------------------------------------------------------------------------
+  let updatePositionFrame;
+  let updatePositionTimeout;
+  module.updatePositionOnNextFrame = () => {
+    cancelAnimationFrame(updatePositionFrame);
+    updatePositionFrame = requestAnimationFrame(() => {
+      updatePositionFrame = requestAnimationFrame(module.updatePosition);
+    });
+
+    clearTimeout(updatePositionTimeout);
+    updatePositionTimeout = setTimeout(module.updatePosition, 150);
+  };
+
+
   // purpose:		positions the popover relative to the trigger element
   // ------------------------------------------------------------------------
   module.positionPopoverFallback = () => {
     pos.modules.debug(module.settings.debug, module.settings.id, 'This browser does not support anchor positioning, setting the position manually', module.settings.container);
 
-    const triggerSize = module.settings.trigger.getBoundingClientRect();
-    triggerSize.offsetBottom = triggerSize.bottom + window.scrollY;
-    const popoverSize = module.settings.popover.getBoundingClientRect();
+    const popover = module.settings.popover;
+    const margin = getComputedStyle(popover);
 
-    module.settings.popover.style.position = 'absolute';
+    // put the popover in the corner and check where it really lands - on mobile Safari the page can be zoomed in
+    // or wider than the screen, so window sizes and scroll offsets don't match the coordinates the popover is placed in;
+    // measuring the difference makes all of that cancel out
+    popover.style.position = 'absolute';
+    popover.style.right = 'auto';
+    popover.style.bottom = 'auto';
+    popover.style.top = '0px';
+    popover.style.left = '0px';
 
-    // position to top
-    module.settings.popover.style.top = triggerSize.offsetBottom + 'px';
+    const origin = popover.getBoundingClientRect();
+    const trigger = module.settings.trigger.getBoundingClientRect();
+    const viewportWidth = document.documentElement.clientWidth;
+    let left;
 
-    // position to right
-    if(triggerSize.left - popoverSize.width > 0){
-      module.settings.popover.style.left = 'auto';
-      module.settings.popover.style.right = window.innerWidth - triggerSize.right + 'px';
+    // align to the right edge of the trigger, growing to the left (same as with anchor positioning)
+    if(trigger.right - origin.width >= 0){
+      left = trigger.right - origin.width;
     }
-    // position to left
-    else if(triggerSize.left + popoverSize.width < window.innerWidth){
-      module.settings.popover.style.right = 'auto';
-      module.settings.popover.style.left = triggerSize.left + 'px';
+    // align to the left edge of the trigger, growing to the right
+    else if(trigger.left + origin.width <= viewportWidth){
+      left = trigger.left;
     }
-    // position to center
+    // center under the trigger
     else {
-      module.settings.popover.style.right = 'auto';
-      module.settings.popover.style.left = triggerSize.left + (triggerSize.width - popoverSize.width) / 2 + 'px';
+      left = trigger.left + (trigger.width - origin.width) / 2;
     }
+
+    // below the trigger, the popover's own margin adds the gap
+    popover.style.top = trigger.bottom - origin.top + parseFloat(margin.marginTop) + 'px';
+    popover.style.left = left - origin.left + parseFloat(margin.marginLeft) + 'px';
   };
 
 
 
   module.init();
 
+};
+
+
+// purpose:   checks if the browser can actually position elements with css anchor positioning
+//            (checking for the css property alone is not enough, some browsers know it without supporting it)
+// output:    true or false, checked once and remembered for the page
+// ************************************************************************
+window.pos.modules.popover.anchorPositioningWorks = function(){
+  if(typeof window.pos.modules.popover.anchorPositioningSupported === 'boolean'){
+    return window.pos.modules.popover.anchorPositioningSupported;
+  }
+
+  let supported = false;
+
+  // anchor-scope is needed as well, it keeps the anchor names of many popovers on one page apart
+  if(window.CSS?.supports?.('position-area: block-end') && CSS.supports('anchor-name: --pos-popover-test') && CSS.supports('anchor-scope: all')){
+    // place an invisible element under another one using anchor positioning and check if it landed there
+    const anchor = document.createElement('div');
+    const anchored = document.createElement('div');
+
+    anchor.style.cssText = 'position: fixed; top: 10px; left: 10px; width: 10px; height: 10px; anchor-name: --pos-popover-test; visibility: hidden; pointer-events: none;';
+    anchored.style.cssText = 'position: fixed; position-anchor: --pos-popover-test; position-area: block-end; width: 10px; height: 10px; visibility: hidden; pointer-events: none;';
+
+    document.body.append(anchor, anchored);
+    supported = Math.round(anchored.getBoundingClientRect().top) === Math.round(anchor.getBoundingClientRect().bottom);
+    anchor.remove();
+    anchored.remove();
+  }
+
+  return window.pos.modules.popover.anchorPositioningSupported = supported;
 };
