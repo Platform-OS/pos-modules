@@ -12,19 +12,32 @@
 
   /* popover position
   ============================================================================ */
+  .pos-popover {
+    /* the anchor names below are unique to each .pos-popover, so many popovers can live on one page */
+    anchor-scope: --pos-popover-trigger, --pos-popover;
+  }
+
   .pos-popover > [popovertarget] {
     position: relative;
     cursor: pointer;
+
+    anchor-name: --pos-popover-trigger;
   }
 
   .pos-popover [popover] {
     min-width: 100px;
     max-width: 600px;
     margin-block-start: 1rem;
+    /* pos-reset unsets the browser's default `fixed`, which made it `absolute`: the fallbacks then
+       checked for room in the whole document instead of the viewport and never kicked in */
+    position: fixed;
+    /* below the trigger, growing towards the inline start; when there is no room in the viewport
+       the browser tries the other side, then above, then both */
     position-area: block-end span-inline-start;
-    position-try-fallbacks: flip-block, flip-inline;
+    position-try-fallbacks: flip-inline, flip-block, flip-block flip-inline;
     overflow: hidden;
     position-anchor: auto;
+    anchor-name: --pos-popover;
 
     border-radius: var(--pos-radius-panel);
     background-color: var(--pos-color-content-background);
@@ -43,6 +56,52 @@
   }
 
 
+  /* the arrow pointing at the trigger
+     drawn on the popover and positioned against the trigger only, so it moves with the popover
+     when the page is scrolled; pos-popover.js tells on which side of the trigger the browser placed
+     the popover (data-pos-popover-position), below is assumed until then
+     (fixed, not absolute, so the popover's overflow: hidden doesn't clip it)
+  ============================================================================ */
+  @supports (anchor-scope: all) {
+    .pos-popover:not([data-pos-popover-fallback]) > [popovertarget] ~ [popover]::before,
+    .pos-popover[data-pos-popover-position="above"] > [popovertarget] ~ [popover]::after {
+      --pos-popover-arrow-width: 16px;
+      --pos-popover-arrow-height: 11px;
+      /* the distance between the trigger and the tip of the arrow */
+      --pos-popover-arrow-offset: 6px;
+
+      width: var(--pos-popover-arrow-width);
+      height: var(--pos-popover-arrow-height);
+      position: fixed;
+      position-anchor: --pos-popover-trigger;
+      position-visibility: anchors-visible;
+      left: calc(anchor(--pos-popover-trigger center) - var(--pos-popover-arrow-width) / 2);
+
+      background-color: var(--pos-color-interactive);
+
+      content: '';
+    }
+
+    /* popover below the trigger, arrow pointing up */
+    .pos-popover:not([data-pos-popover-fallback]) > [popovertarget] ~ [popover]::before {
+      top: calc(anchor(--pos-popover-trigger bottom) + var(--pos-popover-arrow-offset));
+
+      clip-path: polygon(50% 0%, 100% 100%, 0% 100%);
+    }
+
+    /* popover above the trigger, arrow pointing down */
+    .pos-popover[data-pos-popover-position="above"] > [popovertarget] ~ [popover]::before {
+      content: none;
+    }
+
+    .pos-popover[data-pos-popover-position="above"] > [popovertarget] ~ [popover]::after {
+      bottom: calc(anchor(--pos-popover-trigger top) + var(--pos-popover-arrow-offset));
+
+      clip-path: polygon(0% 0%, 100% 0%, 50% 100%);
+    }
+  }
+
+
   /* opened state
   ============================================================================ */
   .pos-popover:has(:popover-open) {
@@ -53,7 +112,9 @@
     color: var(--pos-color-interactive-active);
   }
 
-  .pos-popover:has(:popover-open) > [popovertarget]:after {
+  /* browsers without anchor positioning get the popover always below the trigger (pos-popover.js
+     marks them with data-pos-popover-fallback), so the arrow can stay attached to the trigger */
+  .pos-popover[data-pos-popover-fallback]:has(:popover-open) > [popovertarget]:after {
     width: 16px;
     height: 11px;
     position: absolute;
