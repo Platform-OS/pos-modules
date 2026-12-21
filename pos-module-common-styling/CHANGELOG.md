@@ -2,6 +2,10 @@
 
 All notable changes to this project will be documented in this file. Dates are displayed in UTC.
 
+## v1.44.1
+
+* Fix: the popover's arrow overlapped the popover's edge by 1px - its base now touches the popover (the arrow's tip is `1rem` minus the arrow's height away from the trigger).
+
 ## v1.44.0
 
 * Feature: the popover (`.pos-popover`) moves to where there is room in the viewport - below the trigger by default, flipped to the other side horizontally, above the trigger, or both - and its arrow follows it, pointing at the trigger from above or below. The arrow is drawn on the popover (`::before` pointing up, `::after` pointing down), positioned against the trigger, so it stays in place when the page is scrolled. On screens up to 600px wide the popover is still full width and always below the trigger.
