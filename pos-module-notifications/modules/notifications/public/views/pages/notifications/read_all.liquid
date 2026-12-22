@@ -1,0 +1,26 @@
+---
+slug: notifications/read_all
+method: post
+layout: modules/notifications/application
+---
+{% doc %}
+  Marks every unread notification of the signed-in user read from the
+  inbox (modules/notifications/commands/notifications/mark_all_read), then
+  goes back to it. An invalid CSRF token is refused, a guest is sent to
+  sign in.
+{% enddoc %}
+{% liquid
+  unless context.csrf_request_valid
+    response_status 403
+    echo 'modules/notifications/ui.errors.session' | t
+    break
+  endunless
+
+  function current_profile = 'modules/user/helpers/current_profile'
+  # platformos-check-disable DeprecatedTag
+  include 'modules/user/helpers/can_do_or_unauthorized', requester: current_profile, do: 'notifications.view_own', entity: null, access_callback: null, forbidden_partial: null, anonymous_return_to: '/notifications', redirect_anonymous_to_login: true
+  # platformos-check-enable DeprecatedTag
+
+  function _ = 'modules/notifications/commands/notifications/mark_all_read', user_id: current_profile.user.id
+  redirect_to '/notifications'
+%}

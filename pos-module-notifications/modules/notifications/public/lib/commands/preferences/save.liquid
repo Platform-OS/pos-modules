@@ -1,0 +1,34 @@
+{% doc %}
+  Saves a user's notification choices: per group, per configurable channel
+  (settings.channels without in_app) on or off, merged into the ones saved
+  before. A group without a file, a channel that is not configurable and a
+  channel the group locks on (modules/notifications/helpers/preferences/locks)
+  are refused. Each group's email can also go into the daily digest
+  (digest). Returns the preference `{ id, user_id, channels, digest }` or
+  the invalid object.
+
+  @param {object} object - Usually context.params.notification_preference; one of the two is required:
+    - `channels` (object) - `{ "<group>": { "<channel>": true | false } }`, "true" and "false" accepted
+    - `digest` (object) - `{ "<group>": true | false }`: the group's email in the daily digest
+  @param {object} [preference] - The user's saved choices, from modules/notifications/queries/preferences/find
+  @param {string} user_id - The user, usually current_profile.user.id
+  @param {object} [definitions] - modules/notifications/helpers/definitions; loaded when blank
+
+  @example
+  {% function object = 'modules/notifications/commands/preferences/save', object: context.params.notification_preference, preference: preference, user_id: current_profile.user.id, definitions: null %}
+{% enddoc %}
+{% liquid
+  function object = 'modules/notifications/commands/preferences/save/build', object: object, preference: preference, user_id: user_id, definitions: definitions
+  function object = 'modules/notifications/commands/preferences/save/check', object: object
+  if object.valid
+    if object.id == blank
+      function object = 'modules/core/commands/execute', mutation_name: 'modules/notifications/preferences/create', object: object, selection: 'record'
+    else
+      function object = 'modules/core/commands/execute', mutation_name: 'modules/notifications/preferences/update', object: object, selection: 'record'
+    endif
+  else
+    log object, type: 'ERROR: modules/notifications/commands/preferences/save invalid object'
+  endif
+
+  return object
+%}

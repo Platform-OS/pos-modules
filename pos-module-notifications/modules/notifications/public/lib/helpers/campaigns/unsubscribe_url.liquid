@@ -1,0 +1,44 @@
+{% doc %}
+  The signed one-click unsubscribe link of a campaign email: the page
+  notifications/unsubscribe with the user, the address and an HMAC of both
+  (constant modules/notifications/SIGNING_SECRET). With `verify` it instead
+  returns whether `signature` matches. Without the constant there is no
+  link (null) and no signature matches.
+
+  @param {string} [user_id] - The recipient's user
+  @param {string} email - The recipient's address
+  @param {object} settings - modules/notifications/helpers/settings
+  @param {string} [signature] - A signature to check
+  @param {boolean} [verify] - Check the signature instead of building the link
+
+  @example
+  {% function url = 'modules/notifications/helpers/campaigns/unsubscribe_url', user_id: person.user_id, email: person.email, settings: settings, signature: null, verify: false %}
+{% enddoc %}
+{% liquid
+  assign secret = context.constants['modules/notifications/SIGNING_SECRET']
+  if secret == blank
+    if verify
+      return false
+    endif
+    return null
+  endif
+
+  assign user_id = user_id | append: ''
+  assign email = email | append: '' | downcase
+  assign message = 'unsubscribe|' | append: user_id | append: '|' | append: email
+  assign expected = message | compute_hmac: secret
+
+  if verify
+    if signature == blank
+      return false
+    endif
+    if signature == expected
+      return true
+    endif
+    return false
+  endif
+
+  assign encoded_email = email | url_encode
+  assign url = settings.base_url | append: '/notifications/unsubscribe?u=' | append: user_id | append: '&e=' | append: encoded_email | append: '&s=' | append: expected
+  return url
+%}

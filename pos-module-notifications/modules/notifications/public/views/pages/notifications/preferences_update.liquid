@@ -1,0 +1,41 @@
+---
+slug: notifications/preferences
+method: post
+layout: modules/notifications/application
+---
+{% doc %}
+  Saves the signed-in user's notification choices from the settings page
+  (modules/notifications/commands/preferences/save), then goes back to it
+  with saved "true", or "false" and the errors. Nothing to save (no channel
+  or digest choice given) goes back without saving. An invalid CSRF token
+  is refused, a guest is sent to sign in.
+{% enddoc %}
+{% liquid
+  unless context.csrf_request_valid
+    response_status 403
+    echo 'modules/notifications/ui.errors.session' | t
+    break
+  endunless
+
+  function current_profile = 'modules/user/helpers/current_profile'
+  # platformos-check-disable DeprecatedTag
+  include 'modules/user/helpers/can_do_or_unauthorized', requester: current_profile, do: 'notification_preferences.manage', entity: null, access_callback: null, forbidden_partial: null, anonymous_return_to: '/notifications/preferences', redirect_anonymous_to_login: true
+  # platformos-check-enable DeprecatedTag
+
+  if context.params.notification_preference.channels == blank
+    if context.params.notification_preference.digest == blank
+      redirect_to '/notifications/preferences'
+      break
+    endif
+  endif
+
+  function preference = 'modules/notifications/queries/preferences/find', user_id: current_profile.user.id
+  function saved = 'modules/notifications/commands/preferences/save', object: context.params.notification_preference, preference: preference, user_id: current_profile.user.id
+  if saved.valid == false
+    assign errors = saved.errors.channels | join: '; ' | url_encode
+    assign target = '/notifications/preferences?saved=false&errors=' | append: errors
+    redirect_to target
+    break
+  endif
+  redirect_to '/notifications/preferences?saved=true'
+%}

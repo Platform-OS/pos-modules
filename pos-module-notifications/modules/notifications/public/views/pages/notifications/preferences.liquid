@@ -1,0 +1,29 @@
+---
+slug: notifications/preferences
+layout: modules/notifications/application
+---
+{% doc %}
+  The signed-in user's notification settings (modules/notifications/preferences),
+  with a message after saving (saved "true" or "false"). Every signed-in
+  user (notification_preferences.manage); a guest is sent to sign in.
+{% enddoc %}
+{% liquid
+  function current_profile = 'modules/user/helpers/current_profile'
+  # platformos-check-disable DeprecatedTag
+  include 'modules/user/helpers/can_do_or_unauthorized', requester: current_profile, do: 'notification_preferences.manage', entity: null, access_callback: null, forbidden_partial: null, anonymous_return_to: context.location.href, redirect_anonymous_to_login: true
+  # platformos-check-enable DeprecatedTag
+
+  function definitions = 'modules/notifications/helpers/definitions'
+  function settings = 'modules/notifications/helpers/settings'
+  function preference = 'modules/notifications/queries/preferences/find', user_id: current_profile.user.id
+  function available = 'modules/notifications/helpers/available', user_id: current_profile.user.id, email: current_profile.email
+  function groups = 'modules/notifications/helpers/preferences/settings', roles: current_profile.roles, preference: preference, available: available, definitions: definitions, settings: settings
+
+  assign message = null
+  if context.params.saved == 'true'
+    assign message = 'modules/notifications/ui.preferences.saved' | t
+  elsif context.params.saved == 'false'
+    assign message = 'modules/notifications/ui.preferences.not_saved' | t: errors: context.params.errors
+  endif
+%}
+{% render 'modules/notifications/preferences', groups: groups, message: message %}

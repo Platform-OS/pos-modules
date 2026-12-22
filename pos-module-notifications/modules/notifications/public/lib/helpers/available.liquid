@@ -1,0 +1,26 @@
+{% doc %}
+  Which channels a recipient can get: in_app with an account, email with an
+  email address, push with at least one active push subscription
+  (pos-module-push-notifications). SMS is not available yet.
+
+  @param {string} user_id - The recipient's user id; blank for someone without an account
+  @param {string} email - The recipient's email address
+
+  @example
+  {% function available = 'modules/notifications/helpers/available', user_id: recipient.user_id, email: recipient.email %}
+{% enddoc %}
+{% liquid
+  assign available = { "in_app": false, "email": false, "push": false, "sms": false }
+  if user_id != blank
+    assign available.in_app = true
+    function devices = 'modules/push_notifications/queries/subscriptions/search', user_id: user_id, user_ids: null, active: true, limit: 1, page: 1
+    if devices.total_entries > 0
+      assign available.push = true
+    endif
+  endif
+  if email != blank
+    assign available.email = true
+  endif
+
+  return available
+%}

@@ -1,0 +1,18 @@
+{% doc %}
+  A campaign's batches in order, optionally in one state (pending or done),
+  at most 500: `{ results, total_entries }`; or one batch by id.
+
+  @param {string} [id] - One batch
+  @param {string} [campaign_id] - The campaign
+  @param {string} [batch_state] - pending or done
+
+  @example
+  {% function batches = 'modules/notifications/queries/campaign_batches/search', id: null, campaign_id: campaign.id, batch_state: 'pending' %}
+{% enddoc %}
+{% liquid
+  assign id = id | append: '' | strip | default: null
+  assign campaign_id = campaign_id | append: '' | strip | default: null
+  assign batch_state = batch_state | append: '' | strip | default: null
+  graphql r = 'modules/notifications/campaign_batches/search', id: id, campaign_id: campaign_id, batch_state: batch_state, page: 1, limit: 500
+  return r.records
+%}

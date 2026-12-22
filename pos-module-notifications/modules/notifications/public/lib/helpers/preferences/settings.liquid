@@ -1,0 +1,103 @@
+{% doc %}
+  A user's notification settings, for the preferences page and API: the
+  groups that have triggers and that the user's roles list (a superadmin
+  sees every one), in the groups' `position` order, each
+  `{ group, label, digest, channels: [{ channel, enabled, locked, always_for, always_for_labels, available }] }`
+  for the configurable channels (settings.channels without in_app).
+  enabled is the user's choice, else the group's default, and true when
+  locked (modules/notifications/helpers/preferences/locks). digest is
+  whether the group's email goes into the daily digest: the user's choice,
+  else true when every trigger of the group is low priority
+  (modules/notifications/helpers/preferences/digest_default).
+
+  @param {string[]} roles - The user's roles, current_profile.roles
+  @param {object} [preference] - From modules/notifications/queries/preferences/find
+  @param {object} available - From modules/notifications/helpers/available
+  @param {object} definitions - modules/notifications/helpers/definitions
+  @param {object} settings - modules/notifications/helpers/settings
+
+  @example
+  {% function groups = 'modules/notifications/helpers/preferences/settings', roles: current_profile.roles, preference: preference, available: available, definitions: definitions, settings: settings %}
+{% enddoc %}
+{% liquid
+  function locks = 'modules/notifications/helpers/preferences/locks', definitions: definitions
+
+  # groups with triggers, and the campaigns group, which campaigns use instead
+  assign used_groups = []
+  assign used_groups << settings.campaign_group
+  for pair in definitions.triggers
+    assign used_groups << pair[1].metadata.group
+  endfor
+
+  assign items = []
+  for pair in definitions.groups
+    assign key = pair[0]
+    assign group = pair[1].metadata
+    unless used_groups contains key
+      continue
+    endunless
+
+    assign listed = false
+    if roles contains 'superadmin'
+      assign listed = true
+    else
+      for role in roles
+        if group.roles contains role
+          assign listed = true
+          break
+        endif
+      endfor
+    endif
+    unless listed
+      continue
+    endunless
+
+    assign defaults = settings.group_defaults
+    if group.defaults != blank
+      assign defaults = defaults | hash_merge: group.defaults
+    endif
+    assign choices = preference.channels[key]
+    assign group_channels = []
+    for channel in settings.channels
+      if channel == 'in_app'
+        continue
+      endif
+      assign enabled = defaults[channel] | default: false
+      if choices[channel] == true or choices[channel] == false
+        assign enabled = choices[channel]
+      endif
+      assign lock = locks[key][channel]
+      assign locked = lock.locked | default: false
+      if locked
+        assign enabled = true
+      endif
+      assign always_for = lock.always_for | default: []
+      assign always_for_labels = []
+      for trigger_key in always_for
+        assign trigger_label = definitions.triggers[trigger_key].metadata.label | default: trigger_key
+        assign always_for_labels << trigger_label
+      endfor
+      assign item = { "channel": channel, "enabled": enabled, "locked": locked, "always_for": always_for, "always_for_labels": always_for_labels, "available": available[channel] }
+      assign group_channels << item
+    endfor
+
+    function digest = 'modules/notifications/helpers/preferences/digest_default', group: key, definitions: definitions
+    assign digest_choice = preference.digest[key]
+    if digest_choice == true or digest_choice == false
+      assign digest = digest_choice
+    endif
+
+    assign position = group.position | default: 999
+    assign item = { "group": key, "label": group.label, "position": position, "digest": digest, "channels": group_channels }
+    assign items << item
+  endfor
+
+  assign items = items | sort: 'position'
+  assign groups = []
+  for item in items
+    assign entry = { "group": item.group, "label": item.label, "digest": item.digest, "channels": item.channels }
+    assign groups << entry
+  endfor
+
+  return groups
+%}

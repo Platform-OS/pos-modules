@@ -1,0 +1,123 @@
+{% doc %}
+  Applies SendGrid Event Webhook events to the delivery log. An event with a
+  delivery_id (the custom_args sent with each campaign email) moves that
+  delivery's status forward (delivered, opened, clicked) or to a final one
+  (failed, bounced, unsubscribed, complained); events arrive out of order,
+  so a later status is never replaced by an earlier one. The first open
+  (or click) and the first click are kept in opened_at and clicked_at,
+  whatever the status becomes. A bounce, spam report or unsubscribe also
+  stops campaign email to the address (commands/suppressions/add). An event
+  whose custom_args name another site (an instance sharing the SendGrid
+  account) is ignored. Returns `{ valid, received, updated, suppressed,
+  ignored }`, or `{ valid: false, errors }` when events is not a list.
+
+  @param {object[]} events - The webhook's JSON body: `[{ event, email, reason, timestamp, delivery_id, campaign_id, site }]`
+  @param {object} [settings] - modules/notifications/helpers/settings; loaded when blank
+
+  @example
+  {% function result = 'modules/notifications/commands/sendgrid/events', events: context.params._json, settings: null %}
+{% enddoc %}
+{% liquid
+  assign is_list = events | json | matches: '^\['
+  unless is_list
+    assign result = { "valid": false, "errors": { "events": ["Expected a JSON array of events."] } }
+    log result, type: 'ERROR: modules/notifications/commands/sendgrid/events invalid object'
+    return result
+  endunless
+  if settings == blank
+    function settings = 'modules/notifications/helpers/settings'
+  endif
+
+  assign statuses = { "delivered": "delivered", "open": "opened", "click": "clicked", "bounce": "bounced", "dropped": "failed", "spamreport": "complained", "unsubscribe": "unsubscribed", "group_unsubscribe": "unsubscribed" }
+  assign ranks = { "queued": 0, "sent": 1, "delivered": 2, "opened": 3, "clicked": 4, "failed": 5, "bounced": 5, "unsubscribed": 6, "complained": 7 }
+  assign reasons = { "bounce": "bounce", "spamreport": "complaint", "unsubscribe": "unsubscribe", "group_unsubscribe": "unsubscribe" }
+
+  assign ids = []
+  for event in events
+    assign delivery_id = event.delivery_id | append: ''
+    assign numeric = delivery_id | matches: '^\d+$'
+    if numeric
+      assign ids << delivery_id
+    endif
+  endfor
+  assign ids = ids | uniq
+
+  assign current = {}
+  if ids.size > 0
+    for page in (1..20)
+      function found = 'modules/notifications/queries/deliveries/search', ids: ids, recipient_id: null, recipient_ids: null, email: null, trigger_key: null, campaign_id: null, delivery_status: null, sort_order: null, page: page, limit: 500
+      for delivery in found.results
+        assign current[delivery.id] = delivery
+      endfor
+      unless found.has_next_page
+        break
+      endunless
+    endfor
+  endif
+
+  assign result = { "valid": true, "received": 0, "updated": 0, "suppressed": 0, "ignored": 0 }
+  for event in events
+    assign result.received = result.received | plus: 1
+    if event.site != blank and event.site != settings.base_url
+      assign result.ignored = result.ignored | plus: 1
+      continue
+    endif
+
+    assign delivery_id = event.delivery_id | append: ''
+    assign delivery = current[delivery_id]
+    if delivery != blank
+      assign changed = false
+      assign new_status = delivery.delivery_status
+      assign error = delivery.error
+      assign status = statuses[event.event]
+      if status != blank
+        assign old_rank = ranks[new_status] | default: -1
+        assign new_rank = ranks[status]
+        if new_rank > old_rank
+          assign new_status = status
+          assign error = event.reason | append: '' | truncate: 500 | default: null
+          assign changed = true
+        endif
+      endif
+
+      assign at = 'now' | strftime: '%Y-%m-%dT%H:%M:%SZ', 'UTC'
+      if event.timestamp != blank
+        assign at = event.timestamp | to_time | strftime: '%Y-%m-%dT%H:%M:%SZ', 'UTC'
+      endif
+      assign opened_at = delivery.opened_at | default: null
+      assign clicked_at = delivery.clicked_at | default: null
+      if event.event == 'open' or event.event == 'click'
+        if opened_at == blank
+          assign opened_at = at
+          assign changed = true
+        endif
+      endif
+      if event.event == 'click' and clicked_at == blank
+        assign clicked_at = at
+        assign changed = true
+      endif
+
+      if changed
+        assign changes = { "id": delivery_id, "delivery_status": new_status, "error": error, "opened_at": opened_at, "clicked_at": clicked_at }
+        function _ = 'modules/core/commands/execute', mutation_name: 'modules/notifications/deliveries/update_status', object: changes, selection: 'record'
+        assign delivery.delivery_status = new_status
+        assign delivery.error = error
+        assign delivery.opened_at = opened_at
+        assign delivery.clicked_at = clicked_at
+        assign result.updated = result.updated | plus: 1
+      endif
+    endif
+
+    assign reason = reasons[event.event]
+    if reason != blank and event.email != blank
+      assign campaign_id = event.campaign_id | append: '' | default: null
+      assign suppression = { "email": event.email, "reason": reason, "source": "sendgrid", "campaign_id": campaign_id }
+      function added = 'modules/notifications/commands/suppressions/add', object: suppression
+      if added.valid
+        assign result.suppressed = result.suppressed | plus: 1
+      endif
+    endif
+  endfor
+
+  return result
+%}

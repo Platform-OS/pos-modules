@@ -1,0 +1,20 @@
+{% doc %}
+  A user's notification preferences, `{ id, user_id, channels }` (channels:
+  `{ "<group>": { "<channel>": true | false } }`), or null when the user has
+  not chosen anything.
+
+  @param {string} user_id - The user
+
+  @example
+  {% function preference = 'modules/notifications/queries/preferences/find', user_id: user_id %}
+{% enddoc %}
+{% liquid
+  assign user_id = user_id | append: '' | strip
+  if user_id == blank
+    return null
+  endif
+
+  graphql r = 'modules/notifications/preferences/search', user_id: user_id
+
+  return r.records.results.first
+%}

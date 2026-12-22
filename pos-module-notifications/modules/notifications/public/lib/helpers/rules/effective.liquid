@@ -1,0 +1,53 @@
+{% doc %}
+  The rules a trigger fires with, per channel of settings.channels:
+  `{ "<channel>": { enabled, resolvers, required, customized, rule_id } }`.
+  An admin rule (modules/notifications/notification_rule) replaces the
+  trigger's default_rules for its channel: switched off it names nobody,
+  otherwise its resolvers. The trigger's `required` resolvers always apply
+  and are in `resolvers` too.
+
+  @param {object} trigger - The trigger definition `{ key, path, metadata }`
+  @param {object[]} rows - Its admin rules, from modules/notifications/queries/rules/search
+  @param {string[]} channels - settings.channels
+
+  @example
+  {% function effective = 'modules/notifications/helpers/rules/effective', trigger: trigger, rows: rows, channels: settings.channels %}
+{% enddoc %}
+{% liquid
+  assign none = []
+  assign effective = {}
+  for channel in channels
+    assign required = trigger.metadata.required[channel] | default: none
+    assign row = null
+    for candidate in rows
+      if candidate.channel == channel
+        assign row = candidate
+        break
+      endif
+    endfor
+
+    if row
+      assign enabled = row.enabled
+      assign names = none
+      if enabled
+        assign names = row.resolvers | default: none
+      endif
+      assign customized = true
+      assign rule_id = row.id
+    else
+      assign names = trigger.metadata.default_rules[channel] | default: none
+      assign enabled = false
+      if names.size > 0
+        assign enabled = true
+      endif
+      assign customized = false
+      assign rule_id = null
+    endif
+
+    assign resolvers = names | concat: required | uniq
+    assign entry = { "enabled": enabled, "resolvers": resolvers, "required": required, "customized": customized, "rule_id": rule_id }
+    assign effective[channel] = entry
+  endfor
+
+  return effective
+%}

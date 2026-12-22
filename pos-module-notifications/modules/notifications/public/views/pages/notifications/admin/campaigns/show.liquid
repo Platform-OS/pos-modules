@@ -1,0 +1,63 @@
+---
+slug: notifications/admin/campaigns/:id
+layout: modules/notifications/admin
+---
+{% doc %}
+  The admin's campaign page (modules/notifications/admin/campaign); id new
+  is an empty editor. For a saved draft, who its audience matches is shown
+  from the latest audience run for the same audience and channels, or a
+  new run started in the background (modules/notifications/commands/audience_runs/create);
+  run (an id) shows that run instead. done (saved, duplicated, test_send, schedule,
+  pause, resume, cancel or rerun) shows what the last form did. An unknown
+  id gets 404. Superadmins only (notifications.campaigns); a guest is sent
+  to sign in.
+{% enddoc %}
+{% liquid
+  function current_profile = 'modules/user/helpers/current_profile'
+  # platformos-check-disable DeprecatedTag
+  include 'modules/user/helpers/can_do_or_unauthorized', requester: current_profile, do: 'notifications.campaigns', entity: null, access_callback: null, forbidden_partial: null, anonymous_return_to: context.location.href, redirect_anonymous_to_login: true
+  # platformos-check-enable DeprecatedTag
+
+  assign campaign = null
+  if context.params.id != 'new'
+    function campaign = 'modules/notifications/queries/campaigns/find', id: context.params.id
+    if campaign == blank
+      response_status 404
+      echo 'modules/notifications/ui.admin.campaigns.not_found' | t
+      break
+    endif
+  endif
+
+  assign done = "saved,duplicated,test_send,schedule,pause,resume,cancel,rerun" | split: ','
+  assign message = null
+  if done contains context.params.done
+    assign message_key = 'modules/notifications/ui.admin.campaigns.done.' | append: context.params.done
+    assign message = message_key | t
+  endif
+
+  function settings = 'modules/notifications/helpers/settings'
+  function definitions = 'modules/notifications/helpers/definitions'
+
+  assign run_id = null
+  if context.params.run != blank
+    function run = 'modules/notifications/queries/audience_runs/find', id: context.params.run
+    assign run_id = run.id
+  elsif campaign.campaign_state == 'draft'
+    function runs = 'modules/notifications/queries/audience_runs/search', campaign_id: campaign.id, limit: 1
+    assign latest = runs.results.first
+    assign latest_audience = latest.audience | json
+    assign campaign_audience = campaign.audience | json
+    assign latest_channels = latest.run_channels | json
+    assign campaign_channels = campaign.campaign_channels | json
+    if latest != blank and latest_audience == campaign_audience and latest_channels == campaign_channels
+      assign run_id = latest.id
+    else
+      assign run_object = { "audience": campaign.audience, "channels": campaign.campaign_channels, "campaign_id": campaign.id }
+      function run = 'modules/notifications/commands/audience_runs/create', object: run_object, user_id: current_profile.user.id, definitions: definitions, settings: settings, inline: false
+      assign run_id = run.id
+    endif
+  endif
+
+  function view = 'modules/notifications/helpers/admin/campaign', campaign: campaign, form: null, run_id: run_id, settings: settings, definitions: definitions
+%}
+{% render 'modules/notifications/admin/campaign', view: view, message: message, errors: null, proposal: null %}

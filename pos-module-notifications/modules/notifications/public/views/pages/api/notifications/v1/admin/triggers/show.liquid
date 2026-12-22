@@ -1,0 +1,24 @@
+---
+slug: api/notifications/v1/admin/triggers/:key
+format: json
+layout: ''
+---
+{% doc %}
+  One notification trigger for the admin's trigger screen
+  (modules/notifications/helpers/admin/trigger): variables, recipients,
+  effective rules and coverage, and the texts per locale and channel, under
+  `model`; 404 for an unknown key. Superadmins only (notifications.manage);
+  a guest gets 401, anybody else 403.
+{% enddoc %}
+{% liquid
+  function current_profile = 'modules/user/helpers/current_profile'
+  # platformos-check-disable DeprecatedTag
+  include 'modules/user/helpers/can_do_or_unauthorized', requester: current_profile, do: 'notifications.manage', entity: null, access_callback: null, forbidden_partial: 'modules/notifications/api/forbidden', anonymous_return_to: null, redirect_anonymous_to_login: null
+  # platformos-check-enable DeprecatedTag
+
+  function definitions = 'modules/notifications/helpers/definitions'
+  function settings = 'modules/notifications/helpers/settings'
+  function object = 'modules/notifications/helpers/admin/trigger', key: context.params.key, definitions: definitions, settings: settings
+
+  render 'modules/notifications/api/response', object: object, key: null
+%}

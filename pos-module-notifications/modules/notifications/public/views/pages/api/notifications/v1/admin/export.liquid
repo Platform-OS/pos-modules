@@ -1,0 +1,21 @@
+---
+slug: api/notifications/v1/admin/export
+format: json
+layout: ''
+---
+{% doc %}
+  Every admin template and rule (modules/notifications/commands/transfer/export),
+  as the JSON body itself so it can be saved to a file and imported as it
+  is. Superadmins only (notifications.manage); a guest gets 401, anybody
+  else 403.
+{% enddoc %}
+{% liquid
+  function current_profile = 'modules/user/helpers/current_profile'
+  # platformos-check-disable DeprecatedTag
+  include 'modules/user/helpers/can_do_or_unauthorized', requester: current_profile, do: 'notifications.manage', entity: null, access_callback: null, forbidden_partial: 'modules/notifications/api/forbidden', anonymous_return_to: null, redirect_anonymous_to_login: null
+  # platformos-check-enable DeprecatedTag
+
+  function data = 'modules/notifications/commands/transfer/export'
+
+  echo data | json
+%}

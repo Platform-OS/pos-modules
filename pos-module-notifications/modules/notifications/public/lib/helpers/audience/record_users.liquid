@@ -1,0 +1,58 @@
+{% doc %}
+  The user ids a checked record condition matches now: the table's records
+  matching its filters are read page by page (read-only,
+  modules/notifications/queries/records/search, 1000 a page, at most 200
+  pages), counted per user by its user_property; any keeps every user with
+  one, at_least the users with min_count or more, none every user (the user
+  module's profiles) with none.
+
+  @param {object} condition - From modules/notifications/helpers/audience/check_records
+  @param {object} tables - From modules/notifications/helpers/audience/tables
+
+  @example
+  {% function user_ids = 'modules/notifications/helpers/audience/record_users', condition: condition, tables: tables %}
+{% enddoc %}
+{% liquid
+  assign none = []
+  function properties = 'modules/notifications/helpers/audience/compile', filters: condition.filters, types: tables[condition.table]
+
+  assign counts = {}
+  for page in (1..200)
+    function found = 'modules/notifications/queries/records/search', table: condition.table, properties: properties, user_property: condition.user_property, page: page, limit: 1000
+    for row in found.results
+      assign id = row.user_id | append: '' | strip
+      if id != blank
+        assign counts[id] = counts[id] | plus: 1
+      endif
+    endfor
+    unless found.has_next_page
+      break
+    endunless
+  endfor
+
+  assign user_ids = []
+  if condition.match == 'none'
+    for page in (1..200)
+      function profiles = 'modules/notifications/queries/records/search', table: 'modules/user/profile', properties: none, user_property: 'user_id', page: page, limit: 1000
+      for row in profiles.results
+        assign id = row.user_id | append: '' | strip
+        if id != blank and counts[id] == blank
+          assign user_ids << id
+        endif
+      endfor
+      unless profiles.has_next_page
+        break
+      endunless
+    endfor
+    assign user_ids = user_ids | uniq
+    return user_ids
+  endif
+
+  for pair in counts
+    if condition.match == 'at_least' and pair[1] < condition.min_count
+      continue
+    endif
+    assign user_ids << pair[0]
+  endfor
+  return user_ids
+%}

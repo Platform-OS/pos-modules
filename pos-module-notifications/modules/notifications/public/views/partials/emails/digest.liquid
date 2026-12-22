@@ -1,0 +1,27 @@
+{% doc %}
+  Body of the daily digest email (modules/notifications/commands/digest/send),
+  inside settings.email_layout: a heading and, per notification held for
+  it, its heading (else subject) linked to the notification. Texts from
+  modules/notifications/email.digest in the module's translations.
+
+  @param {object} data - `{ items: [{ subject, heading, url }] }`, oldest first
+{% enddoc %}
+<h1 class="title">{{ 'modules/notifications/email.digest.heading' | t }}</h1>
+
+<p>{{ 'modules/notifications/email.digest.intro' | t }}</p>
+
+<ul>
+  {% for item in data.items %}
+    {% assign label = item.heading | default: item.subject %}
+    <li>
+      {% if item.url != blank %}
+        <a href="{{ item.url }}">{{ label }}</a>
+      {% else %}
+        {{ label }}
+      {% endif %}
+      {% if item.heading != blank and item.subject != blank and item.subject != item.heading %}
+        <br>{{ item.subject }}
+      {% endif %}
+    </li>
+  {% endfor %}
+</ul>

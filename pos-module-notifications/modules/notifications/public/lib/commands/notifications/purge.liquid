@@ -1,0 +1,24 @@
+{% doc %}
+  Deletes the notifications read more than settings.purge_after_days ago
+  (90 by default); unread ones stay. Also deletes campaign audience runs
+  (modules/notifications/notification_audience_run) older than 7 days. Run
+  once a day by the application (e.g. its daily job). Returns `{ count }`,
+  the notifications deleted.
+
+  @example
+  {% function purged = 'modules/notifications/commands/notifications/purge' %}
+{% enddoc %}
+{% liquid
+  function settings = 'modules/notifications/helpers/settings'
+  assign days = settings.purge_after_days | default: 90 | times: -1
+  assign read_before = 'now' | to_time | add_to_time: days, 'days' | date: '%Y-%m-%dT%H:%M:%S%z'
+  assign args = { "read_before": read_before }
+
+  function object = 'modules/core/commands/execute', mutation_name: 'modules/notifications/notifications/purge', object: args, selection: 'records'
+
+  assign created_before = 'now' | to_time | add_to_time: -7, 'days' | date: '%Y-%m-%dT%H:%M:%S%z'
+  assign run_args = { "created_before": created_before }
+  function _ = 'modules/core/commands/execute', mutation_name: 'modules/notifications/audience_runs/purge', object: run_args, selection: 'records'
+
+  return object
+%}

@@ -1,0 +1,45 @@
+---
+slug: api/notifications/v1/admin/campaign_options
+format: json
+layout: ''
+---
+{% doc %}
+  What the campaign editor offers, under `model`: the channels a campaign
+  can use, the audience fields (app/lib/notifications/audience/<key>:
+  `{ key, label, description, operators, values }`), the sender, the
+  default time zone, and whether email can go out (postal_address_set,
+  signing_secret_set, sandbox), and the language model that turns a
+  sentence into an audience (audience_llm: anthropic, openai or null, which
+  hides the feature). Superadmins only (notifications.campaigns);
+  a guest gets 401, anybody else 403.
+{% enddoc %}
+{% liquid
+  function current_profile = 'modules/user/helpers/current_profile'
+  # platformos-check-disable DeprecatedTag
+  include 'modules/user/helpers/can_do_or_unauthorized', requester: current_profile, do: 'notifications.campaigns', entity: null, access_callback: null, forbidden_partial: 'modules/notifications/api/forbidden', anonymous_return_to: null, redirect_anonymous_to_login: null
+  # platformos-check-enable DeprecatedTag
+
+  function definitions = 'modules/notifications/helpers/definitions'
+  function settings = 'modules/notifications/helpers/settings'
+  assign fields = []
+  for pair in definitions.audience
+    assign metadata = pair[1].metadata
+    assign field = { "key": pair[0], "label": metadata.label, "description": metadata.description, "operators": metadata.operators, "values": metadata.values }
+    assign fields << field
+  endfor
+  assign postal_address_set = false
+  if settings.postal_address != blank
+    assign postal_address_set = true
+  endif
+  assign signing_secret_set = false
+  if context.constants['modules/notifications/SIGNING_SECRET'] != blank
+    assign signing_secret_set = true
+  endif
+  assign sandbox = false
+  if settings.sendgrid_sandbox == true
+    assign sandbox = true
+  endif
+
+  assign options = { "channels": settings.campaign_channels, "audience_fields": fields, "from": settings.campaign_from, "time_zone": settings.time_zone, "postal_address_set": postal_address_set, "signing_secret_set": signing_secret_set, "sandbox": sandbox, "audience_llm": settings.audience_llm }
+  render 'modules/notifications/api/response', object: options, key: null
+%}

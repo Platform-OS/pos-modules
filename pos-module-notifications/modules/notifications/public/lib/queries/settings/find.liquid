@@ -1,0 +1,20 @@
+{% doc %}
+  The application's notification settings file,
+  app/lib/notifications/settings.liquid: `{ metadata, path }`, or null when
+  the file does not exist. modules/notifications/helpers/settings merges
+  its metadata, then what its body returns, over the defaults.
+
+  @example
+  {% function app_settings = 'modules/notifications/queries/settings/find' %}
+{% enddoc %}
+{% liquid
+  graphql r = 'modules/notifications/definitions/search', path: 'notifications/settings', page: 1
+  for partial in r.admin_liquid_partials.results
+    if partial.path == 'notifications/settings'
+      assign file = { "metadata": partial.metadata, "path": partial.path }
+      return file
+    endif
+  endfor
+
+  return null
+%}

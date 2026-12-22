@@ -1,0 +1,18 @@
+{% doc %}
+  access_callback for modules/user/helpers/can_do: a push subscription is
+  removed only by its owner.
+
+  @param {object} requester - The current profile, from modules/user/helpers/current_profile
+  @param {object} entity - The subscription, from modules/push_notifications/queries/subscriptions/find
+
+  @example
+  {% function can = 'modules/notifications/helpers/push_subscriptions/can_manage', requester: current_profile, entity: subscription %}
+{% enddoc %}
+{% liquid
+  assign owner_id = entity.user_id | append: ''
+  assign requester_id = requester.user.id | append: ''
+  if owner_id == blank or owner_id != requester_id
+    return false
+  endif
+  return true
+%}

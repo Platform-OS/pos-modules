@@ -1,0 +1,22 @@
+{% doc %}
+  A campaign's audience runs, newest first: `{ results }`.
+
+  @param {string} campaign_id - The campaign
+  @param {number} [limit] - Default 1, at most 20
+
+  @example
+  {% function runs = 'modules/notifications/queries/audience_runs/search', campaign_id: campaign.id, limit: 1 %}
+{% enddoc %}
+{% liquid
+  assign campaign_id = campaign_id | append: '' | strip
+  if campaign_id == blank
+    assign none_found = { "results": [] }
+    return none_found
+  endif
+  assign limit = limit | to_positive_integer: 1
+  if limit > 20
+    assign limit = 20
+  endif
+  graphql r = 'modules/notifications/audience_runs/search', id: null, campaign_id: campaign_id, limit: limit
+  return r.records
+%}

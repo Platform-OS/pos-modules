@@ -1,0 +1,138 @@
+{% doc %}
+  Previews a trigger's text for one channel as an admin edits it: the
+  draft title, body and (email) heading and button label, blank ones
+  falling back to the texts in use (modules/notifications/helpers/texts),
+  rendered with the trigger's sample or stand-ins
+  (modules/notifications/helpers/payload/stand_in), once with every
+  variable filled and once with the optional ones empty. Returns `{ valid,
+  channel, unknown, filled: { title, heading, body, button, text, data },
+  empty: { ... } }`: body is HTML for in_app and email (the whole email
+  body for email, through the module's email partial), text the plain
+  version, data the email partial's data; unknown lists placeholders the
+  trigger does not declare.
+
+  @param {string} trigger_key - The trigger key
+  @param {string} channel - in_app, email, push or sms
+  @param {string} [locale] - Default settings.default_locale
+  @param {string} [title] - The draft title or subject
+  @param {string} [body] - The draft body
+  @param {string} [heading] - The draft email heading
+  @param {string} [button] - The draft email button label
+  @param {object} definitions - modules/notifications/helpers/definitions
+  @param {object} settings - modules/notifications/helpers/settings
+
+  @example
+  {% function preview = 'modules/notifications/helpers/templates/preview', trigger_key: key, channel: 'email', locale: null, title: draft.title, body: draft.body, heading: draft.heading, button: draft.button, definitions: definitions, settings: settings %}
+{% enddoc %}
+{% liquid
+  assign trigger = definitions.triggers[trigger_key]
+  if trigger == blank
+    assign message = 'There is no such notification trigger: ' | append: trigger_key
+    assign errors = {}
+    assign errors["trigger_key"] = [message]
+    assign result = { "valid": false, "errors": errors }
+    return result
+  endif
+  unless settings.channels contains channel
+    assign message = 'Unknown channel: ' | append: channel
+    assign errors = {}
+    assign errors["channel"] = [message]
+    assign result = { "valid": false, "errors": errors }
+    return result
+  endunless
+
+  assign locale = locale | append: '' | strip | default: settings.default_locale
+  function rows = 'modules/notifications/queries/templates/search', trigger_key: trigger_key, channel: null, locale: null
+  function texts = 'modules/notifications/helpers/texts', templates: definitions.templates, key: trigger_key, locale: locale, default_locale: settings.default_locale, admin_templates: rows
+
+  assign builtin = ["recipient.first_name", "recipient.full_name", "recipient.email", "link"]
+  assign variables = trigger.metadata.variables | hash_keys | concat: builtin
+  assign html_variables = []
+  for pair in trigger.metadata.variables
+    assign words = pair[1] | split: ' '
+    if words contains 'html'
+      assign html_variables << pair[0]
+    endif
+  endfor
+
+  assign unknown = []
+  assign result = { "valid": true, "channel": channel }
+  assign variants = ["filled", "empty"]
+  for variant in variants
+    assign empty_optional = false
+    if variant == 'empty'
+      assign empty_optional = true
+    endif
+    function payload = 'modules/notifications/helpers/payload/stand_in', trigger: trigger, empty_optional: empty_optional
+    assign url = payload.url | default: null
+    assign link = url
+    unless link == blank or link contains '://'
+      assign link = settings.base_url | append: url
+    endunless
+    assign recipient_values = { "recipient": { "first_name": "Alex", "full_name": "Alex Example", "email": "alex@example.com" }, "link": link }
+    assign payload = payload | hash_merge: recipient_values
+
+    assign out_title = null
+    assign out_heading = null
+    assign out_body = null
+    assign out_button = null
+    assign out_text = null
+    assign out_data = null
+    case channel
+      when 'in_app'
+        assign draft_title = title | default: texts.in_app.title
+        assign draft_body = body | default: texts.in_app.body
+        function rendered_title = 'modules/notifications/helpers/render', text: draft_title, payload: payload, variables: variables, html_variables: html_variables, format: 'text', allowlist: null
+        function rendered_body = 'modules/notifications/helpers/render', text: draft_body, payload: payload, variables: variables, html_variables: html_variables, format: 'html', allowlist: settings.allowlists.in_app, base_url: settings.base_url
+        function rendered_text = 'modules/notifications/helpers/render', text: draft_body, payload: payload, variables: variables, html_variables: html_variables, format: 'text', allowlist: null
+        assign out_title = rendered_title.output
+        assign out_body = rendered_body.output
+        assign out_text = rendered_text.output
+        assign unknown = unknown | concat: rendered_title.unknown | concat: rendered_body.unknown
+      when 'email'
+        assign draft_title = title | default: texts.email.subject
+        assign draft_heading = heading | default: texts.email.heading
+        assign draft_button = button | default: texts.email.button
+        assign notice = false
+        assign draft_body = body
+        if draft_body == blank
+          assign notice = texts.email.notice
+          assign draft_body = texts.email.body
+        endif
+        function rendered_title = 'modules/notifications/helpers/render', text: draft_title, payload: payload, variables: variables, html_variables: html_variables, format: 'text', allowlist: null
+        function rendered_heading = 'modules/notifications/helpers/render', text: draft_heading, payload: payload, variables: variables, html_variables: html_variables, format: 'text', allowlist: null
+        function rendered_button = 'modules/notifications/helpers/render', text: draft_button, payload: payload, variables: variables, html_variables: html_variables, format: 'text', allowlist: null
+        function rendered_body = 'modules/notifications/helpers/render', text: draft_body, payload: payload, variables: variables, html_variables: html_variables, format: 'html', allowlist: settings.allowlists.email, base_url: settings.base_url
+        function rendered_text = 'modules/notifications/helpers/render', text: draft_body, payload: payload, variables: variables, html_variables: html_variables, format: 'text', allowlist: null
+        assign out_data = { "html": rendered_body.output, "notice": notice, "title": rendered_title.output, "heading": rendered_heading.output, "button": rendered_button.output, "name": "Alex", "url": link }
+        capture email_html
+          render 'modules/notifications/emails/notification', data: out_data
+        endcapture
+        assign out_title = rendered_title.output
+        assign out_heading = rendered_heading.output
+        assign out_button = rendered_button.output
+        assign out_body = email_html | strip
+        assign out_text = rendered_text.output
+        assign unknown = unknown | concat: rendered_title.unknown | concat: rendered_heading.unknown | concat: rendered_button.unknown | concat: rendered_body.unknown
+      when 'push'
+        assign draft_title = title | default: texts.push.title
+        assign draft_body = body | default: texts.push.body
+        function rendered_title = 'modules/notifications/helpers/render', text: draft_title, payload: payload, variables: variables, html_variables: html_variables, format: 'text', allowlist: null
+        function rendered_text = 'modules/notifications/helpers/render', text: draft_body, payload: payload, variables: variables, html_variables: html_variables, format: 'text', allowlist: null
+        assign out_title = rendered_title.output
+        assign out_text = rendered_text.output
+        assign unknown = unknown | concat: rendered_title.unknown | concat: rendered_text.unknown
+      when 'sms'
+        assign draft_body = body | default: texts.sms.body
+        function rendered_text = 'modules/notifications/helpers/render', text: draft_body, payload: payload, variables: variables, html_variables: html_variables, format: 'text', allowlist: null
+        assign out_text = rendered_text.output
+        assign unknown = unknown | concat: rendered_text.unknown
+    endcase
+
+    assign out = { "title": out_title, "heading": out_heading, "body": out_body, "button": out_button, "text": out_text, "data": out_data }
+    assign result[variant] = out
+  endfor
+
+  assign result.unknown = unknown | uniq
+  return result
+%}

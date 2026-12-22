@@ -1,0 +1,25 @@
+{% doc %}
+  Whether a group's email goes into the daily digest when the user has not
+  chosen: when every trigger of the group is low priority (priority p3).
+
+  @param {string} group - The group key
+  @param {object} definitions - modules/notifications/helpers/definitions
+
+  @example
+  {% function digest = 'modules/notifications/helpers/preferences/digest_default', group: group_key, definitions: definitions %}
+{% enddoc %}
+{% liquid
+  assign found = false
+  for pair in definitions.triggers
+    if pair[1].metadata.group != group
+      continue
+    endif
+    assign found = true
+    assign priority = pair[1].metadata.priority | default: 'p2'
+    if priority != 'p3'
+      return false
+    endif
+  endfor
+
+  return found
+%}

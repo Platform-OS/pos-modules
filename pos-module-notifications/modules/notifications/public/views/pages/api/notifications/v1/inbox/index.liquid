@@ -1,0 +1,23 @@
+---
+slug: api/notifications/v1/inbox
+format: json
+layout: ''
+---
+{% doc %}
+  The current user's notifications, newest first
+  (modules/notifications/queries/notifications/search): unread ("true": only
+  unread), page, limit (default 20, at most 100). Every signed-in user
+  (notifications.view_own); a guest gets 401. Responds with `{ results,
+  total_entries, total_pages, has_next_page, has_previous_page }` under
+  `model`.
+{% enddoc %}
+{% liquid
+  function current_profile = 'modules/user/helpers/current_profile'
+  # platformos-check-disable DeprecatedTag
+  include 'modules/user/helpers/can_do_or_unauthorized', requester: current_profile, do: 'notifications.view_own', entity: null, access_callback: null, forbidden_partial: 'modules/notifications/api/forbidden', anonymous_return_to: null, redirect_anonymous_to_login: null
+  # platformos-check-enable DeprecatedTag
+
+  function object = 'modules/notifications/queries/notifications/search', recipient_id: current_profile.user.id, unread: context.params.unread, page: context.params.page, limit: context.params.limit
+
+  render 'modules/notifications/api/response', object: object, key: null
+%}

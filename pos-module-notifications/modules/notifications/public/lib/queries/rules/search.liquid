@@ -1,0 +1,18 @@
+{% doc %}
+  Admin rules (modules/notifications/notification_rule), optionally only of
+  one trigger and channel, oldest first, at most 500.
+
+  @param {string} [trigger_key] - The trigger key
+  @param {string} [channel] - in_app, email, push or sms
+
+  @example
+  {% function rows = 'modules/notifications/queries/rules/search', trigger_key: key, channel: null %}
+{% enddoc %}
+{% liquid
+  assign trigger_key = trigger_key | append: '' | strip | default: null
+  assign channel = channel | append: '' | strip | default: null
+
+  graphql r = 'modules/notifications/rules/search', trigger_key: trigger_key, channel: channel, page: 1, limit: 500
+
+  return r.records.results
+%}

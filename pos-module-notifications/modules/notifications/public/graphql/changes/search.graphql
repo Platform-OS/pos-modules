@@ -1,0 +1,29 @@
+# The change log, newest first, optionally of one trigger; see modules/notifications/queries/changes/search
+query ($trigger_key: String, $page: Int = 1, $limit: Int = 20) {
+  records(
+    page: $page
+    per_page: $limit
+    filter: {
+      table: { value: "modules/notifications/notification_change" }
+      properties: [{ name: "trigger_key", value: $trigger_key }]
+    }
+    sort: [{ created_at: { order: DESC } }, { id: { order: DESC } }]
+  ) {
+    total_entries
+    total_pages
+    has_next_page
+    has_previous_page
+    results {
+      id
+      created_at
+      kind: property(name: "kind")
+      trigger_key: property(name: "trigger_key")
+      channel: property(name: "channel")
+      locale: property(name: "locale")
+      action: property(name: "action")
+      before: property_json(name: "before")
+      after: property_json(name: "after")
+      user_id: property(name: "user_id")
+    }
+  }
+}

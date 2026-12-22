@@ -1,0 +1,128 @@
+{% doc %}
+  Admin texts with test definitions (rolled back): saving refuses a
+  placeholder that is not a variable, sanitizes HTML with the channel's
+  allowlist and lists what it removed and the optional variables without a
+  fallback, keeps an email heading and button label, and unwraps an html
+  variable alone in a paragraph; a saved text replaces the default one
+  when the trigger fires; preview renders stand-ins filled and empty and
+  draws the email heading and button; test send emails the admin; reset
+  deletes the admin's text and every change is logged.
+
+  @param {object} contract - test contract passed in by the modules/tests runner
+{% enddoc %}
+{% liquid
+  echo '=== notification templates ==='
+
+  assign trigger_metadata = { "label": "Test", "group": "test_group", "variables": { "item.id": "required", "item.name": "required", "item.date": "optional", "url": "required" }, "recipients": ["people"], "default_rules": { "in_app": ["people"], "email": ["people"], "push": [] } }
+  assign in_app_title = 'Item #{{ item.id }}'
+  assign in_app_body = 'Body {{ item.name }}'
+  assign templates = { "test_trigger/en": { "key": "test_trigger/en", "metadata": { "in_app": { "title": in_app_title, "body": in_app_body } } } }
+  assign definitions = {
+    "triggers": { "test_trigger": { "key": "test_trigger", "path": "modules/notifications/tests/fixtures/trigger", "metadata": trigger_metadata } },
+    "recipients": { "people": { "key": "people", "path": "modules/notifications/tests/fixtures/people", "metadata": {} } },
+    "groups": {},
+    "templates": templates
+  }
+  function settings = 'modules/notifications/helpers/settings'
+  assign s = 8 | random_string | downcase
+  assign admin_id = 'templates-admin-' | append: s
+
+  transaction
+    # refused: a placeholder that is not a variable
+    assign bad_body = '<p>{{ nope.x }}</p>'
+    assign object = { "trigger_key": "test_trigger", "channel": "email", "locale": "en", "title": "Subject", "body": bad_body }
+    function saved = 'modules/notifications/commands/templates/save', object: object, user_id: admin_id, definitions: definitions, action: null
+    function contract = 'modules/tests/assertions/not_valid_object', contract: contract, field_name: 'unknown_placeholder_refused', object: saved
+    function contract = 'modules/tests/assertions/presence', contract: contract, field_name: 'body', object: saved.errors
+    assign old_body = '<p>Hi {{ recipient.name }}</p>'
+    assign object = { "trigger_key": "test_trigger", "channel": "email", "locale": "en", "title": "Subject", "body": old_body }
+    function saved = 'modules/notifications/commands/templates/save', object: object, user_id: admin_id, definitions: definitions, action: null
+    function contract = 'modules/tests/assertions/not_valid_object', contract: contract, field_name: 'recipient_name_refused', object: saved
+
+    # saved: sanitized, what was removed and the missing fallback listed, heading and button kept
+    assign subject = 'Admin #{{ item.id }}'
+    assign heading = 'Hello {{ item.name }}'
+    assign body = '<p style="color:red">Hi {{ recipient.first_name }}, {{ item.name }} on {{ item.date }} <a href="{{ url }}">open</a></p><script>bad()</script>'
+    assign object = { "trigger_key": "test_trigger", "channel": "email", "locale": "en", "title": subject, "heading": heading, "body": body, "button": "Open item" }
+    function saved = 'modules/notifications/commands/templates/save', object: object, user_id: admin_id, definitions: definitions, action: null
+    function contract = 'modules/tests/assertions/valid_object', contract: contract, field_name: 'saved', object: saved
+    assign expected_body = '<p>Hi {{ recipient.first_name }}, {{ item.name }} on {{ item.date }} <a href="{{ url }}">open</a></p>'
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'stored_sanitized', given: saved.body, expected: expected_body
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'stored_heading', given: saved.heading, expected: heading
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'stored_button', given: saved.button, expected: 'Open item'
+    assign removed = saved.removed.elements | concat: saved.removed.attributes | join: ','
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'removed_listed', given: removed, expected: 'script,style'
+    assign no_fallback = saved.no_fallback | join: ','
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'no_fallback_warned', given: no_fallback, expected: 'item.date'
+
+    # the admin's text is used when the trigger fires; the in-app one stays the default
+    assign person = { "user_id": null, "email": "e2e-templates-person@example.com", "name": "Pat" }
+    assign people = [person]
+    function fired = 'modules/notifications/tests/fixtures/trigger', key: 'test_trigger', item_id: '7', item_name: 'Box', item_date: null, url: '/items/7', people: people, admins: null, skip: false, drop_date: false, actor_user_id: null, definitions: definitions, settings: null
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'admin_subject_used', given: fired.results.first.email.subject, expected: 'Admin #7'
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'own_body_not_notice', given: fired.results.first.email.data.notice, expected: false
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'admin_heading_used', given: fired.results.first.email.data.heading, expected: 'Hello Box'
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'admin_button_used', given: fired.results.first.email.data.button, expected: 'Open item'
+
+    # preview: stand-ins filled and empty
+    function preview = 'modules/notifications/helpers/templates/preview', trigger_key: 'test_trigger', channel: 'in_app', locale: null, title: null, body: null, heading: null, button: null, definitions: definitions, settings: settings
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'preview_default_title', given: preview.filled.title, expected: 'Item #[item.id]'
+    assign draft = 'On {{ item.date | default: "no date" }}'
+    function preview = 'modules/notifications/helpers/templates/preview', trigger_key: 'test_trigger', channel: 'in_app', locale: null, title: draft, body: null, heading: null, button: null, definitions: definitions, settings: settings
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'preview_filled', given: preview.filled.title, expected: 'On [item.date]'
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'preview_empty', given: preview.empty.title, expected: 'On no date'
+
+    # preview of an email: the partial draws the heading and the button around the body
+    function preview = 'modules/notifications/helpers/templates/preview', trigger_key: 'test_trigger', channel: 'email', locale: null, title: null, body: null, heading: null, button: 'Go to {{ item.name }}', definitions: definitions, settings: settings
+    assign drawn_heading = false
+    if preview.filled.body contains '<h1 class="title">Hello [item.name]</h1>'
+      assign drawn_heading = true
+    endif
+    function contract = 'modules/tests/assertions/true', contract: contract, field_name: 'preview_heading_drawn', object: null, value: drawn_heading
+    assign drawn_button = false
+    if preview.filled.body contains 'class="button">Go to [item.name]</a>'
+      assign drawn_button = true
+    endif
+    function contract = 'modules/tests/assertions/true', contract: contract, field_name: 'preview_button_drawn', object: null, value: drawn_button
+
+    # test send to the admin
+    assign admin = { "id": admin_id, "email": "e2e-templates-admin@example.com" }
+    function sent = 'modules/notifications/commands/templates/test_send', trigger_key: 'test_trigger', channel: 'email', locale: null, title: null, body: null, heading: null, button: null, user: admin, definitions: definitions
+    function contract = 'modules/tests/assertions/valid_object', contract: contract, field_name: 'test_sent', object: sent
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'test_subject', given: sent.sent.subject, expected: '[Test] Admin #[item.id]'
+
+    # reset: back to the default, both changes logged
+    function reset = 'modules/notifications/commands/templates/reset', trigger_key: 'test_trigger', channel: 'email', locale: null, user_id: admin_id
+    function contract = 'modules/tests/assertions/valid_object', contract: contract, field_name: 'reset', object: reset
+    function rows = 'modules/notifications/queries/templates/search', trigger_key: 'test_trigger', channel: null, locale: null
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'reset_deleted', given: rows.size, expected: 0
+    function again = 'modules/notifications/commands/templates/reset', trigger_key: 'test_trigger', channel: 'email', locale: null, user_id: admin_id
+    function contract = 'modules/tests/assertions/not_valid_object', contract: contract, field_name: 'nothing_to_reset', object: again
+    function changes = 'modules/notifications/queries/changes/search', trigger_key: 'test_trigger', page: 1, limit: 10
+    assign actions = changes.results | map: 'action' | join: ','
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'changes_logged', given: actions, expected: 'reset,save'
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'change_who', given: changes.results.first.user_id, expected: admin_id
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'change_before', given: changes.results.first.before.title, expected: 'Admin #{{ item.id }}'
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'change_before_heading', given: changes.results.first.before.heading, expected: heading
+
+    # an email text may change only the heading; the other fields keep the default file's
+    assign object = { "trigger_key": "test_trigger", "channel": "email", "locale": "en", "title": null, "body": null, "heading": "Only heading", "button": null }
+    function saved = 'modules/notifications/commands/templates/save', object: object, user_id: admin_id, definitions: definitions, action: null
+    function contract = 'modules/tests/assertions/valid_object', contract: contract, field_name: 'heading_only_saved', object: saved
+    assign object = { "trigger_key": "test_trigger", "channel": "in_app", "locale": "en", "title": null, "body": null, "heading": "Only heading", "button": null }
+    function saved = 'modules/notifications/commands/templates/save', object: object, user_id: admin_id, definitions: definitions, action: null
+    function contract = 'modules/tests/assertions/not_valid_object', contract: contract, field_name: 'in_app_needs_title_or_text', object: saved
+
+    # an html variable the editor put in a paragraph of its own is stored bare
+    assign list_metadata = { "label": "Test", "group": "test_group", "variables": { "item.list_html": "optional html" }, "recipients": ["people"] }
+    assign list_definitions = { "triggers": { "list_trigger": { "key": "list_trigger", "path": "modules/notifications/tests/fixtures/trigger", "metadata": list_metadata } }, "recipients": definitions.recipients, "groups": {}, "templates": {} }
+    assign editor_body = '<p>Intro</p><p>{{ item.list_html }}</p>'
+    assign object = { "trigger_key": "list_trigger", "channel": "in_app", "locale": "en", "title": "Title", "body": editor_body }
+    function saved = 'modules/notifications/commands/templates/save', object: object, user_id: admin_id, definitions: list_definitions, action: null
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'html_variable_unwrapped', given: saved.body, expected: '<p>Intro</p>{{ item.list_html }}'
+    function contract = 'modules/tests/assertions/equal', contract: contract, field_name: 'in_app_has_no_heading', given: saved.heading, expected: null
+    rollback
+  endtransaction
+
+  echo '=== done ==='
+%}

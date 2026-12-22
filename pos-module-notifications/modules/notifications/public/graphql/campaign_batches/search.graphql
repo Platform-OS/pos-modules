@@ -1,0 +1,23 @@
+# A campaign's batches, optionally in one state, in order; see modules/notifications/queries/campaign_batches/search
+query ($id: ID, $campaign_id: String, $batch_state: String, $page: Int = 1, $limit: Int = 500) {
+  records(
+    page: $page
+    per_page: $limit
+    filter: {
+      id: { value: $id }
+      table: { value: "modules/notifications/notification_campaign_batch" }
+      properties: [{ name: "campaign_id", value: $campaign_id }, { name: "batch_state", value: $batch_state }]
+    }
+    sort: [{ properties: { name: "batch_index", order: ASC } }]
+  ) {
+    total_entries
+    results {
+      id
+      campaign_id: property(name: "campaign_id")
+      batch_index: property_int(name: "batch_index")
+      user_ids: property_array(name: "user_ids")
+      recipients: property_json(name: "recipients")
+      batch_state: property(name: "batch_state")
+    }
+  }
+}

@@ -1,0 +1,22 @@
+{% doc %}
+  access_callback for modules/user/helpers/can_do: a notification is read
+  and marked read only by its recipient.
+
+  @param {object} requester - The current profile, from modules/user/helpers/current_profile
+  @param {object} entity - The notification, from modules/notifications/queries/notifications/find
+
+  @example
+  {% function can = 'modules/notifications/helpers/notifications/can_manage', requester: current_profile, entity: notification %}
+{% enddoc %}
+{% liquid
+  if entity == blank or requester.user.id == blank
+    return false
+  endif
+
+  assign user_id = requester.user.id | append: '' | strip
+  if entity.recipient_id == user_id
+    return true
+  endif
+
+  return false
+%}

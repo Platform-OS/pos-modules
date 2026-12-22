@@ -1,0 +1,14 @@
+# Marks every unread notification of a user read, see modules/notifications/commands/notifications/mark_all_read
+mutation ($recipient_id: String!, $read_at: String!) {
+  records: records_update_all(
+    table: "modules/notifications/notification"
+    sync: true
+    filter: {
+      table: { value: "modules/notifications/notification" }
+      properties: [{ name: "recipient_id", value: $recipient_id }, { name: "read_at", exists: false }]
+    }
+    record: { properties: [{ name: "read_at", value: $read_at }] }
+  ) {
+    count
+  }
+}

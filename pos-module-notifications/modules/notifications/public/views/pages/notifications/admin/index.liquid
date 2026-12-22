@@ -1,0 +1,21 @@
+---
+slug: notifications/admin
+layout: modules/notifications/admin
+---
+{% doc %}
+  The admin's notification trigger list (modules/notifications/admin/triggers),
+  optionally searched by name or key (q) and filtered by the channels a
+  trigger is sent by (channels[], all of them). Superadmins only
+  (notifications.manage); a guest is sent to sign in.
+{% enddoc %}
+{% liquid
+  function current_profile = 'modules/user/helpers/current_profile'
+  # platformos-check-disable DeprecatedTag
+  include 'modules/user/helpers/can_do_or_unauthorized', requester: current_profile, do: 'notifications.manage', entity: null, access_callback: null, forbidden_partial: null, anonymous_return_to: context.location.href, redirect_anonymous_to_login: true
+  # platformos-check-enable DeprecatedTag
+
+  function definitions = 'modules/notifications/helpers/definitions'
+  function settings = 'modules/notifications/helpers/settings'
+  function list = 'modules/notifications/helpers/admin/triggers', definitions: definitions, settings: settings
+%}
+{% render 'modules/notifications/admin/triggers', list: list, channels: settings.channels, q: context.params.q, selected: context.params.channels %}

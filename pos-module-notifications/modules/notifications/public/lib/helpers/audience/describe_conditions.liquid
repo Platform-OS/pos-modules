@@ -1,0 +1,66 @@
+{% doc %}
+  Audience conditions as readable sentences, one per condition: a field
+  condition as its label and value labels, a record condition as what the
+  user must have in which table, a group as "All of: ..." or "Any of: ..."
+  with its own conditions (texts from
+  modules/notifications/ui.admin.campaigns.audience_text).
+
+  @param {object[]} conditions - Checked conditions
+  @param {object} definitions - modules/notifications/helpers/definitions
+
+  @example
+  {% function sentences = 'modules/notifications/helpers/audience/describe_conditions', conditions: filter.all, definitions: definitions %}
+{% enddoc %}
+{% liquid
+  assign sentences = []
+  assign list_operators = ["in", "not_in", "includes_any", "includes_all"]
+  assign bare_operators = ["exists", "not_exists"]
+  for condition in conditions
+    if condition.type == 'group'
+      function inner = 'modules/notifications/helpers/audience/describe_conditions', conditions: condition.conditions, definitions: definitions
+      assign items = inner | join: '; '
+      assign group_key = 'modules/notifications/ui.admin.campaigns.audience_text.group_' | append: condition.match
+      assign sentence = group_key | t: items: items
+    elsif condition.type == 'records'
+      assign parts = []
+      for item in condition.filters
+        assign operator_key = 'modules/notifications/ui.admin.campaigns.audience_text.operators.' | append: item.operator
+        assign operator_text = operator_key | t
+        if bare_operators contains item.operator
+          assign part = item.property | append: ' ' | append: operator_text
+        else
+          if list_operators contains item.operator
+            assign shown_value = item.values | join: ', '
+          elsif item.value_kind == 'days_ago'
+            assign shown_value = 'modules/notifications/ui.admin.campaigns.audience_text.days_ago' | t: days: item.value
+          else
+            assign shown_value = item.value
+          endif
+          assign part = item.property | append: ' ' | append: operator_text | append: ' ' | append: shown_value
+        endif
+        assign parts << part
+      endfor
+      assign where = ''
+      if parts.size > 0
+        assign joiner = 'modules/notifications/ui.admin.campaigns.audience_text.and' | t
+        assign joined = parts | join: joiner
+        assign where = 'modules/notifications/ui.admin.campaigns.audience_text.where' | t: filters: joined
+      endif
+      assign match_key = 'modules/notifications/ui.admin.campaigns.audience_text.' | append: condition.match
+      assign sentence = match_key | t: table: condition.table, where: where, link: condition.user_property, count: condition.min_count
+    else
+      assign field = definitions.audience[condition.field]
+      assign label = field.metadata.label | default: condition.field
+      assign value_labels = []
+      for value in condition.value
+        assign option = field.metadata.values | where: 'value', value | first
+        assign value_label = option.label | default: value
+        assign value_labels << value_label
+      endfor
+      assign shown_values = value_labels | join: ', '
+      assign sentence = 'modules/notifications/ui.admin.campaigns.audience_text.field' | t: label: label, values: shown_values
+    endif
+    assign sentences << sentence
+  endfor
+  return sentences
+%}

@@ -1,0 +1,25 @@
+{% doc %}
+  The change log of templates and rules, newest first, optionally of one
+  trigger: `{ results: [{ id, created_at, kind, trigger_key, channel, locale,
+  action, before, after, user_id }], total_entries, total_pages,
+  has_next_page, has_previous_page }`.
+
+  @param {string} [trigger_key] - The trigger key
+  @param {number} [page] - Default 1
+  @param {number} [limit] - Default 20, at most 100
+
+  @example
+  {% function changes = 'modules/notifications/queries/changes/search', trigger_key: null, page: 1, limit: 20 %}
+{% enddoc %}
+{% liquid
+  assign trigger_key = trigger_key | append: '' | strip | default: null
+  assign page = page | to_positive_integer: 1
+  assign limit = limit | to_positive_integer: 20
+  if limit > 100
+    assign limit = 100
+  endif
+
+  graphql r = 'modules/notifications/changes/search', trigger_key: trigger_key, page: page, limit: limit
+
+  return r.records
+%}

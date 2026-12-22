@@ -1,0 +1,89 @@
+{% doc %}
+  The SendGrid email adapter: one Mail Send API request
+  (https://api.sendgrid.com/v3/mail/send, key in the constant
+  modules/notifications/SENDGRID_API_KEY) for up to 1,000 recipients, each
+  a personalization with its own substitutions, headers (List-Unsubscribe
+  and List-Unsubscribe-Post for one-click unsubscribe) and custom_args,
+  which SendGrid's Event Webhook sends back. In sandbox mode SendGrid
+  checks the request and delivers nothing. Returns `{ valid, status,
+  message_id, errors }`; message_id is SendGrid's X-Message-Id. With
+  tracking, SendGrid tracks opens and clicks (it rewrites the links);
+  without it the account's own tracking settings apply.
+
+  @param {object} object - `{ from, from_name, subject, html, text, personalizations: [{ to_email, to_name, substitutions, unsubscribe_url, custom_args }], sandbox, category, tracking }`
+
+  @example
+  {% function sent = 'modules/notifications/commands/email/sendgrid', object: message %}
+{% enddoc %}
+{% liquid
+  assign key = context.constants['modules/notifications/SENDGRID_API_KEY']
+  if key == blank
+    assign result = { "valid": false, "status": null, "message_id": null, "errors": ["The SendGrid API key is not set (constant modules/notifications/SENDGRID_API_KEY)."] }
+    return result
+  endif
+
+  assign personalizations = []
+  for entry in object.personalizations
+    assign to = { "email": entry.to_email, "name": entry.to_name }
+    assign recipients = []
+    assign recipients << to
+    assign unsubscribe = '<' | append: entry.unsubscribe_url | append: '>'
+    assign headers = { "List-Unsubscribe": unsubscribe, "List-Unsubscribe-Post": "List-Unsubscribe=One-Click" }
+    assign personalization = { "to": recipients, "headers": headers }
+    # SendGrid refuses empty substitutions and custom_args (a test send has none)
+    if entry.substitutions != blank
+      assign personalization["substitutions"] = entry.substitutions
+    endif
+    if entry.custom_args != blank
+      assign personalization["custom_args"] = entry.custom_args
+    endif
+    assign personalizations << personalization
+  endfor
+
+  assign sender = { "email": object.from, "name": object.from_name }
+  assign plain = { "type": "text/plain", "value": object.text }
+  assign rich = { "type": "text/html", "value": object.html }
+  assign content = []
+  assign content << plain
+  assign content << rich
+  assign sandbox_mode = { "enable": object.sandbox }
+  assign mail_settings = { "sandbox_mode": sandbox_mode }
+  assign categories = []
+  assign categories << object.category
+  assign message = { "personalizations": personalizations, "from": sender, "subject": object.subject, "content": content, "mail_settings": mail_settings, "categories": categories }
+  if object.tracking == true
+    assign tracking_settings = { "open_tracking": { "enable": true }, "click_tracking": { "enable": true, "enable_text": false } }
+    assign message["tracking_settings"] = tracking_settings
+  endif
+  assign body = message | json
+  assign authorization = 'Bearer ' | append: key
+  assign request_headers = { "Authorization": authorization, "Content-Type": "application/json" }
+
+  graphql r = 'modules/notifications/sendgrid/send', body: body, headers: request_headers
+  if r.errors != blank
+    assign errors = r.errors | map: 'message'
+    assign result = { "valid": false, "status": null, "message_id": null, "errors": errors }
+    log result, type: 'ERROR: modules/notifications/commands/email/sendgrid'
+    return result
+  endif
+
+  assign response = r.api_call.response
+  assign response_headers = response.headers | default: {}
+  assign message_id = response_headers['X-Message-Id'] | default: response_headers['x-message-id'] | default: null
+  # the header's value comes as a list of values
+  assign message_id_json = message_id | json
+  assign is_list = message_id_json | matches: '^\['
+  if is_list
+    assign message_id = message_id | first
+  endif
+  if response.status >= 200 and response.status < 300
+    assign result = { "valid": true, "status": response.status, "message_id": message_id, "errors": [] }
+  else
+    assign response_errors = response.body | append: ''
+    assign errors = []
+    assign errors << response_errors
+    assign result = { "valid": false, "status": response.status, "message_id": null, "errors": errors }
+    log result, type: 'ERROR: modules/notifications/commands/email/sendgrid'
+  endif
+  return result
+%}

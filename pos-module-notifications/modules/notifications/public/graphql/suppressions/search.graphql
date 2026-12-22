@@ -1,0 +1,22 @@
+# Suppressed addresses, optionally only of the given ones, newest first; see modules/notifications/queries/suppressions/search
+query ($emails: [String!], $page: Int = 1, $limit: Int = 500) {
+  records(
+    page: $page
+    per_page: $limit
+    filter: {
+      table: { value: "modules/notifications/notification_suppression" }
+      properties: [{ name: "email", value_in: $emails }]
+    }
+    sort: [{ id: { order: DESC } }]
+  ) {
+    total_entries
+    results {
+      id
+      created_at
+      email: property(name: "email")
+      reason: property(name: "reason")
+      source: property(name: "source")
+      campaign_id: property(name: "campaign_id")
+    }
+  }
+}

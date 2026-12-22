@@ -1,0 +1,30 @@
+---
+slug: api/notifications/v1/admin/campaigns/:id
+format: json
+layout: ''
+---
+{% doc %}
+  One campaign with its delivery totals per status
+  (modules/notifications/helpers/campaigns/totals) and its email funnel
+  (helpers/campaigns/email_funnel) under `model`, an imported list without
+  its rows (helpers/campaigns/without_rows); 404 for an unknown id.
+  Superadmins only (notifications.campaigns); a guest gets 401, anybody
+  else 403.
+{% enddoc %}
+{% liquid
+  function current_profile = 'modules/user/helpers/current_profile'
+  # platformos-check-disable DeprecatedTag
+  include 'modules/user/helpers/can_do_or_unauthorized', requester: current_profile, do: 'notifications.campaigns', entity: null, access_callback: null, forbidden_partial: 'modules/notifications/api/forbidden', anonymous_return_to: null, redirect_anonymous_to_login: null
+  # platformos-check-enable DeprecatedTag
+
+  function campaign = 'modules/notifications/queries/campaigns/find', id: context.params.id
+  if campaign != blank
+    function totals = 'modules/notifications/helpers/campaigns/totals', campaign_id: campaign.id
+    assign campaign.totals = totals
+    function email_funnel = 'modules/notifications/helpers/campaigns/email_funnel', campaign_id: campaign.id, totals: totals
+    assign campaign.email_funnel = email_funnel
+  endif
+
+  function campaign = 'modules/notifications/helpers/campaigns/without_rows', campaign: campaign
+  render 'modules/notifications/api/response', object: campaign, key: null
+%}
