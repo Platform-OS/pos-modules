@@ -9,12 +9,17 @@
   # Security headers. Scripts load only from the desk and the asset CDN; the
   # inline scripts of common-styling and push need 'unsafe-inline'. Styles
   # and images may come from any https origin (host theme, logos, customer
-  # email images in the sandboxed frame).
+  # email images in the sandboxed frame). hCaptcha is let in only on the pages
+  # that show its box (auth/captcha); styles already allow any https origin.
   assign asset_probe = 'modules/support/style/pos-support.css' | asset_url
   assign asset_parts = asset_probe | split: '/'
   assign asset_origin = asset_parts[0] | append: '//' | append: asset_parts[2]
   assign socket_origin = 'wss://' | append: context.location.host
-  assign csp = "default-src 'self'; script-src 'self' 'unsafe-inline' " | append: asset_origin | append: "; style-src 'self' 'unsafe-inline' https:; img-src 'self' data: blob: https:; font-src 'self' data: https:; connect-src 'self' " | append: socket_origin | append: ' ' | append: asset_origin | append: "; frame-src 'self'; worker-src 'self'; manifest-src 'self'; frame-ancestors 'self'; base-uri 'self'; form-action 'self'; object-src 'none'"
+  assign captcha_origins = ''
+  if context.exports.support_captcha.shown
+    assign captcha_origins = ' https://hcaptcha.com https://*.hcaptcha.com'
+  endif
+  assign csp = "default-src 'self'; script-src 'self' 'unsafe-inline' " | append: asset_origin | append: captcha_origins | append: "; style-src 'self' 'unsafe-inline' https:; img-src 'self' data: blob: https:; font-src 'self' data: https:; connect-src 'self' " | append: socket_origin | append: ' ' | append: asset_origin | append: captcha_origins | append: "; frame-src 'self'" | append: captcha_origins | append: "; worker-src 'self'; manifest-src 'self'; frame-ancestors 'self'; base-uri 'self'; form-action 'self'; object-src 'none'"
   assign security_headers = { "Cache-Control": "private, no-store", "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=()", "Referrer-Policy": "strict-origin-when-cross-origin", "X-Content-Type-Options": "nosniff" }
   assign security_headers['Content-Security-Policy'] = csp
   assign security_headers_json = security_headers | json
@@ -90,8 +95,12 @@
     {% render 'modules/support/shell', brand: brand, member: member, profile: current_profile, content: content_for_layout, pathname: context.location.pathname, nav: nav, view: context.params.view %}
     {% if brand.uses_monogram and member.role == 'admin' and member.state == 'active' %}<span class="pos-support-icon-probe" hidden data-support-monogram="support-icon" data-support-monogram-signature="{{ brand.monogram_signature | raw_escape_string }}" data-support-monogram-token="{{ context.authenticity_token }}">{% render 'modules/support/brand_frame', plain: false %}</span>{% endif %}
     {% liquid
+      # a flash is shown once: on the page that sets it or the page a form
+      # redirects to. Keeping it when this page has the same path as the one
+      # that set it (a form posting to its own page's slug) showed it again on
+      # the next page as well.
       function flash = 'modules/core/commands/session/get', key: 'sflash', clear: null
-      if context.location.pathname != flash.from or flash.force_clear
+      if flash.message != blank or context.location.pathname != flash.from or flash.force_clear
         function _ = 'modules/core/commands/session/clear', key: 'sflash'
       endif
       render 'modules/common-styling/toasts', message: flash.message, severity: flash.severity, autohide: flash.autohide, delay: flash.delay
