@@ -93,10 +93,10 @@ For renewals and other charges where the customer is not there to type a card or
 
 ```liquid
 {% liquid
-  assign payment_method_types = ["card"]
+  assign allowed_payment_method_types = ["card"]
   assign metadata = {"host": context.location.host}
   assign setup_intent_data = {"metadata": metadata}
-  assign params = {"mode": "setup", "customer_creation": "always", "payment_method_types": payment_method_types, "setup_intent_data": setup_intent_data, "success_url": success_url, "cancel_url": cancel_url}
+  assign params = {"mode": "setup", "customer_creation": "always", "allowed_payment_method_types": allowed_payment_method_types, "setup_intent_data": setup_intent_data, "success_url": success_url, "cancel_url": cancel_url}
   function session = 'modules/payments_stripe/commands/stripe_checkout/setup_intent', object: params, reference_id: reference_id
   redirect_to session.url, status: 303
 %}
@@ -139,6 +139,8 @@ For renewals and other charges where the customer is not there to type a card or
 ```
 
 The `charge.succeeded` webhook then marks the transaction as succeeded. If you also subscribe to `charge.failed`, a charge the bank wants confirmed may arrive there as failed; it still becomes succeeded once the customer pays.
+
+`allowed_payment_method_types` needs a Stripe account on API version 2026-09-30 or later, where it replaced `payment_method_types`. The module sends no version of its own, so the account's default applies.
 
 Test cards: `4000 0025 0000 3155` needs 3-D Secure when saved and not afterwards, `4000 0027 6000 3184` needs it every time, `4000 0000 0000 0341` can be saved but is declined when charged.
 
