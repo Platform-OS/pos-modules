@@ -1,0 +1,9 @@
+{% liquid
+  assign success_url = 'https://' | append: context.location.host
+  assign metadata = {"saved_card_page": "confirm", "transaction_id": "0"}
+  assign session = {"id": "cs_confirm_expired", "status": "expired", "success_url": success_url, "metadata": metadata}
+  assign data = {"object": session}
+  assign params = {"type": "checkout.session.expired", "data": data}
+  function response = 'modules/payments_stripe/commands/webhooks/session_expired', params: params, host: context.location.host, request_url: success_url
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: response.status, expected: 202, field_name: 'accepted'
+%}

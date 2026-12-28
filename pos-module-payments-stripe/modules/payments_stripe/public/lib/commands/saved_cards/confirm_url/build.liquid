@@ -4,13 +4,14 @@
   # the same page for the same transaction while it is open, so it cannot be paid on two pages
   assign idempotency_key = 'saved-card-confirm-' | append: context.location.host | append: '-' | append: transaction_id
   assign metadata = {"transaction_id": transaction_id, "host": context.location.host}
+  assign session_metadata = {"saved_card_page": "confirm", "transaction_id": transaction_id, "host": context.location.host}
   assign payment_intent_data = {"setup_future_usage": "off_session", "metadata": metadata}
   assign product_data = {"name": object.description}
   assign price_data = {"currency": currency, "unit_amount": transaction.amount_cents, "product_data": product_data}
   assign line_item = {"quantity": 1, "price_data": price_data}
   assign line_items = [line_item]
   assign allowed_payment_method_types = ["card"]
-  assign data = {"mode": "payment", "customer": object.customer_id, "allowed_payment_method_types": allowed_payment_method_types, "line_items": line_items, "payment_intent_data": payment_intent_data, "success_url": object.success_url, "cancel_url": object.cancel_url, "idempotency_key": idempotency_key}
+  assign data = {"mode": "payment", "metadata": session_metadata, "customer": object.customer_id, "allowed_payment_method_types": allowed_payment_method_types, "line_items": line_items, "payment_intent_data": payment_intent_data, "success_url": object.success_url, "cancel_url": object.cancel_url, "idempotency_key": idempotency_key}
 
   if transaction.stripe_account_name != blank
     assign data.stripe_account_name = transaction.stripe_account_name

@@ -3,6 +3,13 @@
   assign requester_id = 'stripe_webhook_request'
   assign response = {"status": 200}
 
+  # an unused saved_cards/confirm_url page: the payment still waits for the customer
+  if params.data.object.metadata.saved_card_page == 'confirm'
+    assign response.status = 202
+    assign response.body = "The transaction still waits for the customer"
+    return response
+  endif
+
   assign gateway_transaction_ids = params.data.object.id | split: '!!'
   assign gateway_transaction_ids << params.data.object.payment_intent
   assign gateway_transaction_ids = gateway_transaction_ids | array_compact
