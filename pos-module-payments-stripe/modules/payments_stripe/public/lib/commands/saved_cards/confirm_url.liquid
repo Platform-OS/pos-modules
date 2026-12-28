@@ -18,7 +18,14 @@
 
   assign _ = object | hash_delete_key: 'valid'
   assign _ = object | hash_delete_key: 'errors'
-  function object = 'modules/payments_stripe/commands/stripe_checkout/create', object: object, transaction: transaction
+  try
+    function object = 'modules/payments_stripe/commands/stripe_checkout/create', object: object, transaction: transaction
+  catch err
+    log err, type: 'ERROR: modules/payments_stripe/commands/saved_cards/confirm_url no answer from Stripe'
+    assign messages = ["Stripe cannot be reached"]
+    assign errors = {"base": messages}
+    assign object = {"valid": false, "errors": errors}
+  endtry
 
   return object
 %}

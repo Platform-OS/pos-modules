@@ -1,0 +1,24 @@
+{% doc %}
+  Asks Stripe for the payment. A request that gets no answer (a timeout, no connection) raises in
+  platformOS; here it comes back as not valid and without errors, which map_outcome reads as unknown.
+
+  @param {object} object - the payment intent's parameters (saved_cards/charge/build)
+  @param {string} transaction_id - what the stored request belongs to
+  @param {string} [to] - another address than Stripe's, for tests
+{% enddoc %}
+{% liquid
+  function data = 'modules/payments_stripe/commands/stripe_payment_intent/create/build', object: object
+  if to != blank
+    assign data.to = to
+  endif
+
+  try
+    function response = 'modules/payments/commands/gateway_requests/send', object: data, name: 'payments_stripe_saved_card_charge', external_id: transaction_id, template: 'modules/payments_stripe/generic'
+    function payment_intent = 'modules/payments_stripe/commands/stripe_payment_intent/create/map_response', object: response
+  catch err
+    log err, type: 'ERROR: modules/payments_stripe/commands/saved_cards/charge no answer from Stripe'
+    assign payment_intent = {"valid": false}
+  endtry
+
+  return payment_intent
+%}

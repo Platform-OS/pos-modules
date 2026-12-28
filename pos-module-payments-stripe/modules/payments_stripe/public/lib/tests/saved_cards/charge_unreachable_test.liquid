@@ -1,0 +1,12 @@
+{% comment %}
+  Stripe cannot be reached: platformOS raises, and the caller must still get an answer.
+{% endcomment %}
+{% liquid
+  assign object = {"amount": 1500, "currency": "usd"}
+  function payment_intent = 'modules/payments_stripe/commands/saved_cards/charge/request', object: object, transaction_id: 'unreachable-test', to: 'https://stripe-unreachable.invalid/v1/payment_intents'
+  function result = 'modules/payments_stripe/commands/saved_cards/charge/map_outcome', payment_intent: payment_intent
+
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: result.outcome, expected: 'unknown', field_name: 'outcome'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: result.valid, expected: false, field_name: 'valid'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: result.payment_status, expected: null, field_name: 'transaction_untouched'
+%}
