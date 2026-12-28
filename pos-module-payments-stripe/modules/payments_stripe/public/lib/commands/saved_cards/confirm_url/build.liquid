@@ -11,7 +11,9 @@
   assign line_item = {"quantity": 1, "price_data": price_data}
   assign line_items = [line_item]
   assign allowed_payment_method_types = ["card"]
-  assign data = {"mode": "payment", "metadata": session_metadata, "customer": object.customer_id, "allowed_payment_method_types": allowed_payment_method_types, "line_items": line_items, "payment_intent_data": payment_intent_data, "success_url": object.success_url, "cancel_url": object.cancel_url, "idempotency_key": idempotency_key}
+  # later charges are in the transaction's currency: no offer to pay this one in the customer's own
+  assign adaptive_pricing = {"enabled": false}
+  assign data = {"mode": "payment", "metadata": session_metadata, "customer": object.customer_id, "allowed_payment_method_types": allowed_payment_method_types, "line_items": line_items, "payment_intent_data": payment_intent_data, "success_url": object.success_url, "cancel_url": object.cancel_url, "idempotency_key": idempotency_key, "adaptive_pricing": adaptive_pricing}
 
   if transaction.stripe_account_name != blank
     assign data.stripe_account_name = transaction.stripe_account_name
