@@ -1,0 +1,24 @@
+{% doc %}
+  A page on Stripe where the customer pays a transaction whose saved-card charge needed them
+  (outcome requires_action), and confirms it with their bank. The webhook then settles the
+  transaction. Not for the outcome processing: that payment is already on its way.
+
+  Returns valid, errors and url.
+
+  @param {object} transaction - the pending transaction
+  @param {object} object - customer_id, description, success_url and cancel_url
+{% enddoc %}
+{% liquid
+  function transaction = 'modules/payments/queries/transactions/find', id: transaction.id
+  function object = 'modules/payments_stripe/commands/saved_cards/confirm_url/build', object: object, transaction: transaction
+  function object = 'modules/payments_stripe/commands/saved_cards/confirm_url/check', object: object, transaction: transaction
+  unless object.valid
+    return object
+  endunless
+
+  assign _ = object | hash_delete_key: 'valid'
+  assign _ = object | hash_delete_key: 'errors'
+  function object = 'modules/payments_stripe/commands/stripe_checkout/create', object: object, transaction: transaction
+
+  return object
+%}

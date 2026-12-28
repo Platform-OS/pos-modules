@@ -85,6 +85,63 @@ slug: success/:transaction_id
 <p>You payed {{ transaction.amount_cents |  pricify_cents }}.</p>
 ```
 
+### Charging a saved card without the customer
+
+For renewals and other charges where the customer is not there to type a card or answer their bank.
+
+1. Save the card on Stripe's page. The `setup_intent.succeeded` webhook stores the customer and the payment method under your `reference_id`.
+
+```liquid
+{% liquid
+  assign payment_method_types = ["card"]
+  assign metadata = {"host": context.location.host}
+  assign setup_intent_data = {"metadata": metadata}
+  assign params = {"mode": "setup", "customer_creation": "always", "payment_method_types": payment_method_types, "setup_intent_data": setup_intent_data, "success_url": success_url, "cancel_url": cancel_url}
+  function session = 'modules/payments_stripe/commands/stripe_checkout/setup_intent', object: params, reference_id: reference_id
+  redirect_to session.url, status: 303
+%}
+```
+
+2. Create a transaction and charge the card.
+
+```liquid
+{% liquid
+  function cards = 'modules/payments_stripe/queries/payment_methods/search', reference_id: reference_id, limit: 1, page: 1
+  assign card = cards.results[0]
+  assign payable_ids = [order_id]
+  assign params = {"gateway": "stripe", "payable_ids": payable_ids, "amount_cents": 1500, "currency": "USD", "payer_id": reference_id}
+  function transaction = 'modules/payments/commands/transactions/create', object: params
+
+  assign input = {"customer_id": card.customer_id, "payment_method_id": card.payment_method_id, "description": "Renewal"}
+  function result = 'modules/payments_stripe/commands/saved_cards/charge', object: input, transaction: transaction
+%}
+```
+
+`result.outcome` says what happened:
+
+| Outcome | Transaction | What to do |
+| --- | --- | --- |
+| `succeeded` | succeeded | Nothing |
+| `processing` | pending | Wait for the webhook |
+| `requires_action` | pending | The bank wants the customer to confirm: send them to `saved_cards/confirm_url` |
+| `declined` | failed | Ask for another card; a new attempt needs a new transaction |
+| `error` | new | Stripe refused the request and charged nothing: fix it and call again |
+| `unknown` | new | No usable answer, the card may have been charged. Call again with the **same** transaction within 24 hours; Stripe answers for the first attempt instead of charging twice. After 24 hours look the payment up in Stripe first |
+
+3. For `requires_action`, send the customer a link to a page of yours that redirects to Stripe:
+
+```liquid
+{% liquid
+  assign input = {"customer_id": customer_id, "description": "Renewal", "success_url": success_url, "cancel_url": cancel_url}
+  function page = 'modules/payments_stripe/commands/saved_cards/confirm_url', object: input, transaction: transaction
+  redirect_to page.url, status: 303
+%}
+```
+
+The `charge.succeeded` webhook then marks the transaction as succeeded. If you also subscribe to `charge.failed`, a charge the bank wants confirmed may arrive there as failed; it still becomes succeeded once the customer pays.
+
+Test cards: `4000 0025 0000 3155` needs 3-D Secure when saved and not afterwards, `4000 0027 6000 3184` needs it every time, `4000 0000 0000 0341` can be saved but is declined when charged.
+
 ## TODO
 
 - [x] run webhook setup `function res = 'modules/payments_stripe/commands/webhook_endpoints/create', stripe_event: 'checkout.session.completed', path: '/webhooks/checkout_session_completed', connect: false, host: context.location.host`, maybe we should put this code into migration so it will fail until you setup correct stripe key?

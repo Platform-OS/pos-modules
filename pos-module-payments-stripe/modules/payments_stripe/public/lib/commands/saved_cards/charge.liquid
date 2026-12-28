@@ -1,0 +1,48 @@
+{% doc %}
+  Charges a card saved earlier, without the customer present (a renewal, for example).
+  One transaction is charged once: a new attempt after a decline needs a new transaction.
+
+  Returns valid, errors, and an outcome:
+    succeeded       - paid; the transaction is succeeded
+    processing      - on its way; the transaction is pending until the webhook settles it
+    requires_action - the bank wants the customer to confirm; the transaction is pending.
+                      Send the customer to saved_cards/confirm_url
+    declined        - not paid; the transaction is failed
+    error           - Stripe refused the request itself, nothing was charged; the transaction stays new
+    unknown         - no usable answer, the card MAY have been charged; the transaction stays new.
+                      Call again with the same transaction within 24 hours: Stripe then answers for the
+                      first attempt instead of charging again. After that Stripe forgets the key, so
+                      look the payment up in Stripe first
+
+  @param {object} transaction - a new transaction (modules/payments/commands/transactions/create)
+  @param {object} object - customer_id and payment_method_id as Stripe names them, optional description
+  @param {string} [requester_id] - who asked, recorded with the status
+{% enddoc %}
+{% liquid
+  assign requester_id = requester_id | default: 'saved_card_charge'
+  function transaction = 'modules/payments/queries/transactions/find', id: transaction.id
+
+  function object = 'modules/payments_stripe/commands/saved_cards/charge/build', object: object, transaction: transaction
+  function object = 'modules/payments_stripe/commands/saved_cards/charge/check', object: object, transaction: transaction
+  unless object.valid
+    assign result = {"valid": false, "outcome": "error", "errors": object.errors}
+    return result
+  endunless
+
+  assign _ = object | hash_delete_key: 'valid'
+  assign _ = object | hash_delete_key: 'errors'
+  function payment_intent = 'modules/payments_stripe/commands/stripe_payment_intent/create', object: object, transaction: transaction
+  function result = 'modules/payments_stripe/commands/saved_cards/charge/map_outcome', payment_intent: payment_intent
+
+  if result.payment_status
+    # the webhook may have settled it while Stripe was answering
+    function transaction = 'modules/payments/queries/transactions/find', id: transaction.id
+    assign input = {"payment_status": result.payment_status, "gateway_transaction_id": result.payment_intent_id}
+    function _ = 'modules/payments/commands/transactions/update_status', object: input, transaction: transaction, requester_id: requester_id
+  else
+    assign entry = {"transaction_id": transaction.id, "outcome": result.outcome, "code": result.code}
+    log entry, type: 'ERROR: modules/payments_stripe/commands/saved_cards/charge'
+  endif
+
+  return result
+%}

@@ -1,0 +1,22 @@
+{% liquid
+  # platformos-check-disable MetadataParamsCheck
+  assign c = { "errors": {}, "valid": true }
+
+  function c = 'modules/core/validations/presence', c: c, object: object, field_name: 'customer'
+  function c = 'modules/core/validations/presence', c: c, object: object, field_name: 'success_url'
+  function c = 'modules/core/validations/presence', c: c, object: object, field_name: 'cancel_url'
+  function c = 'modules/core/validations/presence', c: c, object: object.line_items[0].price_data.product_data, field_name: 'name'
+
+  function pending_status = 'modules/payments/commands/transactions/map_status', payment_status: 'pending'
+  if transaction.c__status != pending_status
+    assign messages = ["is not waiting for the customer"]
+    assign c.errors.transaction = messages
+    assign c.valid = false
+  endif
+
+  assign object.valid = c.valid
+  assign object.errors = c.errors
+
+  return object
+  # platformos-check-enable MetadataParamsCheck
+%}

@@ -1,0 +1,21 @@
+{% liquid
+  assign transaction = {"id": "12", "amount_cents": 1500, "currency": "USD", "stripe_account_name": null}
+  assign input = {"customer_id": "cus_1", "payment_method_id": "pm_1", "description": "Renewal"}
+  function first = 'modules/payments_stripe/commands/saved_cards/charge/build', object: input, transaction: transaction
+  function second = 'modules/payments_stripe/commands/saved_cards/charge/build', object: input, transaction: transaction
+
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: first.amount, expected: 1500, field_name: 'amount'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: first.currency, expected: 'usd', field_name: 'currency'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: first.off_session, expected: true, field_name: 'off_session'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: first.confirm, expected: true, field_name: 'confirm'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: first.metadata.transaction_id, expected: '12', field_name: 'transaction_id'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: second.idempotency_key, expected: first.idempotency_key, field_name: 'same_key_for_same_transaction'
+
+  assign other = {"id": "13", "amount_cents": 1500, "currency": "USD"}
+  function third = 'modules/payments_stripe/commands/saved_cards/charge/build', object: input, transaction: other
+  assign differs = false
+  if third.idempotency_key != first.idempotency_key
+    assign differs = true
+  endif
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: differs, expected: true, field_name: 'other_key_for_other_transaction'
+%}

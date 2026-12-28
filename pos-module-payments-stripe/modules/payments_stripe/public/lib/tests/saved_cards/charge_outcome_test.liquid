@@ -1,0 +1,28 @@
+{% comment %}
+  What each answer from Stripe means for the payment. No request is made.
+{% endcomment %}
+{% liquid
+  assign cases = [
+    {"name": "succeeded", "expected": "succeeded", "payment_intent": {"valid": true, "id": "pi_1", "status": "succeeded"}},
+    {"name": "processing", "expected": "processing", "payment_intent": {"valid": true, "id": "pi_1", "status": "processing"}},
+    {"name": "requires_action", "expected": "requires_action", "payment_intent": {"valid": true, "id": "pi_1", "status": "requires_action"}},
+    {"name": "authentication_required", "expected": "requires_action", "payment_intent": {"valid": false, "errors": {"type": "card_error", "code": "authentication_required", "payment_intent": {"id": "pi_1"}}}},
+    {"name": "card_declined", "expected": "declined", "payment_intent": {"valid": false, "errors": {"type": "card_error", "code": "card_declined", "decline_code": "insufficient_funds", "payment_intent": {"id": "pi_1"}}}},
+    {"name": "refused_request", "expected": "error", "payment_intent": {"valid": false, "errors": {"type": "invalid_request_error", "code": "resource_missing"}}},
+    {"name": "stripe_error", "expected": "unknown", "payment_intent": {"valid": false, "errors": {"type": "api_error"}}},
+    {"name": "key_in_use", "expected": "unknown", "payment_intent": {"valid": false, "errors": {"type": "idempotency_error"}}},
+    {"name": "still_running", "expected": "unknown", "payment_intent": {"valid": false, "errors": {"type": "invalid_request_error", "code": "idempotency_key_in_use"}}},
+    {"name": "no_answer", "expected": "unknown", "payment_intent": {"valid": false}},
+    {"name": "unexpected_status", "expected": "unknown", "payment_intent": {"valid": true, "id": "pi_1", "status": "something_new"}}
+  ]
+
+  for case_data in cases
+    function result = 'modules/payments_stripe/commands/saved_cards/charge/map_outcome', payment_intent: case_data.payment_intent
+    function contract = 'modules/tests/assertions/equal', contract: contract, given: result.outcome, expected: case_data.expected, field_name: case_data.name
+  endfor
+
+  assign declined = cases[4].payment_intent
+  function result = 'modules/payments_stripe/commands/saved_cards/charge/map_outcome', payment_intent: declined
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: result.payment_intent_id, expected: 'pi_1', field_name: 'declined_payment_intent_id'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: result.decline_code, expected: 'insufficient_funds', field_name: 'decline_code'
+%}

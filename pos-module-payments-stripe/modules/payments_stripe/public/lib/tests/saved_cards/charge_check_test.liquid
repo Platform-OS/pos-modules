@@ -1,0 +1,21 @@
+{% comment %}
+  A transaction is charged once: anything but a new one is refused before Stripe is asked.
+{% endcomment %}
+{% liquid
+  assign cases = [
+    {"name": "new", "status": "app.statuses.transactions.new", "customer_id": "cus_1", "payment_method_id": "pm_1", "expected": true},
+    {"name": "succeeded", "status": "app.statuses.transactions.succeeded", "customer_id": "cus_1", "payment_method_id": "pm_1", "expected": false},
+    {"name": "pending", "status": "app.statuses.transactions.pending", "customer_id": "cus_1", "payment_method_id": "pm_1", "expected": false},
+    {"name": "failed", "status": "app.statuses.transactions.failed", "customer_id": "cus_1", "payment_method_id": "pm_1", "expected": false},
+    {"name": "no_customer", "status": "app.statuses.transactions.new", "customer_id": null, "payment_method_id": "pm_1", "expected": false},
+    {"name": "no_card", "status": "app.statuses.transactions.new", "customer_id": "cus_1", "payment_method_id": null, "expected": false}
+  ]
+
+  for case_data in cases
+    assign transaction = {"id": "12", "amount_cents": 1500, "currency": "USD", "c__status": case_data.status}
+    assign input = {"customer_id": case_data.customer_id, "payment_method_id": case_data.payment_method_id}
+    function object = 'modules/payments_stripe/commands/saved_cards/charge/build', object: input, transaction: transaction
+    function checked = 'modules/payments_stripe/commands/saved_cards/charge/check', object: object, transaction: transaction
+    function contract = 'modules/tests/assertions/equal', contract: contract, given: checked.valid, expected: case_data.expected, field_name: case_data.name
+  endfor
+%}
