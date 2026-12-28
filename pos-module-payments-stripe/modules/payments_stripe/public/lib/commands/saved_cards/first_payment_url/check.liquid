@@ -1,0 +1,23 @@
+{% liquid
+  # platformos-check-disable MetadataParamsCheck
+  assign c = { "errors": {}, "valid": true }
+
+  function c = 'modules/core/validations/presence', c: c, object: object, field_name: 'success_url'
+  function c = 'modules/core/validations/presence', c: c, object: object, field_name: 'cancel_url'
+  function c = 'modules/core/validations/presence', c: c, object: object.line_items[0].price_data.product_data, field_name: 'name'
+  # the card is stored under it
+  function c = 'modules/core/validations/presence', c: c, object: transaction, field_name: 'payer_id'
+
+  function new_status = 'modules/payments/commands/transactions/map_status', payment_status: 'new'
+  if transaction.c__status != new_status
+    assign messages = ["was already charged or attempted"]
+    assign c.errors.transaction = messages
+    assign c.valid = false
+  endif
+
+  assign object.valid = c.valid
+  assign object.errors = c.errors
+
+  return object
+  # platformos-check-enable MetadataParamsCheck
+%}

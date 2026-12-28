@@ -1,0 +1,25 @@
+{% liquid
+  assign transaction = {"id": "12", "amount_cents": 1500, "currency": "USD", "payer_id": "payer-1", "c__status": "app.statuses.transactions.new"}
+  assign input = {"description": "First month", "email": "a@example.com", "success_url": "https://example.com/ok", "cancel_url": "https://example.com/no"}
+  function object = 'modules/payments_stripe/commands/saved_cards/first_payment_url/build', object: input, transaction: transaction
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: object.payment_intent_data.setup_future_usage, expected: 'off_session', field_name: 'saves_for_later'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: object.payment_intent_data.metadata.save_card, expected: 'true', field_name: 'save_card'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: object.line_items[0].price_data.unit_amount, expected: 1500, field_name: 'amount'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: object.customer_creation, expected: 'always', field_name: 'creates_customer'
+  function checked = 'modules/payments_stripe/commands/saved_cards/first_payment_url/check', object: object, transaction: transaction
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: checked.valid, expected: true, field_name: 'new_transaction'
+
+  assign input.customer_id = 'cus_1'
+  function object = 'modules/payments_stripe/commands/saved_cards/first_payment_url/build', object: input, transaction: transaction
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: object.customer, expected: 'cus_1', field_name: 'known_customer'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: object.customer_creation, expected: null, field_name: 'creates_no_second_customer'
+
+  assign transaction.c__status = 'app.statuses.transactions.succeeded'
+  function checked = 'modules/payments_stripe/commands/saved_cards/first_payment_url/check', object: object, transaction: transaction
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: checked.valid, expected: false, field_name: 'paid_transaction'
+
+  assign transaction.c__status = 'app.statuses.transactions.new'
+  assign transaction.payer_id = null
+  function checked = 'modules/payments_stripe/commands/saved_cards/first_payment_url/check', object: object, transaction: transaction
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: checked.valid, expected: false, field_name: 'no_payer'
+%}

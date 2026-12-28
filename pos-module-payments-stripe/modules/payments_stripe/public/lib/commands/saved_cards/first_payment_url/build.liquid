@@ -1,0 +1,31 @@
+{% liquid
+  assign currency = transaction.currency | downcase
+  assign transaction_id = transaction.id | append: ''
+  # the same page for the same transaction while it is open, so it cannot be paid on two pages
+  assign idempotency_key = 'saved-card-first-payment-' | append: context.location.host | append: '-' | append: transaction_id
+  assign session_metadata = {"saved_card_page": "first_payment", "transaction_id": transaction_id, "host": context.location.host}
+  # save_card tells the charge.succeeded webhook to store the card
+  assign metadata = {"transaction_id": transaction_id, "host": context.location.host, "save_card": "true"}
+  assign payment_intent_data = {"setup_future_usage": "off_session", "metadata": metadata}
+  assign product_data = {"name": object.description}
+  assign price_data = {"currency": currency, "unit_amount": transaction.amount_cents, "product_data": product_data}
+  assign line_item = {"quantity": 1, "price_data": price_data}
+  assign line_items = [line_item]
+  assign allowed_payment_method_types = ["card"]
+  assign data = {"mode": "payment", "metadata": session_metadata, "allowed_payment_method_types": allowed_payment_method_types, "line_items": line_items, "payment_intent_data": payment_intent_data, "success_url": object.success_url, "cancel_url": object.cancel_url, "idempotency_key": idempotency_key}
+
+  # Stripe takes a customer, or creates one: not both
+  if object.customer_id != blank
+    assign data.customer = object.customer_id
+  else
+    assign data.customer_creation = 'always'
+    if object.email != blank
+      assign data.customer_email = object.email
+    endif
+  endif
+  if transaction.stripe_account_name != blank
+    assign data.stripe_account_name = transaction.stripe_account_name
+  endif
+
+  return data
+%}

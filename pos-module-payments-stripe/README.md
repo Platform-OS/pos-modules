@@ -85,6 +85,26 @@ slug: success/:transaction_id
 <p>You payed {{ transaction.amount_cents |  pricify_cents }}.</p>
 ```
 
+### Taking the first payment and saving the card in one step
+
+The customer pays on Stripe's page, approves once, and the card is saved for later charges.
+
+```liquid
+{% liquid
+  assign payable_ids = [order_id]
+  assign params = {"gateway": "stripe", "payable_ids": payable_ids, "amount_cents": 1500, "currency": "USD", "payer_id": reference_id}
+  function transaction = 'modules/payments/commands/transactions/create', object: params
+
+  assign input = {"description": "First month", "email": email, "success_url": success_url, "cancel_url": cancel_url}
+  function page = 'modules/payments_stripe/commands/saved_cards/first_payment_url', object: input, transaction: transaction
+  redirect_to page.url, status: 303
+%}
+```
+
+The `charge.succeeded` webhook stores the customer and the card under the transaction's `payer_id`, then marks the transaction as succeeded, so a consumer of `payments_transaction_succeeded` finds the card. Reaching `success_url` proves nothing: wait for the transaction. A declined card keeps the page open for another one. A page left unpaid expires after 24 hours, and the transaction becomes expired.
+
+Charge the card later as described next, starting at step 2.
+
 ### Charging a saved card without the customer
 
 For renewals and other charges where the customer is not there to type a card or answer their bank.

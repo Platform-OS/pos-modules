@@ -16,6 +16,10 @@
 
   function transactions = 'modules/payments/queries/transactions/search', gateway_transaction_ids: gateway_transaction_ids, limit: 1, page: 1
   assign transaction = transactions.results[0]
+  # a saved_cards/first_payment_url page names its transaction
+  if transaction == blank and params.data.object.metadata.saved_card_page == 'first_payment'
+    function transaction = 'modules/payments/queries/transactions/find', id: params.data.object.metadata.transaction_id
+  endif
 
   if transaction == blank and params.data.object.success_url contains host
     assign response.status = 500

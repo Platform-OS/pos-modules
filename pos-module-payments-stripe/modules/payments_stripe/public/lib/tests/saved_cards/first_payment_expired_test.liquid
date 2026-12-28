@@ -1,0 +1,14 @@
+{% liquid
+  assign payable_ids = ["first-payment-expired"]
+  assign input = {"gateway": "stripe", "payable_ids": payable_ids, "amount_cents": 1500, "currency": "USD", "payer_id": "first-payment-expired"}
+  function transaction = 'modules/payments/commands/transactions/create', object: input
+  assign success_url = 'https://' | append: context.location.host
+  assign metadata = {"saved_card_page": "first_payment", "transaction_id": transaction.id}
+  assign session = {"id": "cs_first_payment_expired", "status": "expired", "success_url": success_url, "metadata": metadata}
+  assign data = {"object": session}
+  assign params = {"type": "checkout.session.expired", "data": data}
+  function response = 'modules/payments_stripe/commands/webhooks/session_expired', params: params, host: context.location.host, request_url: success_url
+  function after = 'modules/payments/queries/transactions/find', id: transaction.id
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: response.status, expected: 200, field_name: 'accepted'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: after.c__status, expected: 'app.statuses.transactions.expired', field_name: 'expired'
+%}

@@ -1,0 +1,34 @@
+{% doc %}
+  A page on Stripe where the customer pays a transaction and saves the card for later charges, with
+  one approval from their bank. The charge.succeeded webhook stores the customer and the card under
+  the transaction's payer_id, then marks the transaction as succeeded. A page left unpaid expires
+  after 24 hours, and the transaction with it.
+
+  Use a transaction either here or in saved_cards/charge, not in both.
+  Returns valid, errors and url. The same transaction gets the same page while it is open.
+
+  @param {object} transaction - a new transaction with a payer_id
+  @param {object} object - description, success_url, cancel_url, and optionally customer_id
+    (a Stripe customer saved earlier) or email
+{% enddoc %}
+{% liquid
+  function transaction = 'modules/payments/queries/transactions/find', id: transaction.id
+  function object = 'modules/payments_stripe/commands/saved_cards/first_payment_url/build', object: object, transaction: transaction
+  function object = 'modules/payments_stripe/commands/saved_cards/first_payment_url/check', object: object, transaction: transaction
+  unless object.valid
+    return object
+  endunless
+
+  assign _ = object | hash_delete_key: 'valid'
+  assign _ = object | hash_delete_key: 'errors'
+  try
+    function object = 'modules/payments_stripe/commands/stripe_checkout/create', object: object, transaction: transaction
+  catch err
+    log err, type: 'ERROR: modules/payments_stripe/commands/saved_cards/first_payment_url no answer from Stripe'
+    assign messages = ["Stripe cannot be reached"]
+    assign errors = {"base": messages}
+    assign object = {"valid": false, "errors": errors}
+  endtry
+
+  return object
+%}
