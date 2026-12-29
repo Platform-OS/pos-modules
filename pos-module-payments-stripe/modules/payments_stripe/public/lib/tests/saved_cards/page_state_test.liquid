@@ -1,0 +1,18 @@
+{% comment %}
+  What Stripe's answer about an existing page means: give it out again, make another, or neither.
+{% endcomment %}
+{% liquid
+  assign cases = [
+    {"name": "open", "session": {"valid": true, "status": "open", "url": "https://checkout.example.com/1"}, "url": "https://checkout.example.com/1", "another": false},
+    {"name": "expired", "session": {"valid": true, "status": "expired", "url": null}, "url": null, "another": true},
+    {"name": "complete", "session": {"valid": true, "status": "complete", "url": null}, "url": null, "another": false},
+    {"name": "no_answer", "session": {"valid": false}, "url": null, "another": false}
+  ]
+  for case_data in cases
+    function state = 'modules/payments_stripe/commands/saved_cards/page/map_state', session: case_data.session
+    assign field = case_data.name | append: '_url'
+    function contract = 'modules/tests/assertions/equal', contract: contract, given: state.url, expected: case_data.url, field_name: field
+    assign field = case_data.name | append: '_another'
+    function contract = 'modules/tests/assertions/equal', contract: contract, given: state.another, expected: case_data.another, field_name: field
+  endfor
+%}

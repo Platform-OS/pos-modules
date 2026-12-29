@@ -1,0 +1,39 @@
+{% comment %}
+  Which charge.* webhooks settle a transaction, with the endpoint registered on another domain of the
+  instance than the one the transaction was made on.
+{% endcomment %}
+{% liquid
+  assign cases = [
+    {"name": "own_paid", "host": "own", "status": "succeeded", "failure_code": null, "saved_card_charge": "true", "expected": "succeeded"},
+    {"name": "another_instance", "host": "other.example.com", "status": "succeeded", "failure_code": null, "saved_card_charge": "true", "expected": "new"},
+    {"name": "own_declined", "host": "own", "status": "failed", "failure_code": "card_declined", "saved_card_charge": "true", "expected": "failed"},
+    {"name": "bank_asks_for_the_customer", "host": "own", "status": "failed", "failure_code": "authentication_required", "saved_card_charge": "true", "expected": "pending"},
+    {"name": "not_a_saved_card_charge", "host": "own", "status": "failed", "failure_code": "authentication_required", "saved_card_charge": null, "expected": "failed"}
+  ]
+  for case_data in cases
+    assign payable_ids = ["charge-webhook"]
+    assign input = {"gateway": "stripe", "payable_ids": payable_ids, "amount_cents": 1500, "currency": "USD", "payer_id": "charge-webhook"}
+    function transaction = 'modules/payments/commands/transactions/create', object: input
+    assign host = case_data.host
+    if host == 'own'
+      assign host = context.location.host
+    endif
+    assign metadata = {"transaction_id": transaction.id, "host": host, "saved_card_charge": case_data.saved_card_charge}
+    assign charge_id = 'ch_' | append: transaction.id
+    assign charge = {"id": charge_id, "status": case_data.status, "failure_code": case_data.failure_code, "metadata": metadata}
+    assign data = {"object": charge}
+    assign type = 'charge.' | append: case_data.status
+    assign params = {"type": type, "data": data}
+    function _ = 'modules/payments_stripe/commands/webhooks/charge', params: params, host: 'second-domain.example.com', request_url: 'https://example.com'
+    function after = 'modules/payments/queries/transactions/find', id: transaction.id
+    assign expected = 'app.statuses.transactions.' | append: case_data.expected
+    function contract = 'modules/tests/assertions/equal', contract: contract, given: after.c__status, expected: expected, field_name: case_data.name
+
+    if case_data.name == 'bank_asks_for_the_customer'
+      # also when the answer to the charge itself was lost
+      assign input = {"customer_id": "cus_1", "payment_method_id": "pm_1"}
+      function result = 'modules/payments_stripe/commands/saved_cards/charge', object: input, transaction: transaction
+      function contract = 'modules/tests/assertions/equal', contract: contract, given: result.outcome, expected: 'requires_action', field_name: 'told_when_asked_again'
+    endif
+  endfor
+%}

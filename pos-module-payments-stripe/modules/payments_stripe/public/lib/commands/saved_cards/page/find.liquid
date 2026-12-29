@@ -1,0 +1,49 @@
+{% doc %}
+  The page this transaction already has on Stripe, if it can still be paid there, so that it is never
+  paid on two. Otherwise the idempotency key to make one with.
+
+  Returns url, or idempotency_key, or errors.
+
+  @param {object} transaction - the transaction
+  @param {string} idempotency_key - the key of the first page of this kind
+  @param {number} [now] - Unix time, for tests
+  @param {string} [to] - another address than Stripe's, for tests
+{% enddoc %}
+{% liquid
+  assign now = now | default: null
+  if now == null
+    assign now = 'now' | to_time | date: '%s' | plus: 0
+  endif
+  function attempts = 'modules/payments_stripe/commands/saved_cards/attempts', transaction_id: transaction.id, name: 'payments_stripe_checkout_create', key_start: idempotency_key
+
+  assign session_id = null
+  assign running = null
+  for attempt in attempts.list
+    assign age = now | minus: attempt.at
+    if attempt.answer.id and attempt.answer.error == blank
+      assign session_id = attempt.answer.id
+    elsif attempt.answered == false and age < 600
+      # perhaps running right now; the same key gives both the same page. An older one never gave
+      # out its page, so nobody can pay on it
+      assign running = attempt
+    endif
+  endfor
+
+  if session_id
+    function session = 'modules/payments_stripe/commands/saved_cards/page/retrieve', session_id: session_id, transaction: transaction, to: to
+    function state = 'modules/payments_stripe/commands/saved_cards/page/map_state', session: session
+    if state.another == false
+      assign page = {"url": state.url, "id": session_id, "idempotency_key": null, "errors": state.errors}
+      return page
+    endif
+  endif
+
+  if running
+    assign idempotency_key = running.idempotency_key
+  elsif attempts.list.size > 0
+    assign number = attempts.list.size | plus: 1
+    assign idempotency_key = idempotency_key | append: '-' | append: number
+  endif
+  assign page = {"url": null, "id": null, "idempotency_key": idempotency_key, "errors": null}
+  return page
+%}

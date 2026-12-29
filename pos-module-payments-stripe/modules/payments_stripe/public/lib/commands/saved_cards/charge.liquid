@@ -1,0 +1,76 @@
+{% doc %}
+  Charges a card saved earlier, without the customer present (a renewal, for example).
+  One transaction is charged once: a new attempt after a decline needs a new transaction.
+
+  Returns valid, errors, and an outcome:
+    succeeded       - paid; the transaction is succeeded
+    processing      - on its way; the transaction is pending until the webhook settles it
+    requires_action - the bank wants the customer to confirm; the transaction is pending.
+                      Send the customer to saved_cards/confirm_url
+    declined        - not paid; the transaction is failed
+    error           - the request itself was refused, nothing was charged; the transaction stays new.
+                      Correct it and call again with the same transaction
+    unknown         - no usable answer, the card MAY have been charged; the transaction stays new.
+                      Call again with the same transaction: Stripe then answers for the first attempt
+                      instead of charging again. After 23 hours Stripe is not asked any more, as it
+                      forgets the first attempt after 24, and code is too_old_to_repeat: look the
+                      payment up in Stripe
+
+  A transaction that was settled in the meantime, by the webhook for example, is not charged again: the
+  outcome is the one it was settled with.
+
+  @param {object} transaction - a transaction with a payer_id, the reference_id of the card
+    (modules/payments/commands/transactions/create)
+  @param {object} object - customer_id and payment_method_id as Stripe names them, optional description
+  @param {string} [requester_id] - who asked, recorded with the status
+{% enddoc %}
+{% liquid
+  assign requester_id = requester_id | default: 'saved_card_charge'
+  function transaction = 'modules/payments/queries/transactions/find', id: transaction.id
+
+  function settled = 'modules/payments_stripe/commands/saved_cards/charge/settled', transaction: transaction
+  if settled
+    return settled
+  endif
+
+  function object = 'modules/payments_stripe/commands/saved_cards/charge/build', object: object, transaction: transaction
+  function object = 'modules/payments_stripe/commands/saved_cards/charge/check', object: object, transaction: transaction
+  function history = 'modules/payments_stripe/commands/saved_cards/charge/history', transaction: transaction, idempotency_key: object.idempotency_key, now: null
+  unless object.valid
+    assign result = {"valid": false, "outcome": "error", "errors": object.errors}
+    if history.may_have_charged
+      # this call charged nothing, but the one before may have
+      assign result.outcome = 'unknown'
+    endif
+    return result
+  endunless
+
+  assign _ = object | hash_delete_key: 'valid'
+  assign _ = object | hash_delete_key: 'errors'
+  if history.too_old
+    assign result = {"valid": false, "outcome": "unknown", "code": "too_old_to_repeat", "message": "Stripe may have forgotten the first attempt: look the payment up"}
+    assign entry = {"transaction_id": transaction.id, "outcome": result.outcome, "code": result.code}
+    log entry, type: 'ERROR: modules/payments_stripe/commands/saved_cards/charge'
+    return result
+  endif
+  assign object.idempotency_key = history.idempotency_key
+
+  function payment_intent = 'modules/payments_stripe/commands/saved_cards/charge/request', object: object, transaction_id: transaction.id, to: null
+  function result = 'modules/payments_stripe/commands/saved_cards/charge/map_outcome', payment_intent: payment_intent
+  if result.outcome == 'error' and history.may_have_charged
+    # this request charged nothing, but the one before may have
+    assign result.outcome = 'unknown'
+  endif
+
+  if result.payment_status
+    # the webhook may have settled it while Stripe was answering
+    function transaction = 'modules/payments/queries/transactions/find', id: transaction.id
+    assign input = {"payment_status": result.payment_status, "gateway_transaction_id": result.payment_intent_id}
+    function _ = 'modules/payments/commands/transactions/update_status', object: input, transaction: transaction, requester_id: requester_id
+  else
+    assign entry = {"transaction_id": transaction.id, "outcome": result.outcome, "code": result.code}
+    log entry, type: 'ERROR: modules/payments_stripe/commands/saved_cards/charge'
+  endif
+
+  return result
+%}

@@ -1,0 +1,48 @@
+{% doc %}
+  What Stripe's answer to a payment intent means for the payment.
+  payment_status is what the transaction becomes, null when it must stay as it is.
+
+  @param {object} payment_intent - the result of stripe_payment_intent/create
+{% enddoc %}
+{% liquid
+  assign error = payment_intent.errors
+  assign outcome = 'unknown'
+  assign payment_status = null
+
+  if error
+    if error.type == 'card_error' and error.code == 'authentication_required'
+      assign outcome = 'requires_action'
+      assign payment_status = 'pending'
+    elsif error.type == 'card_error'
+      assign outcome = 'declined'
+      assign payment_status = 'failed'
+    elsif error.code == 'idempotency_key_in_use' or error.code == 'lock_timeout'
+      # the first attempt is still running, whatever its answer will be
+      assign outcome = 'unknown'
+    elsif error.type == 'invalid_request_error'
+      assign outcome = 'error'
+    endif
+  elsif payment_intent.valid
+    case payment_intent.status
+    when 'succeeded'
+      assign outcome = 'succeeded'
+      assign payment_status = 'succeeded'
+    when 'processing'
+      assign outcome = 'processing'
+      assign payment_status = 'pending'
+    when 'requires_action'
+      assign outcome = 'requires_action'
+      assign payment_status = 'pending'
+    endcase
+  endif
+
+  assign valid = false
+  if outcome == 'succeeded' or outcome == 'processing'
+    assign valid = true
+  endif
+  assign payment_intent_id = payment_intent.id | default: error.payment_intent.id
+  # the client_secret stays out: whoever holds it can confirm the payment
+  assign result = {"valid": valid, "outcome": outcome, "payment_status": payment_status, "payment_intent_id": payment_intent_id, "code": error.code, "decline_code": error.decline_code, "message": error.message}
+
+  return result
+%}

@@ -1,0 +1,58 @@
+{% doc %}
+  The outcome of a charge whose transaction is no longer new, without asking Stripe. Null when it is
+  still new.
+
+  @param {object} transaction - the transaction
+{% enddoc %}
+{% liquid
+  assign outcome = null
+  assign valid = false
+  assign answer = {}
+
+  case transaction.c__status
+  when 'app.statuses.transactions.succeeded'
+    assign outcome = 'succeeded'
+    assign valid = true
+  when 'app.statuses.transactions.pending', 'app.statuses.transactions.failed'
+    function history = 'modules/payments_stripe/commands/saved_cards/charge/history', transaction: transaction, idempotency_key: null, now: null
+    assign answer = history.answer | default: answer
+    assign stopped = false
+    if history.outcome == 'requires_action'
+      assign stopped = true
+    else
+      # the answer may have been lost, and only the webhook come
+      assign external_id = transaction.id | append: ''
+      function events = 'modules/payments/queries/gateway_requests/search', external_id: external_id, name: 'charge.failed', limit: 20, page: 1, id: null, gateway: null, gateway_object_id: null, gateway_object_ids: null, response_status: null, api_call_name: null, stripe_account_name: null
+      for event in events.results
+        assign charge = event.request_data | parse_json
+        if charge.metadata.saved_card_charge == 'true' and charge.failure_code == 'authentication_required'
+          assign stopped = true
+        endif
+      endfor
+    endif
+
+    if stopped
+      # also when it failed since: a card was declined on the page, which takes another one
+      assign outcome = 'requires_action'
+    elsif transaction.c__status == 'app.statuses.transactions.pending'
+      assign outcome = 'processing'
+      assign valid = true
+    else
+      assign outcome = 'declined'
+    endif
+  when 'app.statuses.transactions.expired'
+    assign outcome = 'declined'
+  endcase
+
+  if outcome == null
+    return null
+  endif
+
+  assign result = {"valid": valid, "outcome": outcome, "payment_status": null, "payment_intent_id": answer.payment_intent_id, "code": null, "decline_code": null, "message": null}
+  if valid == false
+    assign result.code = answer.code
+    assign result.decline_code = answer.decline_code
+    assign result.message = answer.message
+  endif
+  return result
+%}

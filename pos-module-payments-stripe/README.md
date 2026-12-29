@@ -13,6 +13,8 @@ Setup `stripe_sk_key` variable with your stripe secret key:
 
 Setup webhooks by running `function res = 'modules/payments_stripe/commands/setup'`
 
+An endpoint made by an earlier version does not receive `charge.failed`, without which a payment that fails after `processing` stays pending. Add the event to the endpoint in Stripe's Dashboard. With it, a card declined on a Checkout page makes the transaction failed while the page is still open; it becomes succeeded if the customer pays with another card there.
+
 ## Examples
 
 ### Stripe test card
@@ -84,6 +86,73 @@ slug: success/:transaction_id
 <h1>Your payment (#{{ transaction.id }}) was successful</h1>
 <p>You payed {{ transaction.amount_cents |  pricify_cents }}.</p>
 ```
+
+### Charging a saved card without the customer
+
+For renewals and other charges where the customer is not there to type a card or answer their bank.
+
+1. Save the card on Stripe's page. The `setup_intent.succeeded` webhook stores the customer and the payment method under your `reference_id`.
+
+```liquid
+{% liquid
+  assign allowed_payment_method_types = ["card"]
+  assign metadata = {"host": context.location.host}
+  assign setup_intent_data = {"metadata": metadata}
+  assign params = {"mode": "setup", "customer_creation": "always", "allowed_payment_method_types": allowed_payment_method_types, "setup_intent_data": setup_intent_data, "success_url": success_url, "cancel_url": cancel_url}
+  function session = 'modules/payments_stripe/commands/stripe_checkout/setup_intent', object: params, reference_id: reference_id
+  redirect_to session.url, status: 303
+%}
+```
+
+2. Create a transaction and charge the card.
+
+```liquid
+{% liquid
+  # a search by a blank reference_id finds everybody's cards
+  if reference_id == blank
+    return null
+  endif
+  function cards = 'modules/payments_stripe/queries/payment_methods/search', reference_id: reference_id, limit: 1, page: 1
+  assign card = cards.results[0]
+  assign payable_ids = [order_id]
+  assign params = {"gateway": "stripe", "payable_ids": payable_ids, "amount_cents": 1500, "currency": "USD", "payer_id": reference_id}
+  function transaction = 'modules/payments/commands/transactions/create', object: params
+
+  assign input = {"customer_id": card.customer_id, "payment_method_id": card.payment_method_id, "description": "Renewal"}
+  function result = 'modules/payments_stripe/commands/saved_cards/charge', object: input, transaction: transaction
+%}
+```
+
+The transaction needs a `payer_id`. A card stored under another `reference_id` is refused.
+
+`result.outcome` says what happened:
+
+| Outcome | Transaction | What to do |
+| --- | --- | --- |
+| `succeeded` | succeeded | Nothing |
+| `processing` | pending | Wait for the webhook |
+| `requires_action` | pending | The bank wants the customer to confirm: send them to `saved_cards/confirm_url` |
+| `declined` | failed | Ask for another card; a new attempt needs a new transaction |
+| `error` | new | The request was refused and nothing was charged: fix it and call again with the same transaction |
+| `unknown` | new | No usable answer, the card may have been charged. Call again with the **same** transaction and the same parameters; Stripe answers for the first attempt instead of charging twice. After 23 hours it is not sent again, as Stripe may have forgotten the first attempt, and `result.code` is `too_old_to_repeat`: look the payment up in Stripe |
+
+Calling again after the transaction was settled, by the webhook for example, charges nothing and gives the outcome it was settled with.
+
+3. For `requires_action`, send the customer a link to a page of yours that redirects to Stripe:
+
+```liquid
+{% liquid
+  assign input = {"customer_id": customer_id, "description": "Renewal", "success_url": success_url, "cancel_url": cancel_url}
+  function page = 'modules/payments_stripe/commands/saved_cards/confirm_url', object: input, transaction: transaction
+  redirect_to page.url, status: 303
+%}
+```
+
+The `charge.succeeded` webhook then marks the transaction as succeeded. Asking for the page again gives the same one while it is open, with the urls it was made with, and a new one after it expired. A card declined on the page makes the transaction failed, but the customer can pay with another card there, and `confirm_url` still gives the page.
+
+`allowed_payment_method_types` is used because Stripe refuses `payment_method_types` since API version `2026-09-30.endive`. Older versions take it too (tried back to `2024-06-20`), so the account's default version does not matter.
+
+Test cards: `4000 0025 0000 3155` needs 3-D Secure when saved and not afterwards, `4000 0027 6000 3184` needs it every time, `4000 0000 0000 0341` can be saved but is declined when charged.
 
 ## TODO
 

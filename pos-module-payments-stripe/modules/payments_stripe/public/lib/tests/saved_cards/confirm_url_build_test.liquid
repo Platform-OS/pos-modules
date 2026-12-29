@@ -1,0 +1,31 @@
+{% liquid
+  assign transaction = {"id": "12", "amount_cents": 1500, "currency": "USD", "c__status": "app.statuses.transactions.pending", "origin_domain": "first-domain.example.com"}
+  assign input = {"customer_id": "cus_1", "description": "Renewal", "success_url": "https://example.com/ok", "cancel_url": "https://example.com/no"}
+  function object = 'modules/payments_stripe/commands/saved_cards/confirm_url/build', object: input, transaction: transaction
+
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: object.mode, expected: 'payment', field_name: 'mode'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: object.customer, expected: 'cus_1', field_name: 'customer'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: object.line_items[0].price_data.unit_amount, expected: 1500, field_name: 'amount'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: object.payment_intent_data.metadata.transaction_id, expected: '12', field_name: 'transaction_id'
+
+  # payment_method_types is refused by Stripe since API version 2026-09-30
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: object.allowed_payment_method_types[0], expected: 'card', field_name: 'card_only'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: object.payment_method_types, expected: null, field_name: 'no_removed_parameter'
+
+  # not the domain of this request: the customer may come back on another one
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: object.idempotency_key, expected: 'saved-card-confirm-first-domain.example.com-12', field_name: 'key_from_the_transaction'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: object.payment_intent_data.metadata.host, expected: 'first-domain.example.com', field_name: 'host_from_the_transaction'
+
+  assign cases = [
+    {"name": "stopped", "status": "pending", "outcome": "requires_action", "expected": true},
+    {"name": "declined_on_the_page", "status": "failed", "outcome": "requires_action", "expected": true},
+    {"name": "processing", "status": "pending", "outcome": "processing", "expected": false},
+    {"name": "declined", "status": "failed", "outcome": "declined", "expected": false},
+    {"name": "paid", "status": "succeeded", "outcome": "succeeded", "expected": false},
+    {"name": "not_charged_yet", "status": "new", "outcome": null, "expected": false}
+  ]
+  for case_data in cases
+    function checked = 'modules/payments_stripe/commands/saved_cards/confirm_url/check', object: object, transaction: transaction, outcome: case_data.outcome
+    function contract = 'modules/tests/assertions/equal', contract: contract, given: checked.valid, expected: case_data.expected, field_name: case_data.name
+  endfor
+%}
