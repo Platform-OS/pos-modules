@@ -1,0 +1,23 @@
+{% doc %}
+  What can be done with a page made before: give its url out again, make another, or neither.
+
+  @param {object} session - the Checkout session as Stripe has it now, valid: false without an answer
+{% enddoc %}
+{% liquid
+  assign state = {"url": null, "another": false, "errors": null}
+  assign messages = []
+
+  if session.valid and session.status == 'open'
+    assign state.url = session.url
+  elsif session.valid and session.status == 'expired'
+    assign state.another = true
+  elsif session.valid and session.status == 'complete'
+    assign messages << 'was already paid, or is being processed'
+    assign state.errors = {"transaction": messages}
+  else
+    assign messages << 'Stripe cannot be reached'
+    assign state.errors = {"base": messages}
+  endif
+
+  return state
+%}

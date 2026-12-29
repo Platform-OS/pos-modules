@@ -1,0 +1,51 @@
+{% comment %}
+  A charge asked for again after it was settled answers with what happened, never with "error", which
+  means that nothing was charged. Stripe is not asked.
+{% endcomment %}
+{% liquid
+  assign stopped = '{"error": {"type": "card_error", "code": "authentication_required", "payment_intent": {"id": "pi_1"}}}'
+  assign processing = '{"id": "pi_1", "status": "processing"}'
+  assign cases = [
+    {"name": "succeeded", "status": "succeeded", "answer": null, "expected": "succeeded", "valid": true},
+    {"name": "processing", "status": "pending", "answer": "processing", "expected": "processing", "valid": true},
+    {"name": "requires_action", "status": "pending", "answer": "stopped", "expected": "requires_action", "valid": false},
+    {"name": "declined", "status": "failed", "answer": null, "expected": "declined", "valid": false},
+    {"name": "declined_on_the_page", "status": "failed", "answer": "stopped", "expected": "requires_action", "valid": false},
+    {"name": "expired", "status": "expired", "answer": null, "expected": "declined", "valid": false}
+  ]
+
+  for case_data in cases
+    assign payable_ids = ["charge-settled"]
+    assign input = {"gateway": "stripe", "payable_ids": payable_ids, "amount_cents": 1500, "currency": "USD", "payer_id": "charge-settled"}
+    function transaction = 'modules/payments/commands/transactions/create', object: input
+    if case_data.answer
+      assign body = processing
+      if case_data.answer == 'stopped'
+        assign body = stopped
+      endif
+      assign transaction_id = transaction.id | append: ''
+      graphql r = 'modules/payments/gateway_requests/create', external_id: transaction_id, name: 'payments_stripe_saved_card_charge', request_url: 'https://example.com', request_data: '{"idempotency_key": "k"}'
+      graphql _ = 'modules/payments/gateway_requests/update', id: r.record.id, response_body: body, response_status: '200'
+    endif
+    assign input = {"payment_status": case_data.status}
+    function _ = 'modules/payments/commands/transactions/update_status', object: input, transaction: transaction, requester_id: 'test'
+
+    assign input = {"customer_id": "cus_1", "payment_method_id": "pm_1"}
+    function result = 'modules/payments_stripe/commands/saved_cards/charge', object: input, transaction: transaction
+    assign valid_field = case_data.name | append: '_valid'
+    function contract = 'modules/tests/assertions/equal', contract: contract, given: result.outcome, expected: case_data.expected, field_name: case_data.name
+    function contract = 'modules/tests/assertions/equal', contract: contract, given: result.valid, expected: case_data.valid, field_name: valid_field
+  endfor
+
+  # an attempt without an answer, then a call that is itself refused: the first may have charged
+  assign payable_ids = ["charge-settled"]
+  assign input = {"gateway": "stripe", "payable_ids": payable_ids, "amount_cents": 1500, "currency": "USD", "payer_id": "charge-settled"}
+  function transaction = 'modules/payments/commands/transactions/create', object: input
+  assign transaction_id = transaction.id | append: ''
+  assign input = {"customer_id": "cus_1", "payment_method_id": null}
+  function result = 'modules/payments_stripe/commands/saved_cards/charge', object: input, transaction: transaction
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: result.outcome, expected: 'error', field_name: 'refused_at_first'
+  graphql _ = 'modules/payments/gateway_requests/create', external_id: transaction_id, name: 'payments_stripe_saved_card_charge', request_url: 'https://example.com', request_data: '{"idempotency_key": "k"}'
+  function result = 'modules/payments_stripe/commands/saved_cards/charge', object: input, transaction: transaction
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: result.outcome, expected: 'unknown', field_name: 'refused_after_no_answer'
+%}

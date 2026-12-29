@@ -3,29 +3,24 @@
   (outcome requires_action), and confirms it with their bank. The webhook then settles the
   transaction. Not for the outcome processing: that payment is already on its way.
 
-  Returns valid, errors and url.
+  Returns valid, errors and url. While the page is open the same one is given out, also when called with
+  other urls or another description; after that a new one is made.
 
-  @param {object} transaction - the pending transaction
+  @param {object} transaction - the transaction
   @param {object} object - customer_id, description, success_url and cancel_url
 {% enddoc %}
 {% liquid
   function transaction = 'modules/payments/queries/transactions/find', id: transaction.id
   function object = 'modules/payments_stripe/commands/saved_cards/confirm_url/build', object: object, transaction: transaction
-  function object = 'modules/payments_stripe/commands/saved_cards/confirm_url/check', object: object, transaction: transaction
+  function settled = 'modules/payments_stripe/commands/saved_cards/charge/settled', transaction: transaction
+  function object = 'modules/payments_stripe/commands/saved_cards/confirm_url/check', object: object, transaction: transaction, outcome: settled.outcome
   unless object.valid
     return object
   endunless
 
   assign _ = object | hash_delete_key: 'valid'
   assign _ = object | hash_delete_key: 'errors'
-  try
-    function object = 'modules/payments_stripe/commands/stripe_checkout/create', object: object, transaction: transaction
-  catch err
-    log err, type: 'ERROR: modules/payments_stripe/commands/saved_cards/confirm_url no answer from Stripe'
-    assign messages = ["Stripe cannot be reached"]
-    assign errors = {"base": messages}
-    assign object = {"valid": false, "errors": errors}
-  endtry
+  function object = 'modules/payments_stripe/commands/saved_cards/page/open', object: object, transaction: transaction
 
   return object
 %}

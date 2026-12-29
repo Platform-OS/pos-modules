@@ -1,0 +1,45 @@
+{% comment %}
+  The page a transaction already has, and the idempotency key for the next one. Pages of another kind
+  do not count. Whether Stripe still shows a page is asked at another address here, which never answers.
+{% endcomment %}
+{% liquid
+  assign session = '{"id": "cs_1", "url": "https://checkout.example.com/1"}'
+  assign refused = '{"error": {"type": "invalid_request_error"}}'
+  assign cases = [
+    {"name": "none", "attempts": "", "in": 0, "key": "page-confirm", "asked": false},
+    {"name": "refused", "attempts": "refused", "in": 0, "key": "page-confirm-2", "asked": false},
+    {"name": "running", "attempts": "none", "in": 60, "key": "page-confirm", "asked": false},
+    {"name": "answer_lost", "attempts": "none", "in": 900, "key": "page-confirm-2", "asked": false},
+    {"name": "page", "attempts": "session", "in": 0, "key": null, "asked": true},
+    {"name": "page_then_refused", "attempts": "session,refused", "in": 0, "key": null, "asked": true},
+    {"name": "another_kind", "attempts": "other", "in": 0, "key": "page-confirm", "asked": false}
+  ]
+  assign now = 'now' | to_time | date: '%s' | plus: 0
+  for case_data in cases
+    assign transaction_id = 20 | random_string
+    assign transaction = {"id": transaction_id}
+    assign attempts = case_data.attempts | split: ','
+    for attempt in attempts
+      assign request_data = '{"payload": {"idempotency_key": "page-confirm"}}'
+      if attempt == 'other'
+        assign request_data = '{"payload": {"idempotency_key": "page-first"}}'
+      endif
+      graphql r = 'modules/payments/gateway_requests/create', external_id: transaction_id, name: 'payments_stripe_checkout_create', request_url: 'https://example.com', request_data: request_data
+      if attempt == 'session' or attempt == 'other'
+        graphql _ = 'modules/payments/gateway_requests/update', id: r.record.id, response_body: session, response_status: '200'
+      elsif attempt == 'refused'
+        graphql _ = 'modules/payments/gateway_requests/update', id: r.record.id, response_body: refused, response_status: '400'
+      endif
+    endfor
+    assign at = now | plus: case_data.in
+    function page = 'modules/payments_stripe/commands/saved_cards/page/find', transaction: transaction, idempotency_key: 'page-confirm', now: at, to: 'https://stripe-unreachable.invalid/v1/checkout/sessions'
+    assign asked = false
+    if page.errors.base[0] == 'Stripe cannot be reached'
+      assign asked = true
+    endif
+    assign field = case_data.name | append: '_key'
+    function contract = 'modules/tests/assertions/equal', contract: contract, given: page.idempotency_key, expected: case_data.key, field_name: field
+    assign field = case_data.name | append: '_asked_stripe'
+    function contract = 'modules/tests/assertions/equal', contract: contract, given: asked, expected: case_data.asked, field_name: field
+  endfor
+%}

@@ -1,0 +1,24 @@
+{% doc %}
+  A Checkout session as Stripe has it now. valid: false when there is no answer.
+
+  @param {string} session_id - Stripe's id
+  @param {object} transaction - the transaction it is for
+  @param {string} [to] - another address than Stripe's, for tests
+{% enddoc %}
+{% liquid
+  assign url = to | default: 'https://api.stripe.com/v1/checkout/sessions'
+  assign url = url | append: '/' | append: session_id
+  assign payload = {}
+  assign data = {"payload": payload, "request_type": "GET", "to": url, "stripe_account_name": transaction.stripe_account_name}
+  assign external_id = transaction.id | append: ''
+
+  try
+    function response = 'modules/payments/commands/gateway_requests/send', object: data, name: 'payments_stripe_checkout_retrieve', external_id: external_id, template: 'modules/payments_stripe/generic'
+    function session = 'modules/payments_stripe/commands/stripe_checkout/retrieve/map_response', object: response
+  catch err
+    log err, type: 'ERROR: modules/payments_stripe/commands/saved_cards/page/retrieve no answer from Stripe'
+    assign session = {"valid": false}
+  endtry
+
+  return session
+%}

@@ -1,0 +1,28 @@
+{% doc %}
+  The url of the page where a transaction is paid: the one it has while that is open, or a new one.
+
+  @param {object} object - the Checkout session's parameters
+  @param {object} transaction - the transaction
+{% enddoc %}
+{% liquid
+  function page = 'modules/payments_stripe/commands/saved_cards/page/find', transaction: transaction, idempotency_key: object.idempotency_key, now: null, to: null
+  if page.errors
+    assign result = {"valid": false, "errors": page.errors}
+    return result
+  elsif page.url
+    assign result = {"valid": true, "id": page.id, "url": page.url}
+    return result
+  endif
+
+  assign object.idempotency_key = page.idempotency_key
+  try
+    function result = 'modules/payments_stripe/commands/stripe_checkout/create', object: object, transaction: transaction
+  catch err
+    log err, type: 'ERROR: modules/payments_stripe/commands/saved_cards/page/open no answer from Stripe'
+    assign messages = ["Stripe cannot be reached"]
+    assign errors = {"base": messages}
+    assign result = {"valid": false, "errors": errors}
+  endtry
+
+  return result
+%}

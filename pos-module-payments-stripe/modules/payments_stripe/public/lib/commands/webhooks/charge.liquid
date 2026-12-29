@@ -11,6 +11,17 @@
     function transactions = 'modules/payments/queries/transactions/search', gateway_transaction_ids: gateway_transaction_ids, page: 1, limit: 20
     assign transaction = transactions.results[0]
   endif
+  # the bank stopped a saved_cards/charge until the customer confirms it: still to be paid, not failed
+  if params.data.object.status == 'failed' and params.data.object.metadata.saved_card_charge == 'true' and params.data.object.failure_code == 'authentication_required'
+    assign params.data.object.status = 'pending'
+  endif
+  # the endpoint can be registered on another domain of the instance than the transaction was made on
+  assign own_host = false
+  if params.data.object.metadata.host contains host or params.data.object.metadata.host == blank
+    assign own_host = true
+  elsif transaction != blank and params.data.object.metadata.host == transaction.origin_domain
+    assign own_host = true
+  endif
   function payment_status = 'modules/payments/commands/transactions/map_status', payment_status: params.data.object.status
 
   if transaction == blank and params.data.object.metadata.host contains host
@@ -23,7 +34,7 @@
   elsif transaction and transaction.c__status == payment_status
     assign response.status = 202
     assign response.body = "Transaction already completed"
-  elsif transaction and params.data.object.metadata.host contains host or params.data.object.metadata.host == blank
+  elsif own_host
     function object = 'modules/payments_stripe/commands/stripe_charge/handle_webhook', params: params, requester_id: requester_id, request_url: request_url, transaction: transaction
     assign response.body = object
   endif

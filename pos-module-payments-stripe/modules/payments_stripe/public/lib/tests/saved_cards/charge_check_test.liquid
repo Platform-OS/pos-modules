@@ -8,12 +8,33 @@
     {"name": "pending", "status": "app.statuses.transactions.pending", "customer_id": "cus_1", "payment_method_id": "pm_1", "expected": false},
     {"name": "failed", "status": "app.statuses.transactions.failed", "customer_id": "cus_1", "payment_method_id": "pm_1", "expected": false},
     {"name": "no_customer", "status": "app.statuses.transactions.new", "customer_id": null, "payment_method_id": "pm_1", "expected": false},
+    {"name": "no_payer", "status": "app.statuses.transactions.new", "customer_id": "cus_1", "payment_method_id": "pm_1", "payer_id": "", "expected": false},
+    {"name": "no_host", "status": "app.statuses.transactions.new", "customer_id": "cus_1", "payment_method_id": "pm_1", "origin_domain": "", "expected": false},
+    {"name": "own_card", "status": "app.statuses.transactions.new", "customer_id": "cus_1", "payment_method_id": "own", "expected": true},
+    {"name": "card_of_another_payer", "status": "app.statuses.transactions.new", "customer_id": "cus_1", "payment_method_id": "own", "payer_id": "payer-2", "expected": false},
     {"name": "no_card", "status": "app.statuses.transactions.new", "customer_id": "cus_1", "payment_method_id": null, "expected": false}
   ]
 
+  assign own_card = 20 | random_string | prepend: 'pm_'
+  graphql _ = 'modules/payments_stripe/payment_methods/create', payment_method_id: own_card, customer_id: 'cus_1', reference_id: 'payer-1', type: 'card'
+  # an app can store one card for several payers
+  graphql _ = 'modules/payments_stripe/payment_methods/create', payment_method_id: own_card, customer_id: 'cus_1', reference_id: 'payer-3', type: 'card'
+
   for case_data in cases
-    assign transaction = {"id": "12", "amount_cents": 1500, "currency": "USD", "c__status": case_data.status}
-    assign input = {"customer_id": case_data.customer_id, "payment_method_id": case_data.payment_method_id}
+    assign payer_id = case_data.payer_id | default: 'payer-1'
+    if case_data.payer_id == ''
+      assign payer_id = null
+    endif
+    assign origin_domain = 'example.com'
+    if case_data.origin_domain == ''
+      assign origin_domain = null
+    endif
+    assign transaction = {"id": "12", "amount_cents": 1500, "currency": "USD", "c__status": case_data.status, "payer_id": payer_id, "origin_domain": origin_domain}
+    assign payment_method_id = case_data.payment_method_id
+    if payment_method_id == 'own'
+      assign payment_method_id = own_card
+    endif
+    assign input = {"customer_id": case_data.customer_id, "payment_method_id": payment_method_id}
     function object = 'modules/payments_stripe/commands/saved_cards/charge/build', object: input, transaction: transaction
     function checked = 'modules/payments_stripe/commands/saved_cards/charge/check', object: object, transaction: transaction
     function contract = 'modules/tests/assertions/equal', contract: contract, given: checked.valid, expected: case_data.expected, field_name: case_data.name

@@ -1,3 +1,8 @@
+{% doc %}
+  @param {object} object - the Checkout session's parameters
+  @param {object} transaction - the transaction
+  @param {string} [outcome] - of its charge (saved_cards/charge/settled)
+{% enddoc %}
 {% liquid
   # platformos-check-disable MetadataParamsCheck
   assign c = { "errors": {}, "valid": true }
@@ -7,12 +12,22 @@
   function c = 'modules/core/validations/presence', c: c, object: object, field_name: 'cancel_url'
   function c = 'modules/core/validations/presence', c: c, object: object.line_items[0].price_data.product_data, field_name: 'name'
 
-  function pending_status = 'modules/payments/commands/transactions/map_status', payment_status: 'pending'
-  if transaction.c__status != pending_status
+  # tells the webhook which instance the payment belongs to
+  function c = 'modules/core/validations/presence', c: c, object: object.metadata, field_name: 'host'
+
+  # pending alone does not tell: a payment on its way is pending too, and would be paid twice. Failed
+  # is what the transaction becomes when a card is declined on the page, which takes another one
+  assign waits = false
+  if outcome == 'requires_action'
+    if transaction.c__status == 'app.statuses.transactions.pending' or transaction.c__status == 'app.statuses.transactions.failed'
+      assign waits = true
+    endif
+  endif
+  unless waits
     assign messages = ["is not waiting for the customer"]
     assign c.errors.transaction = messages
     assign c.valid = false
-  endif
+  endunless
 
   assign object.valid = c.valid
   assign object.errors = c.errors

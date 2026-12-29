@@ -1,5 +1,5 @@
 {% liquid
-  assign transaction = {"id": "12", "amount_cents": 1500, "currency": "USD", "stripe_account_name": null}
+  assign transaction = {"id": "12", "amount_cents": 1500, "currency": "USD", "stripe_account_name": null, "origin_domain": "first-domain.example.com"}
   assign input = {"customer_id": "cus_1", "payment_method_id": "pm_1", "description": "Renewal"}
   function first = 'modules/payments_stripe/commands/saved_cards/charge/build', object: input, transaction: transaction
   function second = 'modules/payments_stripe/commands/saved_cards/charge/build', object: input, transaction: transaction
@@ -9,9 +9,12 @@
   function contract = 'modules/tests/assertions/equal', contract: contract, given: first.off_session, expected: true, field_name: 'off_session'
   function contract = 'modules/tests/assertions/equal', contract: contract, given: first.confirm, expected: true, field_name: 'confirm'
   function contract = 'modules/tests/assertions/equal', contract: contract, given: first.metadata.transaction_id, expected: '12', field_name: 'transaction_id'
+  # not the domain of this request: a retry may come from another one
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: first.idempotency_key, expected: 'saved-card-charge-first-domain.example.com-12', field_name: 'key_from_the_transaction'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: first.metadata.host, expected: 'first-domain.example.com', field_name: 'host_from_the_transaction'
   function contract = 'modules/tests/assertions/equal', contract: contract, given: second.idempotency_key, expected: first.idempotency_key, field_name: 'same_key_for_same_transaction'
 
-  assign other = {"id": "13", "amount_cents": 1500, "currency": "USD"}
+  assign other = {"id": "13", "amount_cents": 1500, "currency": "USD", "origin_domain": "first-domain.example.com"}
   function third = 'modules/payments_stripe/commands/saved_cards/charge/build', object: input, transaction: other
   assign differs = false
   if third.idempotency_key != first.idempotency_key
