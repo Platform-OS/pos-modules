@@ -1,0 +1,31 @@
+{% comment %}
+  Every instance on a Stripe account hears that a page expired, and transaction ids repeat between them.
+  The endpoint is registered on another domain than the one the transaction was made on.
+{% endcomment %}
+{% liquid
+  assign cases = [
+    {"name": "own", "host": "own", "status": 200, "expected": "expired"},
+    {"name": "another_instance", "host": "other.example.com", "status": 202, "expected": "new"}
+  ]
+  for case_data in cases
+    assign payable_ids = ["first-payment-expired"]
+    assign input = {"gateway": "stripe", "payable_ids": payable_ids, "amount_cents": 1500, "currency": "USD", "payer_id": "first-payment-expired"}
+    function transaction = 'modules/payments/commands/transactions/create', object: input
+    assign host = case_data.host
+    if host == 'own'
+      assign host = context.location.host
+    endif
+    assign success_url = 'https://' | append: host
+    assign metadata = {"saved_card_page": "first_payment", "transaction_id": transaction.id, "host": host}
+    assign session_id = 'cs_first_payment_expired_' | append: transaction.id
+    assign session = {"id": session_id, "status": "expired", "success_url": success_url, "metadata": metadata}
+    assign data = {"object": session}
+    assign params = {"type": "checkout.session.expired", "data": data}
+    function response = 'modules/payments_stripe/commands/webhooks/session_expired', params: params, host: 'second-domain.example.com', request_url: success_url
+    function after = 'modules/payments/queries/transactions/find', id: transaction.id
+    assign field = case_data.name | append: '_status'
+    assign expected = 'app.statuses.transactions.' | append: case_data.expected
+    function contract = 'modules/tests/assertions/equal', contract: contract, given: response.status, expected: case_data.status, field_name: field
+    function contract = 'modules/tests/assertions/equal', contract: contract, given: after.c__status, expected: expected, field_name: case_data.name
+  endfor
+%}

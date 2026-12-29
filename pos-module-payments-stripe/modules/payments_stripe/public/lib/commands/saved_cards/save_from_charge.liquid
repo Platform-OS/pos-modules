@@ -1,0 +1,32 @@
+{% doc %}
+  Stores the customer and the card of a successful charge under the transaction's payer_id.
+  Never raises: the money is taken, and that has to be recorded whatever happens here.
+
+  @param {object} charge - the charge as Stripe sends it
+  @param {object} transaction - the transaction it pays
+{% enddoc %}
+{% liquid
+  assign card = charge.payment_method_details.card
+  assign result = {"valid": false}
+
+  try
+    assign customer = {"customer_id": charge.customer, "reference_id": transaction.payer_id, "email": charge.billing_details.email, "name": charge.billing_details.name, "stripe_account_name": transaction.stripe_account_name}
+    function customer = 'modules/payments_stripe/commands/customers/create', object: customer
+    if customer.valid and charge.payment_method_details.type == 'card'
+      assign payment_method = {"payment_method_id": charge.payment_method, "type": "card", "brand": card.brand, "last4": card.last4, "exp_month": card.exp_month, "exp_year": card.exp_year, "stripe_account_name": transaction.stripe_account_name}
+      function payment_method = 'modules/payments_stripe/commands/payment_methods/create', object: payment_method, customer: customer
+      if payment_method.id != blank
+        assign result = {"valid": true, "payment_method": payment_method}
+      endif
+    endif
+  catch err
+    log err, type: 'ERROR: modules/payments_stripe/commands/saved_cards/save_from_charge'
+  endtry
+
+  unless result.valid
+    assign entry = {"transaction_id": transaction.id, "charge_id": charge.id}
+    log entry, type: 'ERROR: modules/payments_stripe/commands/saved_cards/save_from_charge paid, but the card was not saved'
+  endunless
+
+  return result
+%}

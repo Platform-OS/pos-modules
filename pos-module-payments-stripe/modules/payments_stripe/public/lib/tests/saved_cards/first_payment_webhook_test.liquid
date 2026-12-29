@@ -1,0 +1,39 @@
+{% comment %}
+  charge.succeeded with and without save_card, and with a card that cannot be stored.
+{% endcomment %}
+{% liquid
+  assign now = 'now' | to_time | date: '%s%L'
+  assign cases = [
+    {"name": "saves", "save_card": "true", "customer": "cus_", "cards": 1},
+    {"name": "not_asked", "save_card": null, "customer": "cus_", "cards": 0},
+    {"name": "cannot_save", "save_card": "true", "customer": null, "cards": 0}
+  ]
+
+  for case_data in cases
+    assign key = now | append: '-' | append: case_data.name
+    assign payable_ids = [key]
+    assign input = {"gateway": "stripe", "payable_ids": payable_ids, "amount_cents": 1500, "currency": "USD", "payer_id": key}
+    function transaction = 'modules/payments/commands/transactions/create', object: input
+
+    assign customer_id = null
+    if case_data.customer
+      assign customer_id = case_data.customer | append: key
+    endif
+    assign charge_id = 'ch_' | append: key
+    assign payment_method_id = 'pm_' | append: key
+    assign card = {"brand": "visa", "last4": "4242", "exp_month": 12, "exp_year": 2034}
+    assign details = {"type": "card", "card": card}
+    assign metadata = {"transaction_id": transaction.id, "host": context.location.host, "save_card": case_data.save_card}
+    assign charge = {"id": charge_id, "status": "succeeded", "customer": customer_id, "payment_method": payment_method_id, "payment_method_details": details, "metadata": metadata}
+    assign data = {"object": charge}
+    assign params = {"type": "charge.succeeded", "data": data}
+    function _ = 'modules/payments_stripe/commands/webhooks/charge', params: params, host: context.location.host, request_url: 'https://example.com'
+
+    function after = 'modules/payments/queries/transactions/find', id: transaction.id
+    function cards = 'modules/payments_stripe/queries/payment_methods/search', reference_id: key, limit: 5, page: 1
+    assign paid_field = case_data.name | append: '_paid'
+    assign cards_field = case_data.name | append: '_cards'
+    function contract = 'modules/tests/assertions/equal', contract: contract, given: after.c__status, expected: 'app.statuses.transactions.succeeded', field_name: paid_field
+    function contract = 'modules/tests/assertions/equal', contract: contract, given: cards.results.size, expected: case_data.cards, field_name: cards_field
+  endfor
+%}

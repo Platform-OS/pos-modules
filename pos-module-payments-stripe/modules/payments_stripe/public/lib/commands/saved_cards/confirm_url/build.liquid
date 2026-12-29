@@ -4,7 +4,8 @@
   # the domain the transaction was made on: the customer may ask on another domain of the instance
   assign host = transaction.origin_domain
   assign idempotency_key = 'saved-card-confirm-' | append: host | append: '-' | append: transaction_id
-  assign metadata = {"transaction_id": transaction_id, "host": host}
+  # save_card tells the charge.succeeded webhook to store the card, as another one can be used here
+  assign metadata = {"transaction_id": transaction_id, "host": host, "save_card": "true"}
   assign session_metadata = {"saved_card_page": "confirm", "transaction_id": transaction_id, "host": host}
   assign payment_intent_data = {"setup_future_usage": "off_session", "metadata": metadata}
   assign product_data = {"name": object.description}
@@ -12,7 +13,12 @@
   assign line_item = {"quantity": 1, "price_data": price_data}
   assign line_items = [line_item]
   assign allowed_payment_method_types = ["card"]
-  assign data = {"mode": "payment", "metadata": session_metadata, "customer": object.customer_id, "allowed_payment_method_types": allowed_payment_method_types, "line_items": line_items, "payment_intent_data": payment_intent_data, "success_url": object.success_url, "cancel_url": object.cancel_url, "idempotency_key": idempotency_key}
+  # later charges are in the transaction's currency: no offer to pay this one in the customer's own
+  assign adaptive_pricing = {"enabled": false}
+  # no Link: it also offers a bank account, which pays but leaves no card for later charges
+  assign no_link = {"display": "never"}
+  assign wallet_options = {"link": no_link}
+  assign data = {"mode": "payment", "metadata": session_metadata, "customer": object.customer_id, "allowed_payment_method_types": allowed_payment_method_types, "line_items": line_items, "payment_intent_data": payment_intent_data, "success_url": object.success_url, "cancel_url": object.cancel_url, "idempotency_key": idempotency_key, "adaptive_pricing": adaptive_pricing, "wallet_options": wallet_options}
 
   if transaction.stripe_account_name != blank
     assign data.stripe_account_name = transaction.stripe_account_name
