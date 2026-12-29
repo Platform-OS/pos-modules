@@ -1,11 +1,12 @@
 {% liquid
   assign currency = transaction.currency | downcase
   assign transaction_id = transaction.id | append: ''
-  # the same page for the same transaction while it is open, so it cannot be paid on two pages
-  assign idempotency_key = 'saved-card-first-payment-' | append: context.location.host | append: '-' | append: transaction_id
-  assign session_metadata = {"saved_card_page": "first_payment", "transaction_id": transaction_id, "host": context.location.host}
+  # the domain the transaction was made on: the customer may ask on another domain of the instance
+  assign host = transaction.origin_domain
+  assign idempotency_key = 'saved-card-first-payment-' | append: host | append: '-' | append: transaction_id
+  assign session_metadata = {"saved_card_page": "first_payment", "transaction_id": transaction_id, "host": host}
   # save_card tells the charge.succeeded webhook to store the card
-  assign metadata = {"transaction_id": transaction_id, "host": context.location.host, "save_card": "true"}
+  assign metadata = {"transaction_id": transaction_id, "host": host, "save_card": "true"}
   assign payment_intent_data = {"setup_future_usage": "off_session", "metadata": metadata}
   assign product_data = {"name": object.description}
   assign price_data = {"currency": currency, "unit_amount": transaction.amount_cents, "product_data": product_data}

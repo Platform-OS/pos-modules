@@ -18,7 +18,11 @@
   assign transaction = transactions.results[0]
   # a saved_cards/first_payment_url page names its transaction
   if transaction == blank and params.data.object.metadata.saved_card_page == 'first_payment'
-    function transaction = 'modules/payments/queries/transactions/find', id: params.data.object.metadata.transaction_id
+    function named = 'modules/payments/queries/transactions/find', id: params.data.object.metadata.transaction_id
+    # every instance on the Stripe account hears this, and may have a transaction with the same id
+    if params.data.object.metadata.host contains host or params.data.object.metadata.host == named.origin_domain
+      assign transaction = named
+    endif
   endif
 
   if transaction == blank and params.data.object.success_url contains host

@@ -4,7 +4,8 @@
   # the domain the transaction was made on: the customer may ask on another domain of the instance
   assign host = transaction.origin_domain
   assign idempotency_key = 'saved-card-confirm-' | append: host | append: '-' | append: transaction_id
-  assign metadata = {"transaction_id": transaction_id, "host": host}
+  # save_card tells the charge.succeeded webhook to store the card, as another one can be used here
+  assign metadata = {"transaction_id": transaction_id, "host": host, "save_card": "true"}
   assign session_metadata = {"saved_card_page": "confirm", "transaction_id": transaction_id, "host": host}
   assign payment_intent_data = {"setup_future_usage": "off_session", "metadata": metadata}
   assign product_data = {"name": object.description}

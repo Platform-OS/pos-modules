@@ -103,7 +103,7 @@ The customer pays on Stripe's page, approves once, and the card is saved for lat
 %}
 ```
 
-The `charge.succeeded` webhook stores the customer and the card under the transaction's `payer_id`, then marks the transaction as succeeded, so a consumer of `payments_transaction_succeeded` finds the card. Reaching `success_url` proves nothing: wait for the transaction. A declined card keeps the page open for another one. A page left unpaid expires after 24 hours, and the transaction becomes expired.
+The `charge.succeeded` webhook stores the customer and the card under the transaction's `payer_id`, then marks the transaction as succeeded, so a consumer of `payments_transaction_succeeded` finds the card. Reaching `success_url` proves nothing: wait for the transaction. A declined card keeps the page open for another one. A page left unpaid expires after 24 hours, and the transaction becomes expired. Until then the same transaction gets the same page.
 
 Charge the card later as described next, starting at step 2.
 
@@ -168,7 +168,7 @@ Calling again after the transaction was settled, by the webhook for example, cha
 %}
 ```
 
-The `charge.succeeded` webhook then marks the transaction as succeeded. Asking for the page again gives the same one while it is open, with the urls it was made with, and a new one after it expired. A card declined on the page makes the transaction failed, but the customer can pay with another card there, and `confirm_url` still gives the page.
+The `charge.succeeded` webhook then marks the transaction as succeeded. Asking for the page again gives the same one while it is open, with the urls it was made with, and a new one after it expired. A card declined on the page makes the transaction failed, but the customer can pay with another card there, and `confirm_url` still gives the page. The card used there is stored too, as the newest one, so later charges go to it.
 
 `allowed_payment_method_types` is used because Stripe refuses `payment_method_types` since API version `2026-09-30.endive`. Older versions take it too (tried back to `2024-06-20`), so the account's default version does not matter.
 
