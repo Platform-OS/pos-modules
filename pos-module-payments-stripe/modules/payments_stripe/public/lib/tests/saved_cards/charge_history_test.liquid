@@ -2,6 +2,8 @@
   Which idempotency key the next request of a charge gets, and whether it may be sent at all.
 {% endcomment %}
 {% liquid
+  # each case needs rows of its own
+  # platformos-check-disable NestedGraphQLQuery
   assign refused = '{"error": {"type": "invalid_request_error", "code": "resource_missing"}}'
   assign broken = '{"error": {"type": "api_error"}}'
   assign mismatch = '{"error": {"type": "idempotency_error"}}'
@@ -46,4 +48,5 @@
     assign field = case_data.name | append: '_24_hours'
     function contract = 'modules/tests/assertions/equal', contract: contract, given: later.too_old, expected: case_data.may_have_charged, field_name: field
   endfor
+  # platformos-check-enable NestedGraphQLQuery
 %}

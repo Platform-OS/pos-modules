@@ -3,6 +3,8 @@
   means that nothing was charged. Stripe is not asked.
 {% endcomment %}
 {% liquid
+  # each case needs rows of its own
+  # platformos-check-disable NestedGraphQLQuery
   assign stopped = '{"error": {"type": "card_error", "code": "authentication_required", "payment_intent": {"id": "pi_1"}}}'
   assign processing = '{"id": "pi_1", "status": "processing"}'
   assign cases = [
@@ -48,4 +50,5 @@
   graphql _ = 'modules/payments/gateway_requests/create', external_id: transaction_id, name: 'payments_stripe_saved_card_charge', request_url: 'https://example.com', request_data: '{"idempotency_key": "k"}'
   function result = 'modules/payments_stripe/commands/saved_cards/charge', object: input, transaction: transaction
   function contract = 'modules/tests/assertions/equal', contract: contract, given: result.outcome, expected: 'unknown', field_name: 'refused_after_no_answer'
+  # platformos-check-enable NestedGraphQLQuery
 %}
