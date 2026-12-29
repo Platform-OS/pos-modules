@@ -7,7 +7,9 @@ callback: >
     assign response_data = response.body | to_hash
     if response_data.error
       assign type = 'ERROR stripe api callback to ' | append: data.to
-      log response_data.error, type: type
+      # not the whole error: its payment_intent has the client_secret, with which the payment can be confirmed
+      assign entry = {"type": response_data.error.type, "code": response_data.error.code, "decline_code": response_data.error.decline_code, "param": response_data.error.param, "message": response_data.error.message}
+      log entry, type: type
     endif
   %}
 request_headers: >

@@ -7,6 +7,21 @@
   function c = 'modules/core/validations/presence', c: c, object: object, field_name: 'customer'
   function c = 'modules/core/validations/presence', c: c, object: object, field_name: 'payment_method'
 
+  # tells the webhook which instance the charge belongs to
+  function c = 'modules/core/validations/presence', c: c, object: object.metadata, field_name: 'host'
+  function c = 'modules/core/validations/presence', c: c, object: transaction, field_name: 'payer_id'
+
+  # a search by a blank reference_id finds everybody's cards
+  if object.payment_method != blank and transaction.payer_id != blank
+    function stored = 'modules/payments_stripe/queries/payment_methods/search', payment_method_id: object.payment_method, limit: 1, page: 1
+    function own = 'modules/payments_stripe/queries/payment_methods/search', payment_method_id: object.payment_method, reference_id: transaction.payer_id, limit: 1, page: 1
+    if stored.total_entries > 0 and own.total_entries == 0
+      assign messages = ["belongs to another payer"]
+      assign c.errors.payment_method = messages
+      assign c.valid = false
+    endif
+  endif
+
   function new_status = 'modules/payments/commands/transactions/map_status', payment_status: 'new'
   if transaction.c__status != new_status
     assign messages = ["was already charged or attempted"]

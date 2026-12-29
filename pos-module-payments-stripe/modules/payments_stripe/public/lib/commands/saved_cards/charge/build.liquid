@@ -1,8 +1,11 @@
 {% liquid
   assign currency = transaction.currency | downcase
   assign transaction_id = transaction.id | append: ''
-  assign idempotency_key = 'saved-card-charge-' | append: context.location.host | append: '-' | append: transaction_id
-  assign metadata = {"transaction_id": transaction_id, "host": context.location.host}
+  # the domain the transaction was made on, not the one of this request: that can be another domain of
+  # the instance, and a retry with another key would charge again
+  assign host = transaction.origin_domain
+  assign idempotency_key = 'saved-card-charge-' | append: host | append: '-' | append: transaction_id
+  assign metadata = {"transaction_id": transaction_id, "host": host, "saved_card_charge": "true"}
   assign data = {"amount": transaction.amount_cents, "currency": currency, "customer": object.customer_id, "payment_method": object.payment_method_id, "off_session": true, "confirm": true, "metadata": metadata, "idempotency_key": idempotency_key}
 
   if object.description != blank

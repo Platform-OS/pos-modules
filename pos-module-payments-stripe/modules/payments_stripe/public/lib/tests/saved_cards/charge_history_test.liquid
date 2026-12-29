@@ -1,0 +1,49 @@
+{% comment %}
+  Which idempotency key the next request of a charge gets, and whether it may be sent at all.
+{% endcomment %}
+{% liquid
+  assign refused = '{"error": {"type": "invalid_request_error", "code": "resource_missing"}}'
+  assign broken = '{"error": {"type": "api_error"}}'
+  assign mismatch = '{"error": {"type": "idempotency_error"}}'
+  assign answers = {"refused": refused, "broken": broken, "mismatch": mismatch, "html": "<html>502</html>"}
+  assign cases = [
+    {"name": "first", "attempts": "", "key": "charge-key", "may_have_charged": false},
+    {"name": "refused_gets_a_new_key", "attempts": "refused", "key": "charge-key-2", "may_have_charged": false},
+    {"name": "refused_twice", "attempts": "refused,refused", "key": "charge-key-3", "may_have_charged": false},
+    {"name": "no_answer_keeps_the_key", "attempts": "none", "key": "charge-key", "may_have_charged": true},
+    {"name": "stripe_error_keeps_the_key", "attempts": "broken", "key": "charge-key", "may_have_charged": true},
+    {"name": "html_keeps_the_key", "attempts": "html", "key": "charge-key", "may_have_charged": true},
+    {"name": "refused_after_no_answer_keeps_the_key", "attempts": "none,refused", "key": "charge-key", "may_have_charged": true},
+    {"name": "mismatch_was_not_carried_out", "attempts": "refused,mismatch", "key": "charge-key-2", "may_have_charged": false}
+  ]
+  assign now = 'now' | to_time | date: '%s' | plus: 0
+  assign in_22_hours = now | plus: 79200
+  assign in_24_hours = now | plus: 86400
+
+  for case_data in cases
+    assign transaction_id = 20 | random_string
+    assign transaction = {"id": transaction_id}
+    assign attempts = case_data.attempts | split: ','
+    for attempt in attempts
+      function before = 'modules/payments_stripe/commands/saved_cards/charge/history', transaction: transaction, idempotency_key: 'charge-key', now: now
+      assign data = {"idempotency_key": before.idempotency_key}
+      assign request_data = data | json
+      graphql r = 'modules/payments/gateway_requests/create', external_id: transaction_id, name: 'payments_stripe_saved_card_charge', request_url: 'https://example.com', request_data: request_data
+      if attempt != 'none'
+        graphql _ = 'modules/payments/gateway_requests/update', id: r.record.id, response_body: answers[attempt], response_status: '400'
+      endif
+    endfor
+
+    function history = 'modules/payments_stripe/commands/saved_cards/charge/history', transaction: transaction, idempotency_key: 'charge-key', now: in_22_hours
+    function later = 'modules/payments_stripe/commands/saved_cards/charge/history', transaction: transaction, idempotency_key: 'charge-key', now: in_24_hours
+    assign field = case_data.name | append: '_key'
+    function contract = 'modules/tests/assertions/equal', contract: contract, given: history.idempotency_key, expected: case_data.key, field_name: field
+    assign field = case_data.name | append: '_may_have_charged'
+    function contract = 'modules/tests/assertions/equal', contract: contract, given: history.may_have_charged, expected: case_data.may_have_charged, field_name: field
+    assign field = case_data.name | append: '_22_hours'
+    function contract = 'modules/tests/assertions/equal', contract: contract, given: history.too_old, expected: false, field_name: field
+    # Stripe may have forgotten the key: only what cannot have charged is asked again
+    assign field = case_data.name | append: '_24_hours'
+    function contract = 'modules/tests/assertions/equal', contract: contract, given: later.too_old, expected: case_data.may_have_charged, field_name: field
+  endfor
+%}

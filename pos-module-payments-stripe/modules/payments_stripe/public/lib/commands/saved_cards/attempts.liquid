@@ -1,0 +1,41 @@
+{% doc %}
+  What Stripe was asked for a transaction, and what it answered, oldest first. Every request is stored
+  before it is sent, so one without an answer is here too.
+
+  @param {string} transaction_id - the transaction
+  @param {string} name - the stored requests' name
+  @param {string} [key_start] - only the requests whose idempotency key starts like this
+{% enddoc %}
+{% liquid
+  assign external_id = transaction_id | append: ''
+  function found = 'modules/payments/queries/gateway_requests/search', external_id: external_id, name: name, limit: 100, page: 1, id: null, gateway: null, gateway_object_id: null, gateway_object_ids: null, response_status: null, api_call_name: null, stripe_account_name: null
+  assign requests = found.results | reverse
+  assign list = []
+
+  for request in requests
+    assign asked = request.request_data | parse_json
+    assign idempotency_key = asked.idempotency_key | default: asked.payload.idempotency_key
+    if key_start != blank
+      unless idempotency_key contains key_start
+        continue
+      endunless
+    endif
+
+    # a proxy in front of Stripe can answer with HTML
+    assign answer = null
+    assign body_start = request.response_body | strip | slice: 0
+    if body_start == '{'
+      assign answer = request.response_body | parse_json
+    endif
+    assign at = request.created_at | to_time | date: '%s' | plus: 0
+    assign answered = false
+    if request.response_status != blank
+      assign answered = true
+    endif
+    assign attempt = {"at": at, "idempotency_key": idempotency_key, "answered": answered, "answer": answer}
+    assign list << attempt
+  endfor
+
+  assign result = {"list": list, "more": found.has_next_page}
+  return result
+%}

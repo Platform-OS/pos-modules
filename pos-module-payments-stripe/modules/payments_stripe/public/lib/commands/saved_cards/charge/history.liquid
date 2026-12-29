@@ -1,0 +1,66 @@
+{% doc %}
+  What came of asking Stripe for this charge before, and how it may be asked again.
+
+  Returns
+    outcome          - of the last request carried out (charge/map_outcome), null when there was none
+    answer           - what map_outcome made of it
+    may_have_charged - a request may have charged the card, so the next one must repeat it
+    idempotency_key  - for the next request: the same one then, a new one after Stripe refused, as
+                       Stripe answers a repeated key with the old refusal, or an error
+    too_old          - it must be repeated, but Stripe may have forgotten the key: asking again could
+                       charge twice
+
+  @param {object} transaction - the transaction
+  @param {string} idempotency_key - the key of its first request (charge/build)
+  @param {number} [now] - Unix time, for tests
+{% enddoc %}
+{% liquid
+  assign now = now | default: null
+  if now == null
+    assign now = 'now' | to_time | date: '%s' | plus: 0
+  endif
+  function attempts = 'modules/payments_stripe/commands/saved_cards/attempts', transaction_id: transaction.id, name: 'payments_stripe_saved_card_charge', key_start: null
+
+  assign refused = 0
+  assign repeat = null
+  assign last = null
+  for attempt in attempts.list
+    assign payment_intent = {"valid": false}
+    if attempt.answer.error
+      assign payment_intent.errors = attempt.answer.error
+    elsif attempt.answer
+      assign payment_intent = attempt.answer
+      assign payment_intent.valid = true
+    endif
+    # not carried out: the key was in use, or belongs to different parameters. The request that has it
+    # is in the list itself
+    if payment_intent.errors.type == 'idempotency_error' or payment_intent.errors.code == 'idempotency_key_in_use'
+      continue
+    endif
+
+    function last = 'modules/payments_stripe/commands/saved_cards/charge/map_outcome', payment_intent: payment_intent
+    if last.outcome == 'error'
+      assign refused = refused | plus: 1
+    elsif repeat == null
+      assign repeat = attempt
+    endif
+  endfor
+
+  assign may_have_charged = false
+  assign too_old = false
+  if repeat
+    assign may_have_charged = true
+    assign idempotency_key = repeat.idempotency_key | default: idempotency_key
+    # Stripe keeps a key for at least 24 hours from its first use; an hour to spare
+    assign age = now | minus: repeat.at
+    if age >= 82800 or attempts.more
+      assign too_old = true
+    endif
+  elsif refused > 0
+    assign number = refused | plus: 1
+    assign idempotency_key = idempotency_key | append: '-' | append: number
+  endif
+
+  assign result = {"outcome": last.outcome, "answer": last, "may_have_charged": may_have_charged, "idempotency_key": idempotency_key, "too_old": too_old}
+  return result
+%}

@@ -13,6 +13,8 @@ Setup `stripe_sk_key` variable with your stripe secret key:
 
 Setup webhooks by running `function res = 'modules/payments_stripe/commands/setup'`
 
+An endpoint made by an earlier version does not receive `charge.failed`, without which a payment that fails after `processing` stays pending. Add the event to the endpoint in Stripe's Dashboard. With it, a card declined on a Checkout page makes the transaction failed while the page is still open; it becomes succeeded if the customer pays with another card there.
+
 ## Examples
 
 ### Stripe test card
@@ -126,6 +128,10 @@ For renewals and other charges where the customer is not there to type a card or
 
 ```liquid
 {% liquid
+  # a search by a blank reference_id finds everybody's cards
+  if reference_id == blank
+    return null
+  endif
   function cards = 'modules/payments_stripe/queries/payment_methods/search', reference_id: reference_id, limit: 1, page: 1
   assign card = cards.results[0]
   assign payable_ids = [order_id]
@@ -137,6 +143,8 @@ For renewals and other charges where the customer is not there to type a card or
 %}
 ```
 
+The transaction needs a `payer_id`. A card stored under another `reference_id` is refused.
+
 `result.outcome` says what happened:
 
 | Outcome | Transaction | What to do |
@@ -145,8 +153,10 @@ For renewals and other charges where the customer is not there to type a card or
 | `processing` | pending | Wait for the webhook |
 | `requires_action` | pending | The bank wants the customer to confirm: send them to `saved_cards/confirm_url` |
 | `declined` | failed | Ask for another card; a new attempt needs a new transaction |
-| `error` | new | Stripe refused the request and charged nothing: fix it and call again |
-| `unknown` | new | No usable answer, the card may have been charged. Call again with the **same** transaction within 24 hours; Stripe answers for the first attempt instead of charging twice. After 24 hours look the payment up in Stripe first |
+| `error` | new | The request was refused and nothing was charged: fix it and call again with the same transaction |
+| `unknown` | new | No usable answer, the card may have been charged. Call again with the **same** transaction and the same parameters; Stripe answers for the first attempt instead of charging twice. After 23 hours it is not sent again, as Stripe may have forgotten the first attempt, and `result.code` is `too_old_to_repeat`: look the payment up in Stripe |
+
+Calling again after the transaction was settled, by the webhook for example, charges nothing and gives the outcome it was settled with.
 
 3. For `requires_action`, send the customer a link to a page of yours that redirects to Stripe:
 
@@ -158,9 +168,9 @@ For renewals and other charges where the customer is not there to type a card or
 %}
 ```
 
-The `charge.succeeded` webhook then marks the transaction as succeeded. If you also subscribe to `charge.failed`, a charge the bank wants confirmed may arrive there as failed; it still becomes succeeded once the customer pays.
+The `charge.succeeded` webhook then marks the transaction as succeeded. Asking for the page again gives the same one while it is open, with the urls it was made with, and a new one after it expired. A card declined on the page makes the transaction failed, but the customer can pay with another card there, and `confirm_url` still gives the page.
 
-`allowed_payment_method_types` needs a Stripe account on API version 2026-09-30 or later, where it replaced `payment_method_types`. The module sends no version of its own, so the account's default applies.
+`allowed_payment_method_types` is used because Stripe refuses `payment_method_types` since API version `2026-09-30.endive`. Older versions take it too (tried back to `2024-06-20`), so the account's default version does not matter.
 
 Test cards: `4000 0025 0000 3155` needs 3-D Secure when saved and not afterwards, `4000 0027 6000 3184` needs it every time, `4000 0000 0000 0341` can be saved but is declined when charged.
 
