@@ -1,0 +1,99 @@
+{% doc %}
+  Per-value breakdown of one survey field (CX-51, the Analytics "By agent"
+  table): for each value of the field among the matching reviews, the number
+  of responses, the average score, the 1–5 split and the negative mentions.
+  Reviews without the field are left out. Sorted by responses, then value.
+  Returns { rows: [{ value, responses, avg, scores: { "1".."5": n }, negative }], total, capped }.
+  @param {string} key - Field key, e.g. "agent"
+  @param {string} from - YYYY-MM-DD
+  @param {string} to - YYYY-MM-DD
+  @param {object} [agencies] - Agency ids
+  @param {object} [props] - Survey field filter { key: [values] }
+  @param {string} [survey_id] - cx_survey id (default: the default survey)
+  @param {number} [max] - Review limit (default 20,000)
+{% enddoc %}
+{% liquid
+  assign out = { "rows": [], "total": 0, "capped": false }
+  if key == blank or from == blank or to == blank
+    return out
+  endif
+  if survey_id == blank
+    function settings = 'modules/cx_feedback/helpers/settings'
+    assign survey_id = settings.default_survey_id
+  endif
+  assign f = { "range": "custom", "from": null, "to": null, "scores": [], "agencies": [], "topics": [], "sentiments": [], "props": {}, "q": "", "survey_id": null }
+  assign f.from = from
+  assign f.to = to
+  assign f.agencies = agencies | default: []
+  assign f.props = props | default: {}
+  assign f.survey_id = survey_id
+  function rf = 'modules/cx_feedback/helpers/review_filter', filters: f
+  assign c = { "name": "property_pairs", "exists": true }
+  assign rf.properties << c
+  assign max = max | default: 20000
+  function reviews = 'modules/cx_feedback/helpers/fetch_all', query: 'modules/cx_feedback/stats/review_rows_props', filter: rf, per_page: 1000, max: max
+  if reviews.size > max
+    assign reviews = reviews | slice: 0, max
+    assign out.capped = true
+  endif
+  assign prefix = key | append: '='
+  assign plen = prefix.size
+  assign by = {}
+  for r in reviews
+    assign value = null
+    for pair in r.property_pairs
+      assign head = pair | slice: 0, plen
+      if head == prefix
+        assign value = pair | slice: plen, 1000
+        break
+      endif
+    endfor
+    if value == blank
+      continue
+    endif
+    assign row = by[value]
+    if row == nil
+      assign row = { "value": null, "responses": 0, "sum": 0, "avg": null, "scores": { "1": 0, "2": 0, "3": 0, "4": 0, "5": 0 }, "negative": 0 }
+      assign row.value = value
+    endif
+    assign s = r.score | default: 0
+    assign sk = s | append: ''
+    assign row.responses = row.responses | plus: 1
+    assign row.sum = row.sum | plus: s
+    if row.scores[sk] != nil
+      assign row.scores[sk] = row.scores[sk] | plus: 1
+    endif
+    assign by[value] = row
+  endfor
+  if by.size > 0
+    function mf = 'modules/cx_feedback/helpers/review_filter', filters: f, table: 'mention'
+    assign c = { "name": "sentiment", "value": "negative" }
+    assign mf.properties << c
+    function mentions = 'modules/cx_feedback/helpers/fetch_all', query: 'modules/cx_feedback/stats/mention_rows_props', filter: mf, per_page: 2000, max: 60000
+    for m in mentions
+      for pair in m.property_pairs
+        assign head = pair | slice: 0, plen
+        if head == prefix
+          assign value = pair | slice: plen, 1000
+          if by[value] != nil
+            assign row = by[value]
+            assign row.negative = row.negative | plus: 1
+            assign by[value] = row
+          endif
+          break
+        endif
+      endfor
+    endfor
+  endif
+  assign rows = []
+  for pair in by
+    assign row = pair[1]
+    assign row.avg = row.sum | times: 1.0 | divided_by: row.responses | round: 1
+    assign inv = 1000000000 | minus: row.responses | prepend: '0000000000' | slice: -10, 10
+    assign row.k = inv | append: '|' | append: row.value
+    assign rows << row
+    assign out.total = out.total | plus: row.responses
+  endfor
+  assign out.rows = rows | sort: 'k'
+  return out
+%}

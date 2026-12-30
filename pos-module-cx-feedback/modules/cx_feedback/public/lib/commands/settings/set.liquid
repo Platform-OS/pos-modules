@@ -1,0 +1,33 @@
+{% doc %}
+  Stores one setting as JSON and clears the per-request settings memo.
+  Writes nothing when the stored value is already equal.
+  @param {string} key - The setting key
+  @param value - Any JSON-serialisable value
+{% enddoc %}
+{% liquid
+  if key == blank
+    return false
+  endif
+  assign value_json = value | json
+
+  assign f = { "table": { "value": "modules/cx_feedback/cx_setting" }, "properties": [{ "name": "key", "value": null }] }
+  assign f.properties[0].value = key
+  graphql r = 'modules/cx_feedback/settings/find', filter: f
+  assign existing = r.records.results.first
+  if existing
+    if existing.value != value_json
+      assign props = [{ "name": "value", "value": null }]
+      assign props[0].value = value_json
+      graphql u = 'modules/cx_feedback/records/update', id: existing.id, properties: props
+    endif
+  else
+    assign props = [{ "name": "key", "value": null }, { "name": "value", "value": null }]
+    assign props[0].value = key
+    assign props[1].value = value_json
+    graphql u = 'modules/cx_feedback/records/create', table: 'modules/cx_feedback/cx_setting', properties: props
+  endif
+
+  assign values = null
+  export values, namespace: 'cx_feedback_settings'
+  return true
+%}

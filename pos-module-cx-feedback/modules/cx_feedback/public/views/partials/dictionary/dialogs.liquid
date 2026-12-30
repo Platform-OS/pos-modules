@@ -1,0 +1,45 @@
+{% doc %}
+  Add/Edit topic dialog (DIC-02, DIC-03) and Delete confirmation (DIC-04).
+  Both post to /cx-feedback/dictionary/topics with respond=json.
+  @param {string} csrf - context.authenticity_token
+{% enddoc %}
+<dialog class="pos-cx-dialog" data-cx-topic-dialog aria-labelledby="cx-dlg-title">
+  <form method="post" action="/cx-feedback/dictionary/topics" novalidate>
+    <header><span id="cx-dlg-title" data-cx-dialog-title>Add topic</span><button type="button" data-cx-close aria-label="Close">×</button></header>
+    <div class="pos-cx-body">
+      <input type="hidden" name="authenticity_token" value="{{ csrf | raw_escape_string }}">
+      <input type="hidden" name="op" value="create">
+      <input type="hidden" name="id" value="">
+      <p class="pos-cx-error" data-cx-error="base" role="alert" hidden></p>
+      <div class="pos-cx-field">
+        <label class="pos-cx-label" for="cx-topic-name">Topic name</label>
+        <input class="pos-cx-input" id="cx-topic-name" name="name" autocomplete="off" maxlength="80" required aria-describedby="cx-topic-name-err">
+        <p class="pos-cx-error" id="cx-topic-name-err" data-cx-error="name" role="alert" hidden></p>
+      </div>
+      <div class="pos-cx-field">
+        <label class="pos-cx-label" for="cx-topic-desc">Description <span class="pos-cx-hint">(optional)</span></label>
+        <textarea class="pos-cx-input" id="cx-topic-desc" name="description" aria-describedby="cx-topic-desc-hint"></textarea>
+        <p class="pos-cx-hint" id="cx-topic-desc-hint">What the topic covers. The AI reads this to decide when to use it.</p>
+        <p class="pos-cx-error" data-cx-error="description" role="alert" hidden></p>
+      </div>
+      <div class="pos-cx-field">
+        <label class="pos-cx-label" for="cx-topic-kw">Keyword examples <span class="pos-cx-hint">(optional)</span></label>
+        <div class="pos-cx-tagbox" data-cx-tags="examples[]"><input type="text" id="cx-topic-kw" aria-describedby="cx-topic-kw-hint" autocomplete="off"></div>
+        <p class="pos-cx-hint" id="cx-topic-kw-hint">Type a phrase customers use and press Enter.</p>
+      </div>
+    </div>
+    <footer><button type="button" class="pos-cx-btn" data-cx-close>Cancel</button><button type="submit" class="pos-cx-btn pos-cx-btn--primary">Save</button></footer>
+  </form>
+</dialog>
+<dialog class="pos-cx-dialog" data-cx-delete-dialog aria-labelledby="cx-del-title">
+  <form method="post" action="/cx-feedback/dictionary/topics">
+    <header><span id="cx-del-title">Delete topic</span><button type="button" data-cx-close aria-label="Close">×</button></header>
+    <div class="pos-cx-body">
+      <input type="hidden" name="authenticity_token" value="{{ csrf | raw_escape_string }}">
+      <input type="hidden" name="op" value="delete">
+      <input type="hidden" name="id" value="">
+      <p>Delete topic “<span data-cx-delete-name></span>”? New reviews will not be tagged with it. Reviews already tagged keep it.</p>
+    </div>
+    <footer><button type="button" class="pos-cx-btn" data-cx-close>Cancel</button><button type="submit" class="pos-cx-btn pos-cx-btn--danger">Delete</button></footer>
+  </form>
+</dialog>

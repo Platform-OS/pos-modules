@@ -1,0 +1,20 @@
+{% doc %}
+  Test helper (example app, not shipped) for the ticket tests (CX-55..59):
+  deletes the links the fake Support stand-in made (ticket_id fake-…) and the
+  unit-test rules (names starting "UT "), runs cx_test/reset, turns the fake
+  Support on or off for this request (cx_test_support, memo of
+  helpers/integrations/support cleared) and creates the imported survey
+  "ut-tk" (fields inspection_type, quadrant).
+  @param {boolean} [support] - Fake Support Desk on (default true)
+{% enddoc %}
+{% liquid
+  assign f = { "table": { "value": "modules/cx_feedback/cx_review_ticket" }, "properties": [{ "name": "ticket_id", "starts_with": "fake-" }] }
+  graphql _ = 'modules/cx_feedback/records/delete_all', table: 'modules/cx_feedback/cx_review_ticket', filter: f
+  assign f = { "table": { "value": "modules/cx_feedback/cx_ticket_rule" }, "properties": [{ "name": "name", "starts_with": "UT " }] }
+  graphql _ = 'modules/cx_feedback/records/delete_all', table: 'modules/cx_feedback/cx_ticket_rule', filter: f
+  function _ = 'cx_test/reset'
+  function _ = 'cx_test/tickets_support', on: support
+  assign so = { "key": "ut-tk", "name": "UT Tickets", "origin": "imported", "source": "unit_test", "status": "live", "fields": [{ "key": "inspection_type", "label": "Inspection type", "filter": true }, { "key": "quadrant", "label": "Quadrant", "filter": true }] }
+  function rs = 'modules/cx_feedback/commands/surveys/create', object: so
+  return rs.survey
+%}

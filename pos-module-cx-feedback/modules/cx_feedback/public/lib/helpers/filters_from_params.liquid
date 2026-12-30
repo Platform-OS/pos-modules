@@ -1,0 +1,136 @@
+{% doc %}
+  URL params → normalised filters (Technical PRD §9.1). Every value is
+  validated; arrays/hashes where strings are expected become blank.
+    range=7d|30d|90d|year|12m|all (default 30d; year = this calendar year) or from=YYYY-MM-DD&to=YYYY-MM-DD
+    score[]=1..5   agency[]=<id>   topic[]=<topic id>
+    sentiment[]=positive|neutral|negative   prop[<key>][]=<value> (the survey's filter fields)   q=<text>
+    cursor=<reviewed_at ISO>|<id>   review=<cx_review id> (one review, any date: notification links)
+    ticket=yes|no (CX-57: reviews with / without a Support ticket; blank = any)
+  Returns { range, from, to, scores, agencies, topics, sentiments, props, q, cursor, review_id, survey_id, ticket }.
+  survey_id (CX-47) is the given survey, else the default survey
+  (settings.default_survey_id): the pages read one survey until CX-51 scopes
+  them by URL.
+  from/to are days in the settings time zone; both null for range=all.
+  @param {object} params - context.params
+  @param {string} [default_range] - Default 30d
+  @param {string} [survey_id] - cx_survey id the page shows (default: the default survey)
+{% enddoc %}
+{% liquid
+  function settings = 'modules/cx_feedback/helpers/settings'
+  assign tz = settings.timezone | default: 'UTC'
+  assign out = { "range": null, "from": null, "to": null, "scores": [], "agencies": [], "topics": [], "sentiments": [], "props": {}, "q": "", "cursor": null, "review_id": null, "survey_id": null, "ticket": null }
+  assign out.survey_id = survey_id | default: settings.default_survey_id
+
+  function review_id = 'modules/cx_feedback/helpers/param_string', value: params.review
+  assign review_ok = review_id | matches: '\A[0-9]{1,20}\z'
+  if review_ok
+    assign out.review_id = review_id
+  endif
+
+  function from = 'modules/cx_feedback/helpers/param_string', value: params.from
+  function to = 'modules/cx_feedback/helpers/param_string', value: params.to
+  function from_ok = 'modules/cx_feedback/helpers/valid_day', day: from
+  function to_ok = 'modules/cx_feedback/helpers/valid_day', day: to
+  if from_ok and to_ok
+    if from > to
+      assign swap = from
+      assign from = to
+      assign to = swap
+    endif
+    assign out.range = 'custom'
+    assign out.from = from
+    assign out.to = to
+  else
+    function range = 'modules/cx_feedback/helpers/param_string', value: params.range
+    if review_ok
+      assign range = 'all'
+    endif
+    assign ranges = '7d,30d,90d,year,12m,all' | split: ','
+    unless ranges contains range
+      assign range = default_range | default: '30d'
+    endunless
+    assign out.range = range
+    if range != 'all'
+      assign out.to = 'now' | to_time: tz | strftime: '%Y-%m-%d'
+      case range
+        when '7d'
+          assign back = -6
+        when '30d'
+          assign back = -29
+        when '90d'
+          assign back = -89
+        when '12m'
+          assign back = -364
+      endcase
+      if range == 'year'
+        assign out.from = 'now' | to_time: tz | strftime: '%Y-01-01'
+      else
+        assign out.from = 'now' | to_time: tz | add_to_time: back, 'd' | strftime: '%Y-%m-%d'
+      endif
+    endif
+  endif
+
+  function list = 'modules/cx_feedback/helpers/param_list', value: params.score, max: 10
+  for s in list
+    assign ok = s | matches: '\A([1-9]|10)\z'
+    if ok
+      assign out.scores << s
+    endif
+  endfor
+  function list = 'modules/cx_feedback/helpers/param_list', value: params.agency, max: 50
+  # "_all" is the key of the all-agencies stat rows, never an agency
+  for a in list
+    if a != '_all'
+      assign out.agencies << a
+    endif
+  endfor
+  function list = 'modules/cx_feedback/helpers/param_list', value: params.topic, max: 200
+  assign out.topics = list
+  function list = 'modules/cx_feedback/helpers/param_list', value: params.sentiment, max: 3
+  assign allowed = 'positive,neutral,negative' | split: ','
+  for s in list
+    if allowed contains s
+      assign out.sentiments << s
+    endif
+  endfor
+
+  # property filters: the survey's filter fields (CX-48)
+  function survey = 'modules/cx_feedback/queries/surveys/current', survey_id: out.survey_id
+  function fields = 'modules/cx_feedback/helpers/survey_fields', survey: survey
+  assign keys = []
+  for fld in fields
+    if fld.filter != false
+      assign keys << fld.key
+    endif
+  endfor
+  assign kind = params.prop | type_of
+  if kind contains 'Hash'
+    for pair in params.prop
+      if keys contains pair[0]
+        function values = 'modules/cx_feedback/helpers/param_list', value: pair[1], max: 50
+        if values.size > 0
+          assign out.props[pair[0]] = values
+        endif
+      endif
+    endfor
+  endif
+
+  function q = 'modules/cx_feedback/helpers/param_string', value: params.q
+  assign q = q | slice: 0, 200
+  function q = 'modules/cx_feedback/helpers/normalise_text', text: q
+  assign out.q = q
+
+  function ticket = 'modules/cx_feedback/helpers/param_string', value: params.ticket
+  if ticket == 'yes' or ticket == 'no'
+    assign out.ticket = ticket
+  endif
+
+  function cursor = 'modules/cx_feedback/helpers/param_string', value: params.cursor
+  assign c_ok = cursor | matches: '\A\d{4}-\d{2}-\d{2}T([01]\d|2[0-3]):[0-5]\d:[0-5]\d(\.\d{1,6})?Z\|\d{1,18}\z'
+  assign c_day = cursor | slice: 0, 10
+  function c_day_ok = 'modules/cx_feedback/helpers/valid_day', day: c_day
+  if c_ok and c_day_ok
+    assign out.cursor = cursor
+  endif
+  return out
+%}

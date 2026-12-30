@@ -1,0 +1,82 @@
+{% doc %}
+  Shared data of the Analytics tabs (CX-14, CX-15): the date range to read
+  (range "all" = the survey's first day with reviews to today), agency filter options, topics, the
+  filter query kept by the tab links, banner and titles.
+  Returns { from, to, embed, app_title, banner, agency, topics, topic_options, tab_query,
+  survey, base (/cx-feedback/surveys/<key>), values_url, totals, show_agency, filter_fields,
+  prop_blocks, field_labels, agent_field (the survey's `agent` field or null: By agent table) }.
+  @param {object} filters - helpers/filters_from_params
+  @param {object} params - context.params
+{% enddoc %}
+{% liquid
+  function settings = 'modules/cx_feedback/helpers/settings'
+  function banner = 'modules/cx_feedback/helpers/config_status'
+  assign tz = settings.timezone | default: 'UTC'
+  assign out = { "embed": false }
+  if params.embed == '1'
+    assign out.embed = true
+  endif
+  assign out.app_title = settings.app_title | default: 'CX Feedback'
+  assign out.banner = banner
+  function survey = 'modules/cx_feedback/queries/surveys/current', survey_id: filters.survey_id
+  assign out.survey = survey
+  assign skey = survey.key | default: 'inspection_reviews'
+  assign out.base = '/cx-feedback/surveys/' | append: skey
+  assign skey_enc = skey | url_encode
+  assign out.values_url = '/cx-feedback/reviews/values.json?survey=' | append: skey_enc
+  function totals = 'modules/cx_feedback/queries/surveys/totals', survey: survey
+  assign out.totals = totals
+  assign out.show_agency = true
+  if survey.origin == 'native'
+    assign out.show_agency = false
+  endif
+  # the survey's filter fields (CX-51); an `agent` field adds the By agent table
+  function fields = 'modules/cx_feedback/helpers/survey_fields', survey: survey
+  assign out.filter_fields = []
+  assign out.field_labels = {}
+  assign out.agent_field = null
+  for fld in fields
+    assign out.field_labels[fld.key] = fld.label | default: fld.key
+    if fld.filter != false
+      assign out.filter_fields << fld
+    endif
+    if fld.key == 'agent'
+      assign out.agent_field = fld
+    endif
+  endfor
+  function blocks = 'modules/cx_feedback/queries/facets/prop_blocks', filters: filters, fields: out.filter_fields
+  assign out.prop_blocks = blocks
+  assign out.from = filters.from
+  assign out.to = filters.to
+  if out.from == blank
+    # from the survey's first day: one chart period per day since 2000 made a 2.6 MB page
+    assign out.to = 'now' | to_time: tz | strftime: '%Y-%m-%d'
+    function first_day = 'modules/cx_feedback/queries/reviews/first_day', survey_id: survey.id
+    assign out.from = first_day | default: out.to
+  endif
+
+  function ag = 'modules/cx_feedback/queries/facets/values', kind: 'agency', limit: 300, survey_id: filters.survey_id
+  function ag_labels = 'modules/cx_feedback/queries/facets/labels', kind: 'agency', values: filters.agencies, survey_id: filters.survey_id
+  assign out.agency = { "options": null, "more": false, "labels": null }
+  assign out.agency.options = ag.values
+  assign out.agency.more = ag.more
+  assign out.agency.labels = ag_labels
+
+  function topics = 'modules/cx_feedback/queries/topics/all'
+  assign out.topic_options = []
+  for t in topics
+    if t.status == 'active' or filters.topics contains t.id
+      assign o = { "value": null, "label": null }
+      assign o.value = t.id
+      assign o.label = t.name
+      if t.status != 'active'
+        assign o.label = t.name | append: ' (deleted)'
+      endif
+      assign out.topic_options << o
+    endif
+  endfor
+
+  function q = 'modules/cx_feedback/helpers/filters_to_query', filters: filters, except: 'score,topic,sentiment,q,review', embed: out.embed
+  assign out.tab_query = q
+  return out
+%}

@@ -1,0 +1,23 @@
+{% doc %}
+  Stores the topic (status active, next position) and bumps
+  dictionary_version. Past analyses are not touched.
+  @param {object} object - Output of check
+{% enddoc %}
+{% liquid
+  function all = 'modules/cx_feedback/queries/topics/all'
+  assign position = 0
+  for t in all
+    if t.position > position
+      assign position = t.position
+    endif
+  endfor
+  assign position = position | plus: 1
+  assign v = { "name": object.name, "name_key": object.name_key, "description": object.description, "examples": object.examples, "status": "active", "position": position }
+  function props = 'modules/cx_feedback/helpers/props', values: v
+  graphql r = 'modules/cx_feedback/records/create', table: 'modules/cx_feedback/cx_topic', properties: props
+  assign object.id = r.record.id
+  assign active = nil
+  export active, namespace: 'cx_feedback_topics'
+  function _ = 'modules/cx_feedback/commands/topics/bump_version'
+  return object
+%}

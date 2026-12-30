@@ -1,0 +1,28 @@
+{% doc %}
+  Name required, at most 80 characters, unique among active topics
+  (case-insensitive).
+  @param {object} object - Output of build
+  @param {string} [except_id] - Topic being edited (ignored in the uniqueness check)
+{% enddoc %}
+{% liquid
+  assign c = { "errors": {}, "valid": true }
+  function c = 'modules/core/validations/presence', c: c, object: object, field_name: 'name'
+  if object.name.size > 80
+    function c = 'modules/core/helpers/register_error', contract: c, field_name: 'name', message: 'is too long (80 characters max)'
+  endif
+  if object.description.size > 1000
+    function c = 'modules/core/helpers/register_error', contract: c, field_name: 'description', message: 'is too long (1000 characters max)'
+  endif
+  if object.name != blank
+    function active = 'modules/cx_feedback/queries/topics/all_active'
+    for t in active
+      if t.name_key == object.name_key and t.id != except_id
+        function c = 'modules/core/helpers/register_error', contract: c, field_name: 'name', message: 'already exists'
+        break
+      endif
+    endfor
+  endif
+  assign object.valid = c.valid
+  assign object.errors = c.errors
+  return object
+%}

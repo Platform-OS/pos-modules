@@ -1,0 +1,29 @@
+{% doc %}
+  A labelled text input with its error message (aria-invalid, aria-describedby).
+  @param {string} id - Input id
+  @param {string} name - Input name
+  @param {string} label - Visible label
+  @param {string} [value] - Current value
+  @param {object} [errors] - Messages for this field
+  @param {boolean} [required] - Required field
+  @param {number} [maxlength] - Maximum length
+  @param {string} [help] - Help text under the input
+  @param {string} [preview] - Live preview target (data-cx-preview)
+{% enddoc %}
+{% liquid
+  assign err_id = id | append: '-err'
+  assign help_id = id | append: '-help'
+  assign described = ''
+  if help != blank
+    assign described = help_id
+  endif
+  if errors != blank
+    assign described = described | append: ' ' | append: err_id | strip
+  endif
+%}
+<div class="pos-cx-field">
+  <label for="{{ id | raw_escape_string }}">{{ label | raw_escape_string }}{% if required %} <span aria-hidden="true">*</span>{% endif %}</label>
+  <input class="pos-cx-input" type="text" id="{{ id | raw_escape_string }}" name="{{ name | raw_escape_string }}" value="{{ value | raw_escape_string }}"{% if maxlength %} maxlength="{{ maxlength | raw_escape_string }}"{% endif %}{% if required %} required aria-required="true"{% endif %}{% if errors != blank %} aria-invalid="true"{% endif %}{% if described != blank %} aria-describedby="{{ described | raw_escape_string }}"{% endif %}{% if preview != blank %} data-cx-preview="{{ preview | raw_escape_string }}"{% endif %}>
+  {% if help != blank %}<span class="pos-cx-fhelp" id="{{ help_id | raw_escape_string }}">{{ help | raw_escape_string }}</span>{% endif %}
+  {% if errors != blank %}<span class="pos-cx-error" id="{{ err_id | raw_escape_string }}">{{ label | raw_escape_string }} {{ errors | join: '; ' | raw_escape_string }}</span>{% endif %}
+</div>

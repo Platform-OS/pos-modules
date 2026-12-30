@@ -1,0 +1,42 @@
+{% doc %}
+  Test helper (example app, not shipped): a review in the unit-test survey
+  "ut-tk" (source unit_test, reviewed now minus `minutes`), analysed with
+  the given mentions (topic index → sentiment), or marked failed.
+  Returns the stored review (queries/reviews/find).
+  @param {string} external_id - Host id
+  @param {number} score - 1..5
+  @param {object} [mentions] - [{ i: topic index, sentiment }]
+  @param {boolean} [failed] - Mark the analysis failed instead
+  @param {number} [days_ago] - Reviewed this many days ago (default 0)
+  @param {string} [email] - customer_email
+{% enddoc %}
+{% liquid
+  function topics = 'modules/cx_feedback/queries/topics/all_active'
+  assign back = days_ago | default: 0 | times: -1
+  assign at = 'now' | to_time | add_to_time: back, 'd' | add_to_time: -5, 'm' | to_time: 'UTC' | strftime: '%Y-%m-%dT%H:%M:%SZ'
+  assign ov = { "survey_key": "ut-tk", "score": null, "reviewed_at": null, "comment": "The inspector was late and rude.", "agency_name": "UT Agency", "project_number": "7391", "properties": { "inspection_type": "Plumbing", "quadrant": "NW" } }
+  assign ov.score = score
+  assign ov.reviewed_at = at
+  if email != blank
+    assign ov.customer_email = email
+    assign ov.customer_id = email
+  endif
+  function o = 'cx_test/review', external_id: external_id, overrides: ov
+  function r = 'modules/cx_feedback/commands/reviews/upsert', object: o
+  function rv = 'modules/cx_feedback/queries/reviews/find', id: r.review_id
+  if failed
+    function _ = 'modules/cx_feedback/commands/analysis/mark', review_id: r.review_id, status: 'failed', error: 'permanent', attempts: 1
+  else
+    assign ms = []
+    for x in mentions
+      assign m = { "topic_id": null, "topic_name": null, "sentiment": null, "quote": "late" }
+      assign m.topic_id = topics[x.i].id
+      assign m.topic_name = topics[x.i].name
+      assign m.sentiment = x.sentiment
+      assign ms << m
+    endfor
+    function _ = 'modules/cx_feedback/commands/analysis/store', review: rv, mentions: ms, model: 'stub', dictionary_version: 1
+  endif
+  function rv = 'modules/cx_feedback/queries/reviews/find', id: r.review_id
+  return rv
+%}

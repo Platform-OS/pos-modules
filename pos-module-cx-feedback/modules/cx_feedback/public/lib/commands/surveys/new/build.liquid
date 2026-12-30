@@ -1,0 +1,58 @@
+{% doc %}
+  New survey form → a surveys/create object: texts trimmed, origin native,
+  status live (intent publish) or draft, fields from the posted rows (key,
+  label, filter; a missing filter checkbox = false; rows without a key are
+  dropped), key from the name via helpers/survey_key.
+  @param {object} params - Form params (commands/surveys/new)
+  @param {string} [created_by] - User id
+{% enddoc %}
+{% liquid
+  assign o = { "valid": false, "survey": null, "intent": "draft", "create": {} }
+  assign sp = params.survey
+  assign kind = sp | type_of
+  unless kind contains 'Hash'
+    assign sp = {}
+  endunless
+  assign c = { "origin": "native", "scale_min": 1, "scale_max": 5 }
+  assign names = 'name,description,question,label_low,label_high,comment_question,thanks_text' | split: ','
+  for n in names
+    assign v = sp[n] | append: '' | strip
+    assign c[n] = v
+  endfor
+  if params.intent == 'publish'
+    assign o.intent = 'publish'
+    assign c.status = 'live'
+  else
+    assign c.status = 'draft'
+  endif
+  assign fields = []
+  assign fp = params.fields
+  assign fk = fp | type_of
+  if fk contains 'Hash'
+    for pair in fp
+      assign row = pair[1]
+      assign rk = row | type_of
+      unless rk contains 'Hash'
+        continue
+      endunless
+      assign key = row.key | append: '' | strip | downcase
+      if key == blank
+        continue
+      endif
+      assign nf = { "key": null, "label": null, "filter": false }
+      assign nf.key = key
+      assign nf.label = row.label | append: '' | strip | default: key
+      assign fv = row.filter | append: ''
+      if fv == '1' or fv == 'true' or fv == 'on'
+        assign nf.filter = true
+      endif
+      assign fields << nf
+    endfor
+  endif
+  assign c.fields = fields
+  assign c.created_by = created_by | append: ''
+  function key = 'modules/cx_feedback/helpers/survey_key', name: c.name
+  assign c.key = key
+  assign o.create = c
+  return o
+%}

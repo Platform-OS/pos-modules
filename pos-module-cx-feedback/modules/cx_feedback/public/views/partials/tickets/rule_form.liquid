@@ -1,0 +1,121 @@
+{% doc %}
+  Ticket rule editor (CX-59, prototype S6). 1. Which reviews: the shared CX
+  filter (filters/review_filter, prefix rule[filter]) with its "Reads as"
+  line and how many reviews of the survey would have matched in the last 30
+  days (pos-cx-tickets.js refreshes it on cx:filter-change). 2. Create a
+  ticket in Support Desk: Department, Priority, Category, Customer fixed to
+  "Internal: no email to the customer". Rule: name, Enabled, Save / Cancel /
+  Delete (with confirmation).
+  @param {object} survey - The survey
+  @param {object} rule - { id, name, enabled, department_id, priority, category_key, filter }
+  @param {object} options - helpers/integrations/support
+  @param {object} filter_options - queries/filters/options for the survey
+  @param {number} count - Reviews matched in the last 30 days
+  @param {string} action - POST URL
+  @param {string} count_url - Match count URL (rule-count)
+  @param {string} settings_url - Survey settings URL (Cancel)
+  @param {string} csrf - context.authenticity_token
+  @param {object} [errors] - { field: [messages] }
+  @param {boolean} [embed] - Keep embed=1
+{% enddoc %}
+{% liquid
+  assign is_new = true
+  if rule.id != blank
+    assign is_new = false
+  endif
+  assign title = rule.name | default: 'New ticket rule'
+  if is_new
+    assign title = 'New ticket rule'
+  endif
+  assign list_url = '/cx-feedback/surveys'
+  assign reviews_url = '/cx-feedback/surveys/' | append: survey.key | append: '/reviews'
+  if embed
+    assign list_url = list_url | append: '?embed=1'
+    assign reviews_url = reviews_url | append: '?embed=1'
+  endif
+  assign dep = rule.department_id | default: options.default_department_id | append: ''
+  assign pri = rule.priority | default: 'p1'
+  assign cat = rule.category_key | append: ''
+  assign runs = 'modules/cx_feedback/tickets.rule_runs' | t: survey: survey.name
+  assign confirm_text = 'modules/cx_feedback/tickets.delete_confirm' | t: name: rule.name
+  assign count_label = count | append: ' reviews'
+  if count == 1
+    assign count_label = '1 review'
+  endif
+%}
+<link rel="stylesheet" href="{{ 'modules/cx_feedback/pos-cx-tickets.css' | asset_url }}">
+<nav class="pos-cx-crumb" aria-label="Breadcrumb"><a href="{{ list_url | raw_escape_string }}">Surveys</a> <span aria-hidden="true">›</span> <a href="{{ reviews_url | raw_escape_string }}">{{ survey.name | raw_escape_string }}</a> <span aria-hidden="true">›</span> <a href="{{ settings_url | raw_escape_string }}">Survey settings</a> <span aria-hidden="true">›</span> <span aria-current="page">Ticket rule</span></nav>
+<div class="pos-cx-headrow">
+  <div>
+    <h1 class="pos-cx-title pos-cx-title--survey">{{ title | raw_escape_string }}</h1>
+    <p class="pos-cx-lead">{{ runs | raw_escape_string }}</p>
+  </div>
+</div>
+{% if errors.size > 0 %}<p class="pos-cx-banner" role="alert">{{ 'modules/cx_feedback/tickets.rule_not_saved' | t | raw_escape_string }}{% if errors.base %} {{ errors.base | join: '; ' | raw_escape_string }}{% endif %}</p>{% endif %}
+<form class="pos-cx-settings pos-cx-rule-edit" method="post" action="{{ action | raw_escape_string }}" data-cx-count-url="{{ count_url | raw_escape_string }}" novalidate>
+  <input type="hidden" name="authenticity_token" value="{{ csrf | raw_escape_string }}">
+  {% if embed %}<input type="hidden" name="embed" value="1">{% endif %}
+  <div class="pos-cx-side2">
+    <div class="pos-cx-col">
+      <section class="pos-cx-card pos-cx-sec" aria-labelledby="cx-rule-which-h">
+        <h2 id="cx-rule-which-h">1. Which reviews</h2>
+        {% if errors.filter %}<p class="pos-cx-error" role="alert">Filter: {{ errors.filter | join: '; ' | raw_escape_string }}</p>{% endif %}
+        {% render 'modules/cx_feedback/filters/review_filter', prefix: 'rule[filter]', filter: rule.filter, options: filter_options, id: 'cx-rule-f' %}
+        <p class="pos-cx-rule-count">Would have matched <b data-cx-rule-count>{{ count_label | raw_escape_string }}</b> in the last 30 days.</p>
+      </section>
+      <section class="pos-cx-card pos-cx-sec" aria-labelledby="cx-rule-target-h">
+        <h2 id="cx-rule-target-h">2. Create a ticket in Support Desk</h2>
+        <div class="pos-cx-tkgrid">
+          <div class="pos-cx-field">
+            <label class="pos-cx-label" for="cx-rule-dep">Department</label>
+            <select class="pos-cx-input" id="cx-rule-dep" name="rule[department_id]"{% if errors.department_id %} aria-invalid="true" aria-describedby="cx-rule-dep-err"{% endif %}>
+              {% for d in options.departments %}
+                {% assign did = d.id | append: '' %}
+                <option value="{{ did | raw_escape_string }}"{% if did == dep %} selected{% endif %}>{{ d.name | raw_escape_string }}</option>
+              {% endfor %}
+            </select>
+            {% if errors.department_id %}<span class="pos-cx-error" id="cx-rule-dep-err">Department {{ errors.department_id | join: '; ' | raw_escape_string }}</span>{% endif %}
+          </div>
+          <div class="pos-cx-field">
+            <label class="pos-cx-label" for="cx-rule-pri">Priority</label>
+            <select class="pos-cx-input" id="cx-rule-pri" name="rule[priority]">
+              {% for p in options.priorities %}
+                <option value="{{ p | raw_escape_string }}"{% if p == pri %} selected{% endif %}>{{ p | upcase | raw_escape_string }}</option>
+              {% endfor %}
+            </select>
+            {% if errors.priority %}<span class="pos-cx-error">Priority {{ errors.priority | join: '; ' | raw_escape_string }}</span>{% endif %}
+          </div>
+          <div class="pos-cx-field">
+            <label class="pos-cx-label" for="cx-rule-cat">Category</label>
+            <select class="pos-cx-input" id="cx-rule-cat" name="rule[category_key]">
+              <option value="">No category</option>
+              {% for c in options.categories %}
+                {% assign ck = c.key | append: '' %}
+                <option value="{{ ck | raw_escape_string }}"{% if ck == cat %} selected{% endif %}>{{ c.label | default: ck | raw_escape_string }}</option>
+              {% endfor %}
+            </select>
+            {% if errors.category_key %}<span class="pos-cx-error">Category {{ errors.category_key | join: '; ' | raw_escape_string }}</span>{% endif %}
+          </div>
+          <div class="pos-cx-field">
+            <label class="pos-cx-label" for="cx-rule-cust">Customer</label>
+            <select class="pos-cx-input" id="cx-rule-cust" disabled><option>{{ 'modules/cx_feedback/tickets.internal' | t | raw_escape_string }}</option></select>
+          </div>
+        </div>
+        <p class="pos-cx-fhelp">{{ 'modules/cx_feedback/tickets.rule_subject_help' | t | raw_escape_string }}</p>
+      </section>
+    </div>
+    <section class="pos-cx-card pos-cx-sec pos-cx-form" aria-labelledby="cx-rule-h">
+      <h2 id="cx-rule-h">Rule</h2>
+      {% render 'modules/cx_feedback/ui/text_field', id: 'cx-rule-name', name: 'rule[name]', label: 'Name', value: rule.name, errors: errors.name, required: true, maxlength: 120 %}
+      <input type="hidden" name="rule[enabled]" value="0">
+      <label class="pos-cx-check"><input type="checkbox" id="cx-rule-enabled" name="rule[enabled]" value="1"{% if rule.enabled != false %} checked{% endif %}> Enabled</label>
+      <p class="pos-cx-notice">{{ 'modules/cx_feedback/tickets.rule_note' | t | raw_escape_string }}</p>
+      <p class="pos-cx-rule-btns">
+        <button class="pos-cx-btn pos-cx-btn--primary" type="submit" name="op" value="save">Save rule</button>
+        <a class="pos-cx-btn" href="{{ settings_url | raw_escape_string }}">Cancel</a>
+        {% unless is_new %}<button class="pos-cx-btn pos-cx-btn--danger" type="submit" name="op" value="delete" formnovalidate data-cx-confirm="{{ confirm_text | raw_escape_string }}">Delete</button>{% endunless %}
+      </p>
+    </section>
+  </div>
+</form>
+<script src="{{ 'modules/cx_feedback/pos-cx-tickets.js' | asset_url }}" defer></script>

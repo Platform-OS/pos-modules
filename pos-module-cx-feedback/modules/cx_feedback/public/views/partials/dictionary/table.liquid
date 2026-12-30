@@ -1,0 +1,33 @@
+{% doc %}
+  Dictionary list (DIC-01): active topics in creation order with name,
+  description and keyword examples; Edit and Delete open dialogs.
+  @param {object} topics - Active topics
+{% enddoc %}
+<table class="pos-cx-dtable">
+  <thead><tr><th scope="col">Topic</th><th scope="col">Description</th><th scope="col">Keyword examples</th><th scope="col"><span class="pos-cx-sr">Actions</span></th></tr></thead>
+  <tbody>
+    {% for t in topics %}
+      {% liquid
+        assign edit = { "id": null, "name": null, "description": null, "examples": null }
+        assign edit.id = t.id
+        assign edit.name = t.name
+        assign edit.description = t.description
+        assign edit.examples = t.examples | default: []
+        assign del = { "id": null, "name": null }
+        assign del.id = t.id
+        assign del.name = t.name
+      %}
+      <tr data-cx-topic-row data-name="{{ t.name | downcase | raw_escape_string }}">
+        <td class="pos-cx-nm">{{ t.name | raw_escape_string }}</td>
+        <td class="pos-cx-ds">{{ t.description | raw_escape_string }}</td>
+        <td><div class="pos-cx-kw">{% for e in t.examples %}<span>{{ e | raw_escape_string }}</span>{% endfor %}</div></td>
+        <td class="pos-cx-act">
+          <button type="button" class="pos-cx-link" data-cx-edit-topic="{{ edit | json | raw_escape_string }}">Edit<span class="pos-cx-sr"> {{ t.name | raw_escape_string }}</span></button>
+          &nbsp;·&nbsp;
+          <button type="button" class="pos-cx-link" data-cx-delete-topic="{{ del | json | raw_escape_string }}">Delete<span class="pos-cx-sr"> {{ t.name | raw_escape_string }}</span></button>
+        </td>
+      </tr>
+    {% endfor %}
+  </tbody>
+</table>
+<p class="pos-cx-empty" data-cx-dict-none{% if topics.size > 0 %} hidden{% endif %}>{% if topics.size == 0 %}No topics yet. Add the first topic to start tagging reviews.{% else %}No topics match the search.{% endif %}</p>

@@ -1,0 +1,21 @@
+{% doc %}
+  Example app only (not shipped): a stand-in for Support Desk's
+  cx_feedback_ticket_options (CX-55), so CX's ticket UI can be tested on an
+  instance without Support Desk. It answers only when a test turns it on:
+  context.exports.cx_test_support.on (unit tests) or the cookie
+  cx_fake_support=1 (Playwright). Otherwise nil, as if Support were absent.
+{% enddoc %}
+{% liquid
+  assign on = false
+  if context.exports.cx_test_support.on == true
+    assign on = true
+  endif
+  if context.cookies.cx_fake_support == '1'
+    assign on = true
+  endif
+  unless on
+    return nil
+  endunless
+  assign options = { "departments": [{ "id": "fake-tp", "name": "TP oversight" }, { "id": "fake-permits", "name": "Permits" }], "priorities": ["p0", "p1", "p2", "p3"], "categories": [{ "key": "inspection_quality", "label": "Inspection quality" }, { "key": "conduct", "label": "Conduct" }], "default_department_id": "fake-tp" }
+  return options
+%}

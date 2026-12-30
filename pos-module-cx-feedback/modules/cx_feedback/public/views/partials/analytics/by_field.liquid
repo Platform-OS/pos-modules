@@ -1,0 +1,54 @@
+{% doc %}
+  "By agent" table (CX-51, Product PRD §6.5): one row per value of a survey
+  field with responses, average score, the 1–5 split and negative mentions.
+  Column headers sort the table (pos-cx.js, aria-sort); the value links to the
+  page filtered by it, and a click anywhere on the row follows that link.
+  @param {object} result - queries/analytics/by_field (rows carry url)
+  @param {string} label - Field label, e.g. "Agent"
+{% enddoc %}
+<section class="pos-cx-card pos-cx-chart" aria-labelledby="cx-byf-h">
+  <h2 id="cx-byf-h">By {{ label | downcase | raw_escape_string }}</h2>
+  <p class="pos-cx-sub">Responses in the selected period. Choose a {{ label | downcase | raw_escape_string }} to filter by it.</p>
+  {% if result.rows.size == 0 %}
+    <p class="pos-cx-empty">No responses with a {{ label | downcase | raw_escape_string }} in this period</p>
+  {% else %}
+    <div class="pos-cx-scroll">
+      <table class="pos-cx-table" data-cx-sortable>
+        <caption class="pos-cx-sr">By {{ label | downcase | raw_escape_string }}; column headers sort the table</caption>
+        <thead>
+          <tr>
+            <th scope="col" aria-sort="none"><button type="button" data-cx-sort="text">{{ label | raw_escape_string }}</button></th>
+            <th scope="col" class="pos-cx-n" aria-sort="descending"><button type="button" data-cx-sort="num">Responses</button></th>
+            <th scope="col" class="pos-cx-n" aria-sort="none"><button type="button" data-cx-sort="num">Avg score</button></th>
+            <th scope="col">Score split</th>
+            <th scope="col" class="pos-cx-n" aria-sort="none"><button type="button" data-cx-sort="num">Negative mentions</button></th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in result.rows %}
+            <tr data-cx-row-link>
+              <td data-sort="{{ row.value | downcase | raw_escape_string }}"><a href="{{ row.url | raw_escape_string }}">{{ row.value | raw_escape_string }}</a></td>
+              <td class="pos-cx-n" data-sort="{{ row.responses | raw_escape_string }}">{{ row.responses | raw_escape_string }}</td>
+              <td class="pos-cx-n" data-sort="{{ row.avg | raw_escape_string }}">{{ row.avg | raw_escape_string }}</td>
+              <td>
+                {% assign split_text = '' %}
+                <span class="pos-cx-split" aria-hidden="true">
+                  {% for i in (1..5) %}
+                    {% assign k = i | append: '' %}
+                    {% assign n = row.scores[k] | default: 0 %}
+                    {% if n > 0 %}{% assign w = n | times: 100.0 | divided_by: row.responses | round: 1 %}<i class="pos-cx-split-{{ k }}" style="width: {{ w }}%"></i>{% endif %}
+                    {% assign part = k | append: ': ' | append: n %}
+                    {% assign split_text = split_text | append: part %}{% unless forloop.last %}{% assign split_text = split_text | append: ', ' %}{% endunless %}
+                  {% endfor %}
+                </span>
+                <span class="pos-cx-sr">Scores {{ split_text | raw_escape_string }}</span>
+              </td>
+              <td class="pos-cx-n" data-sort="{{ row.negative | raw_escape_string }}">{{ row.negative | raw_escape_string }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% if result.capped %}<p class="pos-cx-notice">Counted the first 20,000 responses of the period.</p>{% endif %}
+  {% endif %}
+</section>

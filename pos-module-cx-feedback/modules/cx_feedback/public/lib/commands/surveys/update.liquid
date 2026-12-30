@@ -1,0 +1,29 @@
+{% doc %}
+  Updates a survey (CX-47): only the keys given change. The origin cannot
+  change. Returns { valid, errors, survey }.
+  @param {string} id - cx_survey id
+  @param {object} object - Any of the surveys/create fields, plus updated_by
+{% enddoc %}
+{% liquid
+  function object = 'modules/cx_feedback/commands/surveys/update/build', id: id, object: object
+  if object.found
+    function object = 'modules/cx_feedback/commands/surveys/create/check', object: object
+    if object.origin != object.old_origin
+      assign errs = object.errors
+      assign errs.origin = ["cannot change"]
+      assign object.errors = errs
+      assign object.valid = false
+    endif
+  endif
+  if object.valid
+    function object = 'modules/cx_feedback/commands/surveys/update/execute', object: object
+  else
+    assign out = { "valid": false, "survey": null }
+    assign out.errors = object.errors | default: {}
+    if object.found == false
+      assign out.errors = { "id": ["not found"] }
+    endif
+    return out
+  endif
+  return object
+%}

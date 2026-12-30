@@ -1,0 +1,38 @@
+{% doc %}
+  Support Desk integration (CX-55, Technical PRD §2.1). Fires the hook
+  cx_feedback_ticket_options (no params) once per request and returns the
+  first answer: { departments: [{ id, name }], priorities: ["p0".."p3"],
+  categories: [{ key, label }], default_department_id }, or null when no
+  module implements the hook (empty result: Support Desk is not installed).
+  Every piece of ticket UI (Create ticket, ticket badge and filter, ticket
+  rules) and the rule evaluation run only when this is not null.
+{% enddoc %}
+{% liquid
+  assign memo = context.exports.cx_feedback_support
+  if memo.decided == true
+    return memo.options
+  endif
+  function results = 'modules/core/commands/hook/fire', hook: 'cx_feedback_ticket_options'
+  assign options = null
+  for r in results
+    assign kind = r | type_of
+    if kind contains 'Hash'
+      assign options = r
+      break
+    endif
+  endfor
+  if options
+    if options.departments == blank
+      assign options.departments = []
+    endif
+    if options.priorities == blank
+      assign options.priorities = ["p0", "p1", "p2", "p3"]
+    endif
+    if options.categories == blank
+      assign options.categories = []
+    endif
+  endif
+  assign decided = true
+  export decided, options, namespace: 'cx_feedback_support'
+  return options
+%}

@@ -1,0 +1,115 @@
+{% doc %}
+  Survey-scoped shared filter (CX-48): survey fields, options per survey,
+  match truth table with survey scope, a filter without survey = the default
+  survey, check, people, sentence, payload survey and URL.
+  @param {object} contract - The test contract object
+{% enddoc %}
+{% liquid
+  function _ = 'cx_test/reset', import_mode: false
+  function sid = 'cx_test/survey_id'
+  assign so = { "key": "ut-support", "name": "UT Support", "status": "live", "fields": [{ "key": "department", "label": "Department" }, { "key": "agent", "label": "Agent" }, { "key": "category", "label": "Category" }, { "key": "note", "label": "Note", "filter": false }] }
+  function rs = 'modules/cx_feedback/commands/surveys/create', object: so
+  assign sup = rs.survey.id
+
+  # reviews: two Support answers, one inspection review (same agency id everywhere)
+  assign base = { "survey_key": "ut-support", "agency_id": "ut1", "comment": "", "reviewed_at": "2001-09-01T12:00:00Z", "customer_id": "ut-c1", "customer_email": "c1@example.com" }
+  assign a = base | hash_merge: {}
+  assign a.score = 2
+  assign a.properties = { "department": "UT Dept A", "agent": "UT Agent", "category": "Billing", "note": "n", "junk": "x" }
+  function a = 'cx_test/review', external_id: 's1', overrides: a
+  function r1 = 'modules/cx_feedback/commands/reviews/upsert', object: a
+  assign b = base | hash_merge: {}
+  assign b.score = 5
+  assign b.properties = { "department": "UT Dept B" }
+  function b = 'cx_test/review', external_id: 's2', overrides: b
+  function r2 = 'modules/cx_feedback/commands/reviews/upsert', object: b
+  assign d = { "score": 2, "comment": "", "reviewed_at": "2001-09-01T12:00:00Z", "customer_id": "ut-c1", "customer_email": "c1@example.com", "properties": { "inspection_type": "UT Plumbing", "permit": "UT-B26" } }
+  function d = 'cx_test/review', external_id: 'd1', overrides: d
+  function r3 = 'modules/cx_feedback/commands/reviews/upsert', object: d
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: r1.survey_id, expected: sup, field_name: 'answer in the Support survey'
+
+  # survey fields decide the stored properties
+  function rv = 'modules/cx_feedback/queries/reviews/find', id: r1.review_id
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: rv.properties.department, expected: 'UT Dept A', field_name: 'survey field kept'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: rv.properties.junk, expected: nil, field_name: 'non-field property dropped'
+
+  # options per survey
+  function os = 'modules/cx_feedback/queries/filters/options', survey_id: sup
+  assign labels = os.keys | map: 'label' | join: ','
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: labels, expected: 'Department,Agent,Category', field_name: 'Support filter fields'
+  assign depts = os.props.department | join: ','
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: depts, expected: 'UT Dept A,UT Dept B', field_name: 'Support department values'
+  function od = 'modules/cx_feedback/queries/filters/options'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: od.keys[0].label, expected: 'Agency', field_name: 'inspection survey starts with Agency'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: od.survey_id, expected: sid, field_name: 'no survey: default survey options'
+  assign has_plumbing = false
+  if od.inspection_types contains 'UT Plumbing'
+    assign has_plumbing = true
+  endif
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: has_plumbing, expected: true, field_name: 'inspection values in default survey'
+  assign leak = false
+  if od.props.department != nil or os.inspection_types contains 'UT Plumbing'
+    assign leak = true
+  endif
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: leak, expected: false, field_name: 'options never mix surveys'
+  assign sup_keys = od.by_survey[sup].keys | map: 'label' | join: ','
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: sup_keys, expected: 'Department,Agent,Category', field_name: 'by_survey for the form'
+  function fv = 'modules/cx_feedback/queries/facets/values', kind: 'prop', key: 'department', survey_id: sid
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: fv.values.size, expected: 0, field_name: 'facet values per survey'
+
+  # match truth table with survey scope
+  function ps1 = 'modules/cx_feedback/queries/reviews/payload', review_id: r1.review_id, host: 'cx.example.com', base: '/app/backoffice'
+  function ps2 = 'modules/cx_feedback/queries/reviews/payload', review_id: r2.review_id
+  function pd1 = 'modules/cx_feedback/queries/reviews/payload', review_id: r3.review_id
+  assign f_none = '{}'
+  assign f_sup = '{"survey_id":"' | append: sup | append: '"}'
+  assign f_dept = '{"survey_id":"' | append: sup | append: '","props":{"department":["UT Dept A"]}}'
+  assign f_five = '{"survey_id":"' | append: sup | append: '","scores":[5]}'
+  assign f_def = '{"survey_id":"' | append: sid | append: '","scores":[2]}'
+  assign rows = 'none,s1,false|none,d1,true|sup,s1,true|sup,s2,true|sup,d1,false|dept,s1,true|dept,s2,false|five,s1,false|five,s2,true|def,d1,true|def,s1,false' | split: '|'
+  assign filters = { "none": null, "sup": null, "dept": null, "five": null, "def": null }
+  assign filters.none = f_none
+  assign filters.sup = f_sup
+  assign filters.dept = f_dept
+  assign filters.five = f_five
+  assign filters.def = f_def
+  assign payloads = { "s1": null, "s2": null, "d1": null }
+  assign payloads.s1 = ps1
+  assign payloads.s2 = ps2
+  assign payloads.d1 = pd1
+  for row in rows
+    assign c = row | split: ','
+    function m = 'modules/cx_feedback/helpers/filters/match', filter: filters[c[0]], payload: payloads[c[1]]
+    assign got = m | append: ''
+    assign name = 'match ' | append: c[0] | append: ' / ' | append: c[1]
+    function contract = 'modules/tests/assertions/equal', contract: contract, given: got, expected: c[2], field_name: name
+  endfor
+
+  # check: no survey → the default survey written in; props only the survey's filter fields
+  function k0 = 'modules/cx_feedback/commands/filters/check', object: '{}'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: k0.object.survey_id, expected: sid, field_name: 'check fills the default survey'
+  function k1 = 'modules/cx_feedback/commands/filters/check', object: f_dept
+  function contract = 'modules/tests/assertions/valid_object', contract: contract, object: k1, field_name: 'Support filter valid'
+  assign bad = '{"survey_id":"' | append: sup | append: '","props":{"note":["n"]}}'
+  function k2 = 'modules/cx_feedback/commands/filters/check', object: bad
+  function contract = 'modules/tests/assertions/presence', contract: contract, object: k2.errors, field_name: 'props'
+  function k3 = 'modules/cx_feedback/commands/filters/check', object: '{"survey_id":"999999999"}'
+  function contract = 'modules/tests/assertions/presence', contract: contract, object: k3.errors, field_name: 'survey_id'
+
+  # people and counts never mix surveys (agency ut1 is in both)
+  function pa = 'modules/cx_feedback/queries/filters/people', filter: '{"agency_ids":["ut1"],"scores":[2]}'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: pa.total_reviews, expected: 1, field_name: 'people: default survey only'
+  function pb = 'modules/cx_feedback/queries/filters/people', filter: f_sup
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: pb.total_reviews, expected: 2, field_name: 'people: Support survey'
+
+  # sentence and payload
+  function sn = 'modules/cx_feedback/helpers/filters/sentence', filter: f_dept, options: od
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: sn, expected: 'survey is UT Support AND department is UT Dept A', field_name: 'sentence with survey'
+  function sn2 = 'modules/cx_feedback/helpers/filters/sentence', filter: f_def, options: od
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: sn2, expected: 'score is 2', field_name: 'default survey sentence unchanged'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: ps1.survey.name, expected: 'UT Support', field_name: 'payload survey name'
+  assign url = 'https://cx.example.com/app/backoffice/cx-feedback/surveys/ut-support/reviews?review=' | append: r1.review_id
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: ps1.url, expected: url, field_name: 'payload survey URL with base'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: ps1.properties.agent, expected: 'UT Agent', field_name: 'payload survey field'
+  function _ = 'cx_test/reset'
+%}

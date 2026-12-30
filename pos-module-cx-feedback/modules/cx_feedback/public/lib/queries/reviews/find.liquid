@@ -1,0 +1,17 @@
+{% doc %}
+  One review by record id, or null. Refuses a blank id.
+  @param {string} id - cx_review id
+{% enddoc %}
+{% liquid
+  assign keys = []
+  assign keys << id
+  function ok = 'modules/cx_feedback/helpers/require_filter', values: keys
+  unless ok
+    return null
+  endunless
+  assign rid = id | append: ''
+  assign f = { "table": { "value": "modules/cx_feedback/cx_review" }, "id": { "value": null } }
+  assign f.id.value = rid
+  graphql r = 'modules/cx_feedback/reviews/search', filter: f, per_page: 1
+  return r.records.results.first
+%}

@@ -1,0 +1,17 @@
+{% doc %}
+  301 target for a pre-iteration-3 page (CX-49): the default survey's page
+  `/cx-feedback/surveys/<key>/<tab>` with the request's query string kept
+  (filters, review=, embed=1).
+  @param {string} tab - reviews | analytics | drivers
+  @param {object} params - context.params
+{% enddoc %}
+{% liquid
+  function survey = 'modules/cx_feedback/queries/surveys/current'
+  assign key = survey.key | default: 'inspection_reviews'
+  function qs = 'modules/cx_feedback/helpers/request_query', params: params
+  assign target = '/cx-feedback/surveys/' | append: key | append: '/' | append: tab
+  if qs != blank
+    assign target = target | append: '?' | append: qs
+  endif
+  return target
+%}

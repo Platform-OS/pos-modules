@@ -1,0 +1,56 @@
+{% doc %}
+  Normalises an invite: ids and texts trimmed, the email lower-cased,
+  properties kept as strings (at most 20 keys, values ≤ 200 characters),
+  context { ticket_number ≤ 100, subject ≤ 300 }, brand name ≤ 120, the
+  host without a scheme or a trailing slash. Loads the survey.
+  @param {object} object - See commands/surveys/invite
+{% enddoc %}
+{% liquid
+  assign o = { "valid": false }
+  assign o.survey_id = object.survey_id | append: '' | strip
+  assign o.external_id = object.external_id | append: '' | strip
+  assign o.email = object.recipient.email | append: '' | strip | downcase
+  assign o.name = object.recipient.name | append: '' | strip | slice: 0, 200
+  assign o.brand_name = object.brand.name | append: '' | strip | slice: 0, 120
+
+  assign props = {}
+  assign kind = object.properties | type_of
+  if kind contains 'Hash'
+    assign n = 0
+    for pair in object.properties
+      if n >= 20
+        break
+      endif
+      assign k = pair[0] | append: '' | strip | slice: 0, 60
+      assign v = pair[1] | append: '' | strip | slice: 0, 200
+      if k != blank and v != blank
+        assign props[k] = v
+        assign n = n | plus: 1
+      endif
+    endfor
+  endif
+  assign o.properties = props
+
+  assign ctx = { "ticket_number": null, "subject": null }
+  assign kind = object.context | type_of
+  if kind contains 'Hash'
+    assign tn = object.context.ticket_number | append: '' | strip | slice: 0, 100
+    assign sj = object.context.subject | append: '' | strip | slice: 0, 300
+    assign ctx.ticket_number = tn | default: nil
+    assign ctx.subject = sj | default: nil
+  endif
+  assign o.context = ctx
+
+  assign host = object.host | default: context.location.host | append: '' | strip
+  assign host = host | remove_first: 'https://' | remove_first: 'http://'
+  assign host = host | split: '/' | first
+  assign o.host = host
+  assign o.days = object.days | default: 30 | plus: 0
+
+  assign o.survey = null
+  if o.survey_id != blank
+    function survey = 'modules/cx_feedback/queries/surveys/find', id: o.survey_id
+    assign o.survey = survey
+  endif
+  return o
+%}

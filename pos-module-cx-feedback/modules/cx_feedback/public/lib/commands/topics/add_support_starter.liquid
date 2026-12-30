@@ -1,0 +1,40 @@
+{% doc %}
+  Adds the Support starter topics to the shared dictionary (CX-54, Product PRD
+  §6.9): Response speed, Problem solved, Communication, Knowledge, Outcome
+  clarity, Friendliness. Runs once: the setting support_starter_topics records
+  when it ran, and a second call adds nothing. Topics whose name already exists
+  (case-insensitive) are skipped. New support answers are analysed with them
+  (topics/create bumps the dictionary version).
+  Returns { valid, added, skipped, already }.
+  @param {string} [added_by] - User id
+{% enddoc %}
+{% liquid
+  assign out = { "valid": true, "added": 0, "skipped": 0, "already": false }
+  function settings = 'modules/cx_feedback/helpers/settings'
+  if settings.support_starter_topics != blank
+    assign out.already = true
+    return out
+  endif
+  assign starter = [{ "name": "Response speed", "description": "How quickly the team answered and resolved the request.", "examples": ["took three days to get a first answer", "replied within the hour"] }, { "name": "Problem solved", "description": "Whether the customer's problem was actually fixed.", "examples": ["fixed the login issue in one reply", "it still does not work"] }, { "name": "Communication", "description": "How clearly and politely the team kept the customer informed.", "examples": ["I had to explain the problem twice", "kept me updated at every step"] }, { "name": "Knowledge", "description": "The agent's expertise and the correctness of the answer.", "examples": ["the answer was correct", "did not know the product"] }, { "name": "Outcome clarity", "description": "Whether the customer knows what happens next and when.", "examples": ["I still don't know when the refund lands", "clear next steps"] }, { "name": "Friendliness", "description": "The tone and courtesy of the agent.", "examples": ["very friendly and patient", "the reply felt rude"] } ]
+  function active = 'modules/cx_feedback/queries/topics/all_active'
+  assign existing = active | map: 'name_key'
+  for t in starter
+    assign nk = t.name | downcase | strip
+    if existing contains nk
+      assign out.skipped = out.skipped | plus: 1
+      continue
+    endif
+    function r = 'modules/cx_feedback/commands/topics/create', object: t
+    if r.valid
+      assign out.added = out.added | plus: 1
+    else
+      assign out.skipped = out.skipped | plus: 1
+    endif
+  endfor
+  assign stamp = { "at": null, "by": null, "added": 0 }
+  assign stamp.at = 'now' | to_time: 'UTC' | strftime: '%Y-%m-%dT%H:%M:%SZ'
+  assign stamp.by = added_by | append: ''
+  assign stamp.added = out.added
+  function _ = 'modules/cx_feedback/commands/settings/set', key: 'support_starter_topics', value: stamp
+  return out
+%}

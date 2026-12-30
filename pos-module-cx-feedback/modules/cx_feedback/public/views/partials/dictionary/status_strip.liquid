@@ -1,0 +1,22 @@
+{% doc %}
+  Analysis status strip (DIC-01, CX-07): Analysed · Pending · No text ·
+  Failed with "Retry failed" (POST, CSRF). Stale pending reviews count as
+  failed (failed_display).
+  @param {object} status - queries/analysis/status
+  @param {string} csrf - context.authenticity_token
+  @param {boolean} [queued] - Shown after a no-JS retry (?retry=queued)
+{% enddoc %}
+<div class="pos-cx-card pos-cx-strip" role="group" aria-label="Analysis status">
+  <span>Analysed <b data-cx-status="analysed">{{ status.analysed | raw_escape_string }}</b></span>
+  <span>Pending <b data-cx-status="pending">{{ status.pending | minus: status.stale_pending | raw_escape_string }}</b></span>
+  <span>No text <b data-cx-status="no_text">{{ status.no_text | raw_escape_string }}</b></span>
+  <span class="pos-cx-failed">Failed <b data-cx-status="failed">{{ status.failed_display | raw_escape_string }}</b></span>
+  {% if status.backfill.started_at != blank and status.backfill.finished_at == blank %}<span>Importing: analysis of existing reviews in progress</span>{% endif %}
+  {% if queued %}<span role="status">Failed reviews queued for analysis</span>{% endif %}
+  {% if status.failed_display > 0 %}
+    <form method="post" action="/cx-feedback/analysis/retry" data-cx-retry data-count="{{ status.failed_display | raw_escape_string }}">
+      <input type="hidden" name="authenticity_token" value="{{ csrf | raw_escape_string }}">
+      <button class="pos-cx-btn pos-cx-btn--small" type="submit">Retry failed</button>
+    </form>
+  {% endif %}
+</div>

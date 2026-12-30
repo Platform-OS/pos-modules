@@ -1,0 +1,56 @@
+{% doc %}
+  Top topics (DRV-02): mentions and a stacked bar (negative, neutral,
+  positive) relative to the most-mentioned topic; hover/focus shows counts
+  and %. Top 10, then "All topics (N)".
+  @param {object} drivers - queries/analytics/drivers
+{% enddoc %}
+<section class="pos-cx-card pos-cx-chart" aria-labelledby="cx-top-h">
+  <h2 id="cx-top-h">Top topics {% render 'modules/cx_feedback/analytics/help', id: 'cx-top-help', text: 'Mentions = analysed reviews in the period that mention the topic. The bar splits them into negative, neutral and positive mentions; its length is relative to the most-mentioned topic.' %}</h2>
+  <p class="pos-cx-sub">How often customers talk about each topic, and how they feel about it</p>
+  {% if drivers.top.size == 0 %}
+    <p class="pos-cx-empty">Not enough reviews in this period</p>
+  {% else %}
+    <div class="pos-cx-tt pos-cx-tt--head" aria-hidden="true"><span>Topic</span><span>Mentions</span><span>Sentiment split</span></div>
+    {% for t in drivers.top limit: 10 %}
+      {% liquid
+        assign width = t.mentions | times: 100.0 | divided_by: drivers.max_mentions | round: 1
+        assign wn = t.negative | times: 100.0 | divided_by: t.mentions | round: 2
+        assign wu = t.neutral | times: 100.0 | divided_by: t.mentions | round: 2
+        assign wp = t.positive | times: 100.0 | divided_by: t.mentions | round: 2
+        assign tip = t.name | append: ': ' | append: t.mentions | append: ' mentions — negative ' | append: t.negative | append: ' (' | append: t.neg_pct | append: '%), neutral ' | append: t.neutral | append: ' (' | append: t.neu_pct | append: '%), positive ' | append: t.positive | append: ' (' | append: t.pos_pct | append: '%)'
+      %}
+      <div class="pos-cx-tt{% if t.deleted %} pos-cx-tt--deleted{% endif %}" data-cx-topic="{{ t.id | raw_escape_string }}">
+        <span class="pos-cx-tt-name">{{ t.name | raw_escape_string }}{% if t.deleted %} (deleted){% endif %}</span>
+        <span>{{ t.mentions | raw_escape_string }}</span>
+        <span class="pos-cx-stack pos-cx-hoverable" style="width: {{ width | raw_escape_string }}%" tabindex="0" data-cx-tip="{{ tip | raw_escape_string }}" aria-label="{{ tip | raw_escape_string }}">
+          {% if t.negative > 0 %}<span class="pos-cx-bar-neg" style="width: {{ wn | raw_escape_string }}%"></span>{% endif %}
+          {% if t.neutral > 0 %}<span class="pos-cx-bar-neu" style="width: {{ wu | raw_escape_string }}%"></span>{% endif %}
+          {% if t.positive > 0 %}<span class="pos-cx-bar-pos" style="width: {{ wp | raw_escape_string }}%"></span>{% endif %}
+        </span>
+      </div>
+    {% endfor %}
+    {% if drivers.top.size > 10 %}
+      <details class="pos-cx-all"><summary>All topics ({{ drivers.top.size | raw_escape_string }})</summary>
+        {% for t in drivers.top offset: 10 %}
+      {% liquid
+        assign width = t.mentions | times: 100.0 | divided_by: drivers.max_mentions | round: 1
+        assign wn = t.negative | times: 100.0 | divided_by: t.mentions | round: 2
+        assign wu = t.neutral | times: 100.0 | divided_by: t.mentions | round: 2
+        assign wp = t.positive | times: 100.0 | divided_by: t.mentions | round: 2
+        assign tip = t.name | append: ': ' | append: t.mentions | append: ' mentions — negative ' | append: t.negative | append: ' (' | append: t.neg_pct | append: '%), neutral ' | append: t.neutral | append: ' (' | append: t.neu_pct | append: '%), positive ' | append: t.positive | append: ' (' | append: t.pos_pct | append: '%)'
+      %}
+      <div class="pos-cx-tt{% if t.deleted %} pos-cx-tt--deleted{% endif %}" data-cx-topic="{{ t.id | raw_escape_string }}">
+        <span class="pos-cx-tt-name">{{ t.name | raw_escape_string }}{% if t.deleted %} (deleted){% endif %}</span>
+        <span>{{ t.mentions | raw_escape_string }}</span>
+        <span class="pos-cx-stack pos-cx-hoverable" style="width: {{ width | raw_escape_string }}%" tabindex="0" data-cx-tip="{{ tip | raw_escape_string }}" aria-label="{{ tip | raw_escape_string }}">
+          {% if t.negative > 0 %}<span class="pos-cx-bar-neg" style="width: {{ wn | raw_escape_string }}%"></span>{% endif %}
+          {% if t.neutral > 0 %}<span class="pos-cx-bar-neu" style="width: {{ wu | raw_escape_string }}%"></span>{% endif %}
+          {% if t.positive > 0 %}<span class="pos-cx-bar-pos" style="width: {{ wp | raw_escape_string }}%"></span>{% endif %}
+        </span>
+      </div>
+        {% endfor %}
+      </details>
+    {% endif %}
+    <div class="pos-cx-legend" aria-hidden="true"><span><i class="pos-cx-bar-neg"></i>Negative</span><span><i class="pos-cx-bar-neu"></i>Neutral</span><span><i class="pos-cx-bar-pos"></i>Positive</span></div>
+  {% endif %}
+</section>

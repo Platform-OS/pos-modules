@@ -1,0 +1,66 @@
+{% doc %}
+  Create ticket dialog (CX-57, prototype S2): Department (default: Support
+  Desk's default_department_id), Priority (P0–P3, default P1), Category (all
+  from Support Desk), Customer fixed to "Internal: no email to the customer",
+  and a preview of the subject and tags. pos-cx-tickets.js fills the review,
+  posts it (respond=json) and swaps the card's button for the ticket badge.
+  @param {object} options - helpers/integrations/support
+  @param {string} action - POST URL (/cx-feedback/surveys/<key>/tickets)
+  @param {string} csrf - context.authenticity_token
+{% enddoc %}
+{% liquid
+  assign default_dep = options.default_department_id | append: ''
+%}
+<link rel="stylesheet" href="{{ 'modules/cx_feedback/pos-cx-tickets.css' | asset_url }}">
+<dialog class="pos-cx-dialog pos-cx-tkdlg" data-cx-ticket-dialog aria-labelledby="cx-tk-title" aria-describedby="cx-tk-from">
+  <form method="post" action="{{ action | raw_escape_string }}" novalidate>
+    <header><span id="cx-tk-title">{{ 'modules/cx_feedback/tickets.dialog_title' | t | raw_escape_string }}</span><button type="button" data-cx-close aria-label="Close">×</button></header>
+    <div class="pos-cx-body">
+      <input type="hidden" name="authenticity_token" value="{{ csrf | raw_escape_string }}">
+      <input type="hidden" name="review_id" value="">
+      <p class="pos-cx-muted" id="cx-tk-from">From the review by <b data-cx-ticket-who></b></p>
+      <p class="pos-cx-error" data-cx-error="base" role="alert" hidden></p>
+      <div class="pos-cx-tkgrid">
+        <div class="pos-cx-field">
+          <label class="pos-cx-label" for="cx-tk-dep">Department</label>
+          <select class="pos-cx-input" id="cx-tk-dep" name="department_id">
+            {% for d in options.departments %}
+              {% assign did = d.id | append: '' %}
+              <option value="{{ did | raw_escape_string }}"{% if did == default_dep %} selected{% endif %}>{{ d.name | raw_escape_string }}</option>
+            {% endfor %}
+          </select>
+          <p class="pos-cx-error" data-cx-error="department_id" role="alert" hidden></p>
+        </div>
+        <div class="pos-cx-field">
+          <label class="pos-cx-label" for="cx-tk-pri">Priority</label>
+          <select class="pos-cx-input" id="cx-tk-pri" name="priority">
+            {% for p in options.priorities %}
+              <option value="{{ p | raw_escape_string }}"{% if p == 'p1' %} selected{% endif %}>{{ p | upcase | raw_escape_string }}</option>
+            {% endfor %}
+          </select>
+          <p class="pos-cx-error" data-cx-error="priority" role="alert" hidden></p>
+        </div>
+        <div class="pos-cx-field">
+          <label class="pos-cx-label" for="cx-tk-cat">Category</label>
+          <select class="pos-cx-input" id="cx-tk-cat" name="category">
+            <option value="">No category</option>
+            {% for c in options.categories %}
+              <option value="{{ c.key | raw_escape_string }}">{{ c.label | default: c.key | raw_escape_string }}</option>
+            {% endfor %}
+          </select>
+          <p class="pos-cx-error" data-cx-error="category" role="alert" hidden></p>
+        </div>
+        <div class="pos-cx-field">
+          <label class="pos-cx-label" for="cx-tk-cust">Customer</label>
+          <select class="pos-cx-input" id="cx-tk-cust" disabled><option>{{ 'modules/cx_feedback/tickets.internal' | t | raw_escape_string }}</option></select>
+        </div>
+      </div>
+      <div class="pos-cx-reads" data-cx-ticket-preview>
+        <div><b>Subject:</b> <span data-cx-ticket-subject></span></div>
+        <div><b>Tags:</b> <span data-cx-ticket-tags></span></div>
+      </div>
+    </div>
+    <footer><button type="button" class="pos-cx-btn" data-cx-close>Cancel</button><button type="submit" class="pos-cx-btn pos-cx-btn--primary">Create ticket</button></footer>
+  </form>
+</dialog>
+<script src="{{ 'modules/cx_feedback/pos-cx-tickets.js' | asset_url }}" defer></script>

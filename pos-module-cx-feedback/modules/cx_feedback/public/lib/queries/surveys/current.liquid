@@ -1,0 +1,26 @@
+{% doc %}
+  The survey with this id, else the default survey (settings.default_survey_id);
+  null when neither exists. Memoised per request.
+  @param {string} [survey_id] - cx_survey id
+{% enddoc %}
+{% liquid
+  assign sid = survey_id | append: ''
+  if sid == blank
+    function settings = 'modules/cx_feedback/helpers/settings'
+    assign sid = settings.default_survey_id | append: ''
+  endif
+  if sid == blank
+    return null
+  endif
+  assign memo = context.exports.cx_feedback_surveys.by_id | default: {}
+  if memo[sid] != nil
+    return memo[sid]
+  endif
+  function s = 'modules/cx_feedback/queries/surveys/find', id: sid
+  if s
+    assign by_id = memo | hash_merge: {}
+    assign by_id[sid] = s
+    export by_id, namespace: 'cx_feedback_surveys'
+  endif
+  return s
+%}

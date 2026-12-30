@@ -1,0 +1,15 @@
+{% doc %}
+  Number of ticket rules of one survey (CX-59, Surveys list card "N ticket
+  rules"). 0 for a blank survey id.
+  @param {string} survey_id - cx_survey id
+{% enddoc %}
+{% liquid
+  assign sid = survey_id | append: '' | strip
+  if sid == blank
+    return 0
+  endif
+  assign f = { "table": { "value": "modules/cx_feedback/cx_ticket_rule" }, "properties": [{ "name": "survey_id", "value": null }] }
+  assign f.properties[0].value = sid
+  graphql c = 'modules/cx_feedback/records/count', filter: f
+  return c.records.total_entries
+%}

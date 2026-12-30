@@ -1,0 +1,22 @@
+{% doc %}
+  Test helper: exports a stubbed Anthropic Messages response whose text block
+  is the given structured output.
+  @param {object} output - { topics: [...] }
+  @param {string} [stop_reason] - Default end_turn
+{% enddoc %}
+{% liquid
+  assign text = output | json
+  assign block = { "type": "text", "text": null }
+  assign block.text = text
+  assign content = []
+  assign content << block
+  assign body = { "id": "msg_stub", "type": "message", "stop_reason": "end_turn", "usage": { "input_tokens": 1, "output_tokens": 1 } }
+  assign body.content = content
+  if stop_reason
+    assign body.stop_reason = stop_reason
+  endif
+  assign response = { "status": 200, "body": null }
+  assign response.body = body | json
+  export response, namespace: 'cx_feedback_anthropic_stub'
+  return response
+%}

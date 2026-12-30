@@ -1,0 +1,164 @@
+{% doc %}
+  Everything the Reviews page renders (CX-12, CX-13), so the page stays a
+  thin template: first page of cards, summary bar, filter options with
+  counts (date + agency only, queries/stats/topic_totals), Clear URLs, the
+  plain-language filter summary and the empty-state flags.
+  Queries: 1 list + 1 mentions + 8 counts + stats rows + topics + filter values.
+  @param {object} filters - helpers/filters_from_params
+  @param {object} params - context.params (raw search text, embed)
+  URLs are the survey's pages /cx-feedback/surveys/<key>/… (CX-49): out.base,
+  out.reviews_url, out.values_url (values.json with survey=<key>), out.tab_query.
+  CX-57: out.support (Support Desk ticket options, null when not installed),
+  out.tickets (true when installed: ticket area, dialog and the Ticket filter)
+  and out.tickets_url (POST endpoint of the Create ticket dialog).
+{% enddoc %}
+{% liquid
+  function settings = 'modules/cx_feedback/helpers/settings'
+  function banner = 'modules/cx_feedback/helpers/config_status'
+  assign tz = settings.timezone | default: 'UTC'
+  assign out = { "embed": false }
+  if params.embed == '1'
+    assign out.embed = true
+  endif
+  assign out.app_title = settings.app_title | default: 'CX Feedback'
+  assign out.banner = banner
+  function support = 'modules/cx_feedback/helpers/integrations/support'
+  assign out.support = support
+  assign out.tickets = false
+  if support
+    assign out.tickets = true
+  endif
+  function survey = 'modules/cx_feedback/queries/surveys/current', survey_id: filters.survey_id
+  assign out.survey = survey
+  function totals = 'modules/cx_feedback/queries/surveys/totals', survey: survey
+  assign out.totals = totals
+  # Agency (a review column) is a filter of imported surveys only (CX-51)
+  assign out.show_agency = true
+  if survey.origin == 'native'
+    assign out.show_agency = false
+  endif
+  assign skey = survey.key | default: 'inspection_reviews'
+  assign out.base = '/cx-feedback/surveys/' | append: skey
+  assign out.reviews_url = out.base | append: '/reviews'
+  assign out.tickets_url = out.base | append: '/tickets'
+  assign skey_enc = skey | url_encode
+  assign out.values_url = '/cx-feedback/reviews/values.json?survey=' | append: skey_enc
+  assign survey_extra = { "survey": null }
+  assign survey_extra.survey = skey
+  function fields = 'modules/cx_feedback/helpers/survey_fields', survey: survey
+  # display fields (cards) and filter fields (Properties filter) of the survey (CX-48)
+  assign out.property_keys = fields
+  assign out.filter_fields = []
+  for fld in fields
+    if fld.filter != false
+      assign out.filter_fields << fld
+    endif
+  endfor
+  function meta_fields = 'modules/cx_feedback/helpers/survey_meta_fields', survey: survey, fields: fields
+  assign out.meta_fields = meta_fields
+  function q_display = 'modules/cx_feedback/helpers/param_string', value: params.q
+  assign out.q_display = q_display | slice: 0, 200
+
+  function topics = 'modules/cx_feedback/queries/topics/all'
+  function page = 'modules/cx_feedback/queries/reviews/cards', filters: filters, topics: topics, per_page: 20
+  assign out.page = page
+  function summary = 'modules/cx_feedback/queries/reviews/summary', filters: filters
+  assign out.summary = summary
+
+  assign out.next_url = null
+  if page.next_cursor != blank
+    function qs = 'modules/cx_feedback/helpers/filters_to_query', filters: filters, cursor: page.next_cursor, embed: out.embed, extra: survey_extra
+    assign out.next_url = '/cx-feedback/reviews/items?' | append: qs
+  endif
+
+  # counts for the selected period and agencies (REV-12)
+  assign from = filters.from
+  assign to = filters.to
+  if from == blank
+    assign from = '2000-01-01'
+    assign to = 'now' | to_time: tz | strftime: '%Y-%m-%d'
+  endif
+  function stats = 'modules/cx_feedback/queries/stats/topic_totals', from: from, to: to, topics: topics, agencies: filters.agencies, props: filters.props, survey_id: filters.survey_id
+  assign out.score_counts = {}
+  for i in (1..5)
+    assign k = i | append: ''
+    assign sk = 'score_' | append: k
+    assign out.score_counts[k] = stats.totals[sk] | default: 0
+  endfor
+
+  # topics: active by count, then deleted ones still present in the period
+  assign active = []
+  assign gone = []
+  assign names = {}
+  for t in topics
+    assign names[t.id] = t.name
+    assign n = stats.topics[t.id].mentions | default: 0
+    assign it = { "id": null, "name": null, "count": 0, "deleted": false }
+    assign it.id = t.id
+    assign it.name = t.name
+    assign it.count = n
+    assign inv = 1000000000 | minus: n | prepend: '0000000000' | slice: -10, 10
+    assign pos = t.position | default: 0 | plus: 1000000
+    assign it.k = inv | append: '|' | append: pos
+    if t.status == 'deleted'
+      if n > 0 or filters.topics contains t.id
+        assign it.deleted = true
+        assign gone << it
+      endif
+    else
+      assign active << it
+    endif
+  endfor
+  assign active = active | sort: 'k'
+  assign gone = gone | sort: 'k'
+  assign out.topic_items = active | concat: gone
+  assign out.no_topics = false
+  if active.size == 0
+    assign out.no_topics = true
+  endif
+
+  # agencies and property values (no silent cap: `more` switches to server search)
+  function ag = 'modules/cx_feedback/queries/facets/values', kind: 'agency', limit: 300, survey_id: filters.survey_id
+  function ag_labels = 'modules/cx_feedback/queries/facets/labels', kind: 'agency', values: filters.agencies, survey_id: filters.survey_id
+  assign out.agency = { "options": null, "more": false, "labels": null }
+  assign out.agency.options = ag.values
+  assign out.agency.more = ag.more
+  assign out.agency.labels = ag_labels
+
+  function blocks = 'modules/cx_feedback/queries/facets/prop_blocks', filters: filters, fields: out.filter_fields, clear_base: out.reviews_url, embed: out.embed
+  assign out.prop_blocks = blocks
+
+  # Clear links
+  assign out.clear = {}
+  assign parts = 'score,agency,topic,sentiment,ticket' | split: ','
+  for p in parts
+    function qs = 'modules/cx_feedback/helpers/filters_to_query', filters: filters, except: p, embed: out.embed
+    assign out.clear[p] = out.reviews_url | append: '?' | append: qs
+  endfor
+  assign out.clear.all = out.reviews_url
+  if out.embed
+    assign out.clear.all = out.reviews_url | append: '?embed=1'
+  endif
+  assign out.dictionary_url = '/cx-feedback/dictionaries'
+  if out.embed
+    assign out.dictionary_url = '/cx-feedback/dictionaries?embed=1'
+  endif
+  # survey tabs keep the date and agency filters
+  function tq = 'modules/cx_feedback/helpers/filters_to_query', filters: filters, except: 'score,topic,sentiment,q,review', embed: out.embed
+  assign out.tab_query = tq
+
+  # plain-language summary of active filters (REV-02)
+  function text = 'modules/cx_feedback/helpers/filters_text', filters: filters, topic_names: names, agency_labels: ag_labels, property_keys: out.property_keys, q: out.q_display
+  assign out.filter_text = text
+
+  assign out.no_reviews_at_all = false
+  if page.total_entries == 0
+    assign any = { "range": "all", "scores": [], "agencies": [], "topics": [], "sentiments": [], "props": {}, "q": "", "survey_id": null }
+    assign any.survey_id = filters.survey_id
+    function one = 'modules/cx_feedback/queries/reviews/search', filters: any, per_page: 1
+    if one.total_entries == 0
+      assign out.no_reviews_at_all = true
+    endif
+  endif
+  return out
+%}

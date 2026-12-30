@@ -1,0 +1,38 @@
+{% doc %}
+  Writes the ticket rule: record_update for an existing rule, else
+  record_create at the end of the list (position = last + 1, created_by).
+  Sets object.rule (queries/rules/find).
+  @param {object} object - Output of rules/save/check (valid)
+{% enddoc %}
+{% liquid
+  assign v = object.values | hash_merge: {}
+  if object.existing
+    function props = 'modules/cx_feedback/helpers/props', values: v
+    graphql w = 'modules/cx_feedback/records/update', id: object.existing.id, properties: props
+    assign rid = object.existing.id
+  else
+    function rules = 'modules/cx_feedback/queries/rules/for_survey', survey_id: object.survey_id
+    assign pos = 0
+    for r in rules
+      if r.position >= pos
+        assign pos = r.position | plus: 1
+      endif
+    endfor
+    assign v.survey_id = object.survey_id
+    assign v.position = pos
+    assign v.created_by = v.updated_by
+    function props = 'modules/cx_feedback/helpers/props', values: v
+    graphql w = 'modules/cx_feedback/records/create', table: 'modules/cx_feedback/cx_ticket_rule', properties: props
+    assign rid = w.record.id
+  endif
+  if w.errors
+    log w.errors, type: 'cx_feedback rule save error'
+    assign object.valid = false
+    assign object.errors = { "base": ["The rule could not be saved"] }
+    return object
+  endif
+  function rule = 'modules/cx_feedback/queries/rules/find', id: rid
+  assign object.rule = rule
+  assign object.id = rid | append: ''
+  return object
+%}

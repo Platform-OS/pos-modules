@@ -1,0 +1,17 @@
+---
+slug: cx-example/filter
+layout: ''
+method: post
+---
+{% doc %}
+  Example app only (not shipped): POST of the filter demo form — the
+  submitted params go through commands/filters/check and are shown back.
+{% enddoc %}
+{% liquid
+  include 'modules/cx_feedback/helpers/require_access', permission: 'cx_feedback.reviews.view'
+  include 'modules/cx_feedback/helpers/require_csrf'
+  function options = 'modules/cx_feedback/queries/filters/options'
+  function result = 'modules/cx_feedback/commands/filters/check', object: context.params.filter
+  function sentence = 'modules/cx_feedback/helpers/filters/sentence', filter: result.object, options: options
+%}
+{% render 'cx_example/filter_page', options: options, filter: result.object, result: result, sentence: sentence, token: context.authenticity_token %}

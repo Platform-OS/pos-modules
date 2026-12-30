@@ -1,0 +1,31 @@
+{% doc %}
+  A unique survey key from a name (CX-53): lower case, a-z and 0-9 with "-"
+  between words, starting with a letter ("s-" prefix otherwise), at most 46
+  characters, then "-2", "-3"… while another survey has it. Blank name = blank.
+  @param {string} name - Survey name
+{% enddoc %}
+{% liquid
+  assign base = name | append: '' | downcase | strip
+  assign base = base | replace_regex: '[^a-z0-9]+', '-' | replace_regex: '^-+|-+$', ''
+  if base == blank
+    return ''
+  endif
+  assign first = base | slice: 0
+  assign letter = first | matches: '[a-z]'
+  unless letter
+    assign base = 's-' | append: base
+  endunless
+  assign base = base | slice: 0, 46 | replace_regex: '-+$', ''
+  if base.size < 2
+    assign base = base | append: '-s'
+  endif
+  assign key = base
+  for i in (2..50)
+    function other = 'modules/cx_feedback/queries/surveys/find', key: key
+    unless other
+      break
+    endunless
+    assign key = base | append: '-' | append: i
+  endfor
+  return key
+%}

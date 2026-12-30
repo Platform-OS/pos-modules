@@ -1,0 +1,12 @@
+{% doc %}
+  Example app only (not shipped): clears what the ticket Playwright spec
+  (tests/e2e/95-tickets.spec.ts) leaves behind: links made by the fake
+  Support stand-in (ticket_id fake-…) and rules whose name starts "E2E ".
+{% enddoc %}
+{% liquid
+  assign f = { "table": { "value": "modules/cx_feedback/cx_review_ticket" }, "properties": [{ "name": "ticket_id", "starts_with": "fake-" }] }
+  graphql a = 'modules/cx_feedback/records/delete_all', table: 'modules/cx_feedback/cx_review_ticket', filter: f
+  assign f = { "table": { "value": "modules/cx_feedback/cx_ticket_rule" }, "properties": [{ "name": "name", "starts_with": "E2E " }] }
+  graphql b = 'modules/cx_feedback/records/delete_all', table: 'modules/cx_feedback/cx_ticket_rule', filter: f
+  return 'ok'
+%}

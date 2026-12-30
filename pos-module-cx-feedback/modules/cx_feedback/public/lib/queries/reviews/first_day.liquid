@@ -1,0 +1,22 @@
+{% doc %}
+  The day (YYYY-MM-DD) of the oldest review, read from the review records, so
+  it is right even while the stat rows are still being rebuilt. Days before
+  2000-01-01 (a wrong date in an import, e.g. 1970-01-01) and future days are
+  ignored: no page reads them. Null when there is none.
+  @param {string} [survey_id] - Only this survey (default: every survey)
+{% enddoc %}
+{% liquid
+  function settings = 'modules/cx_feedback/helpers/settings'
+  assign tz = settings.timezone | default: 'UTC'
+  assign today = 'now' | to_time: tz | strftime: '%Y-%m-%d'
+  assign f = { "table": { "value": "modules/cx_feedback/cx_review" }, "properties": [{ "name": "review_day", "range": { "gte": "2000-01-01", "lte": null } }] }
+  assign f.properties[0].range.lte = today
+  if survey_id != blank
+    assign sc = { "name": "survey_id", "value": null }
+    assign sc.value = survey_id | append: ''
+    assign f.properties << sc
+  endif
+  assign sort = [{ "properties": { "name": "review_day", "order": "ASC" } }]
+  graphql r = 'modules/cx_feedback/reviews/search', filter: f, per_page: 1, sort: sort
+  return r.records.results.first.review_day
+%}

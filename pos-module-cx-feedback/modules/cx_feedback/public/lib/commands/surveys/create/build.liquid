@@ -1,0 +1,53 @@
+{% doc %}
+  Normalises survey input (shared by create and update): strings trimmed,
+  key lower-cased, origin / status defaulted, source cleared for native
+  surveys, fields normalised to [{ key, label, filter }] (label defaults to
+  the key, filter to true). The raw scale values are kept for the check.
+  @param {object} object - Survey input
+{% enddoc %}
+{% liquid
+  assign o = { "valid": false }
+  assign o.id = object.id
+  assign text_fields = 'key,name,description,origin,source,status,question,label_low,label_high,comment_question,thanks_text,created_by,updated_by' | split: ','
+  for name in text_fields
+    assign v = object[name] | append: '' | strip
+    assign o[name] = v
+  endfor
+  assign o.key = o.key | downcase
+  assign o.origin = o.origin | downcase | default: 'native'
+  assign o.status = o.status | downcase | default: 'draft'
+  assign o.source = o.source | downcase
+  if o.origin == 'native'
+    assign o.source = ''
+  endif
+  assign o.raw_scale_min = object.scale_min
+  assign o.raw_scale_max = object.scale_max
+  assign o.raw_position = object.position
+
+  assign o.fields = []
+  assign o.fields_ok = true
+  assign kind = object.fields | type_of
+  if kind contains 'Array'
+    for item in object.fields
+      assign ik = item | type_of
+      unless ik contains 'Hash'
+        assign o.fields_ok = false
+        continue
+      endunless
+      assign fk = item.key | append: '' | strip
+      assign fl = item.label | append: '' | strip | default: fk
+      assign ff = true
+      if item.filter == false or item.filter == 'false' or item.filter == '0' or item.filter == 0
+        assign ff = false
+      endif
+      assign fld = { "key": null, "label": null, "filter": true }
+      assign fld.key = fk
+      assign fld.label = fl
+      assign fld.filter = ff
+      assign o.fields << fld
+    endfor
+  elsif object.fields != blank
+    assign o.fields_ok = false
+  endif
+  return o
+%}

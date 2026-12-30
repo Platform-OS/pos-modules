@@ -1,0 +1,17 @@
+{% doc %}
+  Creates a native survey from the New survey form (CX-53, Product PRD §6.8):
+  Build/Check/Execute. The key comes from the name (unique: "-2", "-3"…),
+  the scale is 1–5, Publish = live, Save draft = draft.
+  Returns { valid, errors, survey, object }.
+  @param {object} params - Form params: survey { name, description, question, label_low, label_high,
+                           comment_question, thanks_text }, fields { N: { key, label, filter } }, intent (publish | draft)
+  @param {string} [created_by] - User id
+{% enddoc %}
+{% liquid
+  function object = 'modules/cx_feedback/commands/surveys/new/build', params: params, created_by: created_by
+  function object = 'modules/cx_feedback/commands/surveys/new/check', object: object
+  if object.valid
+    function object = 'modules/cx_feedback/commands/surveys/new/execute', object: object
+  endif
+  return object
+%}

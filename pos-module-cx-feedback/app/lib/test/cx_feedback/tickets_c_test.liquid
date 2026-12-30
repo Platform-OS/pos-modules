@@ -1,0 +1,115 @@
+{% doc %}
+  Ticket rules (CX-59): rules/save validates (Support installed, name
+  required and unique in the survey, department / priority / category from
+  Support, a valid shared filter of the survey) and stores the filter JSON
+  with its sentence; set_enabled, reorder (up / down / ids), delete; the
+  30-day match count; rules_count on the survey totals; the editor query.
+  @param {object} contract - The test contract object
+{% enddoc %}
+{% liquid
+  function sv = 'cx_test/tickets_setup', support: true
+  function rv = 'cx_test/tk_review', external_id: 'tkc1', score: 1
+  function rv2 = 'cx_test/tk_review', external_id: 'tkc2', score: 5
+
+  # validation
+  assign bad = { "name": "", "department_id": "nope", "priority": "p7", "category_key": "zzz", "filter": { "scores": ["9"] } }
+  function r = 'modules/cx_feedback/commands/rules/save', survey: sv, object: bad, user_id: 'u1'
+  function contract = 'modules/tests/assertions/not_valid_object', contract: contract, object: r, field_name: 'invalid rule'
+  function contract = 'modules/tests/assertions/presence', contract: contract, object: r.errors, field_name: 'name'
+  function contract = 'modules/tests/assertions/presence', contract: contract, object: r.errors, field_name: 'department_id'
+  function contract = 'modules/tests/assertions/presence', contract: contract, object: r.errors, field_name: 'priority'
+  function contract = 'modules/tests/assertions/presence', contract: contract, object: r.errors, field_name: 'category_key'
+  function contract = 'modules/tests/assertions/presence', contract: contract, object: r.errors, field_name: 'filter'
+
+  # create two rules: defaults (department, P1), filter of this survey, sentence
+  assign o1 = { "name": "UT Low scores", "enabled": "1", "category_key": "inspection_quality", "filter": { "scores": ["1", "2"] } }
+  function r1 = 'modules/cx_feedback/commands/rules/save', survey: sv, object: o1, user_id: 'u1'
+  function contract = 'modules/tests/assertions/valid_object', contract: contract, object: r1, field_name: 'rule 1 saved'
+  assign k1 = r1.rule
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: k1.department_id, expected: 'fake-tp', field_name: 'default department'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: k1.priority, expected: 'p1', field_name: 'default priority'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: k1.enabled, expected: true, field_name: 'enabled'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: k1.position, expected: 0, field_name: 'first position 0'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: k1.created_by, expected: 'u1', field_name: 'created_by'
+  assign fsid = k1.filter_hash.survey_id | append: ''
+  assign sid = sv.id | append: ''
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: fsid, expected: sid, field_name: 'filter bound to the survey'
+  assign sc = k1.filter_hash.scores | join: ','
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: sc, expected: '1,2', field_name: 'filter scores'
+  assign sent_ok = false
+  if k1.filter_sentence contains '1 or 2'
+    assign sent_ok = true
+  endif
+  function contract = 'modules/tests/assertions/true', contract: contract, value: sent_ok, object: null, field_name: 'filter sentence stored'
+  assign o2 = { "name": "UT Conduct", "department_id": "fake-permits", "priority": "p0", "filter": { "scores": ["5"] } }
+  function r2 = 'modules/cx_feedback/commands/rules/save', survey: sv, object: o2, user_id: 'u1'
+  function contract = 'modules/tests/assertions/valid_object', contract: contract, object: r2, field_name: 'rule 2 saved'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: r2.rule.enabled, expected: false, field_name: 'missing enabled = off'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: r2.rule.position, expected: 1, field_name: 'new rule goes last'
+
+  # name unique in the survey (case and spaces ignored); same name updates itself fine
+  assign o3 = { "name": "  ut   low SCORES ", "filter": {} }
+  function r3 = 'modules/cx_feedback/commands/rules/save', survey: sv, object: o3, user_id: 'u1'
+  function contract = 'modules/tests/assertions/not_valid_object', contract: contract, object: r3, field_name: 'duplicate name refused'
+  assign o1u = { "name": "UT Low scores", "enabled": "1", "priority": "p2", "filter": { "scores": ["1"] } }
+  function r1u = 'modules/cx_feedback/commands/rules/save', survey: sv, object: o1u, id: k1.id, user_id: 'u2'
+  function contract = 'modules/tests/assertions/valid_object', contract: contract, object: r1u, field_name: 'rule 1 updated'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: r1u.rule.priority, expected: 'p2', field_name: 'priority updated'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: r1u.rule.position, expected: 0, field_name: 'position kept'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: r1u.rule.updated_by, expected: 'u2', field_name: 'updated_by'
+
+  # match count (30 days): score 1 → one review
+  function n = 'modules/cx_feedback/queries/rules/match_count', filter: r1u.rule.filter_hash
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: n, expected: 1, field_name: '30-day match count'
+
+  # list, totals, set_enabled, reorder
+  function list = 'modules/cx_feedback/queries/rules/for_survey', survey_id: sv.id, options: context.exports.cx_feedback_support.options
+  assign names = list | map: 'name' | join: ','
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: names, expected: 'UT Low scores,UT Conduct', field_name: 'list order'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: list[1].department_name, expected: 'Permits', field_name: 'department name'
+  function totals = 'modules/cx_feedback/queries/surveys/totals', survey: sv
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: totals.rules_count, expected: 2, field_name: 'rules_count'
+  function en = 'modules/cx_feedback/commands/rules/set_enabled', id: r2.rule.id, survey_id: sv.id, enabled: true
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: en.rule.enabled, expected: true, field_name: 'enabled on'
+  function on_only = 'modules/cx_feedback/queries/rules/for_survey', survey_id: sv.id, enabled_only: true
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: on_only.size, expected: 2, field_name: 'both enabled'
+  function mv = 'modules/cx_feedback/commands/rules/reorder', survey_id: sv.id, id: r2.rule.id, direction: 'up'
+  function list = 'modules/cx_feedback/queries/rules/for_survey', survey_id: sv.id
+  assign names = list | map: 'name' | join: ','
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: names, expected: 'UT Conduct,UT Low scores', field_name: 'moved up'
+  function mv = 'modules/cx_feedback/commands/rules/reorder', survey_id: sv.id, id: r2.rule.id, direction: 'up'
+  function list = 'modules/cx_feedback/queries/rules/for_survey', survey_id: sv.id
+  assign names = list | map: 'name' | join: ','
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: names, expected: 'UT Conduct,UT Low scores', field_name: 'first cannot move up'
+  assign order = []
+  assign order << k1.id
+  function mv = 'modules/cx_feedback/commands/rules/reorder', survey_id: sv.id, ids: order
+  function list = 'modules/cx_feedback/queries/rules/for_survey', survey_id: sv.id
+  assign names = list | map: 'name' | join: ','
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: names, expected: 'UT Low scores,UT Conduct', field_name: 'reorder by ids'
+
+  # a rule of another survey is not found through this survey
+  function other = 'modules/cx_feedback/queries/rules/find', id: k1.id, survey_id: '999999999'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: other, expected: null, field_name: 'rule scoped to its survey'
+
+  # editor query: new rule defaults, unknown id
+  function ed = 'modules/cx_feedback/queries/rules/editor', survey: sv, rule_id: 'new'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: ed.rule.department_id, expected: 'fake-tp', field_name: 'editor default department'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: ed.rule.priority, expected: 'p1', field_name: 'editor default priority'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: ed.count, expected: 2, field_name: 'editor count, empty filter'
+  function ed = 'modules/cx_feedback/queries/rules/editor', survey: sv, rule_id: '999999999'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: ed.found, expected: false, field_name: 'editor unknown rule'
+
+  # delete
+  function d = 'modules/cx_feedback/commands/rules/delete', id: r2.rule.id, survey_id: sv.id
+  function contract = 'modules/tests/assertions/valid_object', contract: contract, object: d, field_name: 'deleted'
+  function list = 'modules/cx_feedback/queries/rules/for_survey', survey_id: sv.id
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: list.size, expected: 1, field_name: 'one rule left'
+  function d = 'modules/cx_feedback/commands/rules/delete', id: r2.rule.id, survey_id: sv.id
+  function contract = 'modules/tests/assertions/not_valid_object', contract: contract, object: d, field_name: 'delete twice invalid'
+
+  # no Support: save refused
+  function _ = 'cx_test/tickets_support', on: false
+  function r = 'modules/cx_feedback/commands/rules/save', survey: sv, object: o2, user_id: 'u1'
+  function contract = 'modules/tests/assertions/not_valid_object', contract: contract, object: r, field_name: 'no Support: save refused'
+%}

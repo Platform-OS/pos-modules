@@ -1,0 +1,20 @@
+{% doc %}
+  Copies the review's current filter fields onto its mention rows (one call),
+  so summary mention counts filter like the review list (REV-03).
+  @param {string} review_id - cx_review id
+{% enddoc %}
+{% liquid
+  function review = 'modules/cx_feedback/queries/reviews/find', id: review_id
+  if review == null
+    return false
+  endif
+  assign rid = review.id | append: ''
+  assign f = { "table": { "value": "modules/cx_feedback/cx_review_topic" }, "properties": [{ "name": "review_id", "value": null }] }
+  assign f.properties[0].value = rid
+  function values = 'modules/cx_feedback/helpers/mention_filter_fields', review: review
+  function props = 'modules/cx_feedback/helpers/props', values: values
+  assign record = { "properties": null }
+  assign record.properties = props
+  graphql r = 'modules/cx_feedback/records/update_all', table: 'modules/cx_feedback/cx_review_topic', filter: f, record: record
+  return true
+%}

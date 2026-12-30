@@ -1,0 +1,128 @@
+{% doc %}
+  CX-19. The rebuild after an import starts at the oldest review (not 400
+  days ago), and the cheaper reads of the pages (stats/topic_totals by count
+  queries, stats/range days_only, surveys/totals) give the numbers of a full
+  stats/range read.
+  @param {object} contract - The test contract object
+{% enddoc %}
+{% liquid
+  function _ = 'cx_test/reset'
+  function sid = 'cx_test/survey_id'
+  function topics = 'modules/cx_feedback/queries/topics/all_active'
+  assign t0 = topics[0].id
+  assign t1 = topics[1].id
+
+  # three imported reviews: Feb 3, Feb 3 and Sep 20, 2001; mentions on two of them
+  assign days = '2001-02-03,2001-02-03,2001-09-20' | split: ','
+  assign sents = 'positive,negative,neutral' | split: ','
+  assign ids = []
+  for day in days
+    assign i = forloop.index0
+    assign ov = { "reviewed_at": null, "score": null, "comment": "" }
+    assign ov.reviewed_at = day | append: 'T15:20:00Z'
+    assign ov.score = 5 | minus: i
+    assign ext = 'sd' | append: i
+    function o = 'cx_test/review', external_id: ext, overrides: ov
+    function up = 'modules/cx_feedback/commands/reviews/upsert', object: o
+    assign ids << up.review_id
+  endfor
+  assign recs = []
+  for i in (0..2)
+    assign p = { "review_id": null, "survey_id": null, "topic_id": null, "topic_name": "x", "sentiment": null, "review_day": null, "reviewed_at": null, "agency_id": "ut1", "score": null }
+    assign p.review_id = ids[i]
+    assign p.survey_id = sid
+    assign p.topic_id = t0
+    if i == 1
+      assign p.topic_id = t1
+    endif
+    assign p.sentiment = sents[i]
+    assign p.review_day = days[i]
+    assign p.reviewed_at = days[i] | append: 'T15:20:00Z'
+    assign p.score = 5 | minus: i
+    assign rec = { "table": "modules/cx_feedback/cx_review_topic", "properties": null }
+    assign rec.properties = p
+    assign recs << rec
+  endfor
+  graphql c = 'modules/cx_feedback/records/create_many', records: recs
+
+  # a wrong old date in an import does not stretch the rebuild or the charts
+  assign ov = { "reviewed_at": "1970-01-01T15:20:00Z", "comment": "" }
+  function o = 'cx_test/review', external_id: 'sd-epoch', overrides: ov
+  function _ = 'modules/cx_feedback/commands/reviews/upsert', object: o
+  function first = 'modules/cx_feedback/queries/reviews/first_day', survey_id: sid
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: first, expected: '2001-02-03', field_name: 'first day ignores 1970'
+
+  # the import rebuild: the last 400 days, then the days from the oldest review on
+  function r = 'modules/cx_feedback/queries/stats/import_range'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: r.older.day_from, expected: '2001-02-03', field_name: 'older part starts at the oldest review'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: r.older.day_to, expected: '2001-02-12', field_name: 'older part: first chunk is 10 days'
+  assign day_after = r.older.stop_day | append: ' 12:00' | to_time: 'UTC' | add_to_time: 1, 'd' | strftime: '%Y-%m-%d'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: day_after, expected: r.day_from, field_name: 'the two parts meet without a gap'
+  assign expected_to = r.day_from | append: ' 12:00' | to_time: 'UTC' | add_to_time: 9, 'd' | strftime: '%Y-%m-%d'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: r.day_to, expected: expected_to, field_name: 'first chunk is 10 days'
+  assign ends = false
+  if r.stop_day > r.day_to
+    assign ends = true
+  endif
+  function contract = 'modules/tests/assertions/true', contract: contract, value: ends, object: null, field_name: 'rebuild ends today'
+
+  function _ = 'modules/cx_feedback/commands/stats/recount_range', day_from: '2001-02-01', day_to: '2001-02-10', survey_id: sid
+  function _ = 'modules/cx_feedback/commands/stats/recount_range', day_from: '2001-09-20', day_to: '2001-09-20', survey_id: sid
+  function full = 'modules/cx_feedback/queries/stats/range', from: '2001-02-01', to: '2001-09-30', survey_id: sid
+
+  # long range: counted on the records, same numbers as the stat rows
+  function all_topics = 'modules/cx_feedback/queries/topics/all'
+  function tt = 'modules/cx_feedback/queries/stats/topic_totals', from: '2001-02-01', to: '2001-09-30', topics: all_topics, survey_id: sid, split: true
+  assign keys = 'reviews,score_1,score_2,score_3,score_4,score_5,mentions' | split: ','
+  for k in keys
+    assign label = 'topic_totals ' | append: k
+    function contract = 'modules/tests/assertions/equal', contract: contract, given: tt.totals[k], expected: full.totals[k], field_name: label
+  endfor
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: tt.totals.reviews, expected: 3, field_name: 'three reviews'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: tt.topics.size, expected: 2, field_name: 'topics with mentions'
+  assign keys = 'mentions,positive,neutral,negative' | split: ','
+  for k in keys
+    assign label = 'topic 1 ' | append: k
+    function contract = 'modules/tests/assertions/equal', contract: contract, given: tt.topics[t0][k], expected: full.topics[t0][k], field_name: label
+    assign label = 'topic 2 ' | append: k
+    function contract = 'modules/tests/assertions/equal', contract: contract, given: tt.topics[t1][k], expected: full.topics[t1][k], field_name: label
+  endfor
+
+  # days_only: same per-day numbers, no topic rows
+  function d = 'modules/cx_feedback/queries/stats/range', from: '2001-02-01', to: '2001-09-30', survey_id: sid, days_only: true
+  assign keys = 'reviews,score_sum,positive,neutral,negative' | split: ','
+  for k in keys
+    assign label = 'days_only ' | append: k
+    function contract = 'modules/tests/assertions/equal', contract: contract, given: d.days['2001-02-03'][k], expected: full.days['2001-02-03'][k], field_name: label
+  endfor
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: d.rows, expected: 2, field_name: 'days_only reads one row per day'
+
+  # survey header totals: one read of the day rows, same numbers as stats/range
+  function survey = 'modules/cx_feedback/queries/surveys/find', id: sid
+  function totals = 'modules/cx_feedback/queries/surveys/totals', survey: survey
+  function settings = 'modules/cx_feedback/helpers/settings'
+  assign today = 'now' | to_time: settings.timezone | strftime: '%Y-%m-%d'
+  function ever = 'modules/cx_feedback/queries/stats/range', from: '2000-01-01', to: today, survey_id: sid
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: totals.reviews, expected: ever.totals.reviews, field_name: 'header reviews'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: totals.avg_score, expected: ever.totals.avg_score, field_name: 'header average'
+
+  # Analytics with range=all starts at the oldest review, not in 2000, also without stat rows
+  assign params = { "range": "all" }
+  function filters = 'modules/cx_feedback/helpers/filters_from_params', params: params, survey_id: sid
+  function view = 'modules/cx_feedback/queries/analytics/view', filters: filters, params: params
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: view.from, expected: '2001-02-03', field_name: 'range all starts at the first review day'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: view.to, expected: today, field_name: 'range all ends today'
+
+  # a mention of a topic that is not in the dictionary: Drivers still counts it
+  assign p = recs[0].properties | hash_merge: {}
+  assign p.topic_id = 'ut-unknown'
+  assign rec = { "table": "modules/cx_feedback/cx_review_topic", "properties": null }
+  assign rec.properties = p
+  assign recs = []
+  assign recs << rec
+  graphql c = 'modules/cx_feedback/records/create_many', records: recs
+  function _ = 'modules/cx_feedback/commands/stats/recount_range', day_from: '2001-02-01', day_to: '2001-02-10', survey_id: sid
+  function tt = 'modules/cx_feedback/queries/stats/topic_totals', from: '2001-02-01', to: '2001-09-30', topics: all_topics, survey_id: sid, split: true
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: tt.topics['ut-unknown'].positive, expected: 1, field_name: 'unknown topic kept'
+  function _ = 'cx_test/reset', import_mode: false
+%}

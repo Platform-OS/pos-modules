@@ -1,0 +1,19 @@
+{% doc %}
+  Saves the Survey settings form (CX-52, Product PRD §6.6): name and
+  description; for native surveys the question texts; field labels and
+  "Use as filter"; the status. Field keys, origin and scale never change
+  here. Build/Check/Execute; Execute uses surveys/update and surveys/set_status.
+  Returns { valid, errors, survey, object }.
+  @param {object} survey - The stored survey (queries/surveys/find)
+  @param {object} params - Form params: survey { name, description, question, label_low,
+                           label_high, comment_question, thanks_text, status }, fields { N: { key, label, filter } }
+  @param {string} [updated_by] - User id
+{% enddoc %}
+{% liquid
+  function object = 'modules/cx_feedback/commands/surveys/settings/build', survey: survey, params: params, updated_by: updated_by
+  function object = 'modules/cx_feedback/commands/surveys/settings/check', object: object
+  if object.valid
+    function object = 'modules/cx_feedback/commands/surveys/settings/execute', object: object
+  endif
+  return object
+%}

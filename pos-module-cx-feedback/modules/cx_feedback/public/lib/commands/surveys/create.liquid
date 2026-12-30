@@ -1,0 +1,20 @@
+{% doc %}
+  Creates a survey (CX-47). Returns { valid, errors, survey } (survey as
+  queries/surveys/find returns it).
+  @param {object} object - { key, name, description, origin (imported | native, default native),
+    source (imported only), status (draft | live | closed, default draft), question,
+    label_low, label_high, comment_question, thanks_text, fields: [{ key, label, filter }],
+    position, created_by }. scale_min / scale_max are fixed at 1 / 5.
+{% enddoc %}
+{% liquid
+  function object = 'modules/cx_feedback/commands/surveys/create/build', object: object
+  function object = 'modules/cx_feedback/commands/surveys/create/check', object: object
+  if object.valid
+    function object = 'modules/cx_feedback/commands/surveys/create/execute', object: object
+  else
+    assign out = { "valid": false, "survey": null }
+    assign out.errors = object.errors
+    return out
+  endif
+  return object
+%}

@@ -1,0 +1,17 @@
+{% doc %}
+  Background job: analyses up to 20 reviews one after another (retry,
+  stale re-queue and the small backfill). Each review is analysed only if
+  it is still pending.
+  @param {object} review_ids - List of cx_review ids (≤ 20)
+{% enddoc %}
+{% liquid
+  assign done = 0
+  for rid in review_ids limit: 20
+    function outcome = 'modules/cx_feedback/commands/analysis/run', review_id: rid, attempt: 1
+    if outcome == 'not_configured' or outcome == 'disabled'
+      break
+    endif
+    assign done = done | plus: 1
+  endfor
+  return done
+%}

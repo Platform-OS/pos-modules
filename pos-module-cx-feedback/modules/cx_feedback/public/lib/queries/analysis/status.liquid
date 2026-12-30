@@ -1,0 +1,54 @@
+{% doc %}
+  Data for the Dictionary status strip and the module banner (CX-07):
+  { analysed, pending, failed, no_text, stale_pending, failed_display,
+    configured, analysis_enabled, banner, heartbeat_at, heartbeat_stale,
+    backfill }. A pending review not touched for 15 minutes is stale: it is
+  shown as failed (failed_display) and re-queued by the nightly job.
+  banner: null | not_configured | disabled.
+{% enddoc %}
+{% liquid
+  assign out = {}
+  assign statuses = 'analysed,pending,failed,no_text' | split: ','
+  for s in statuses
+    assign f = { "table": { "value": "modules/cx_feedback/cx_review" }, "properties": [{ "name": "analysis_status", "value": null }] }
+    assign f.properties[0].value = s
+    graphql c = 'modules/cx_feedback/records/count', filter: f
+    assign out[s] = c.records.total_entries
+  endfor
+  assign cutoff = 'now' | to_time | add_to_time: -15, 'm' | to_time: 'UTC' | strftime: '%Y-%m-%dT%H:%M:%SZ'
+  assign f = { "table": { "value": "modules/cx_feedback/cx_review" }, "updated_at": { "lt": null }, "properties": [{ "name": "analysis_status", "value": "pending" }, { "name": "analysis_error", "not_value": "batched" }] }
+  assign f.updated_at.lt = cutoff
+  graphql c = 'modules/cx_feedback/records/count', filter: f
+  assign out.stale_pending = c.records.total_entries
+  assign out.failed_display = out.failed | plus: out.stale_pending
+
+  function settings = 'modules/cx_feedback/helpers/settings'
+  assign key = context.constants['modules/cx_feedback/ANTHROPIC_API_KEY']
+  assign out.configured = true
+  if key == blank
+    assign out.configured = false
+  endif
+  assign out.analysis_enabled = true
+  if settings.analysis_enabled == false
+    assign out.analysis_enabled = false
+  endif
+  assign out.banner = null
+  if out.configured == false
+    assign out.banner = 'not_configured'
+  elsif out.analysis_enabled == false
+    assign out.banner = 'disabled'
+  endif
+
+  assign out.heartbeat_at = settings.stats_heartbeat.finished_at
+  assign out.heartbeat_stale = true
+  if out.heartbeat_at != blank
+    assign beat_ms = out.heartbeat_at | to_time | strftime: '%s' | plus: 0
+    assign now_s = 'now' | to_time | strftime: '%s' | plus: 0
+    assign age = now_s | minus: beat_ms
+    if age < 93600
+      assign out.heartbeat_stale = false
+    endif
+  endif
+  assign out.backfill = settings.backfill
+  return out
+%}

@@ -1,0 +1,32 @@
+{% doc %}
+  Makes sure the nightly recount is queued for the next 02:00 (settings time
+  zone). Safe to call often: it queues nothing when a future run is already
+  recorded in settings.nightly. Returns the scheduled time (ISO, UTC).
+{% enddoc %}
+{% liquid
+  function settings = 'modules/cx_feedback/helpers/settings'
+  assign now_ms = 'now' | to_time | strftime: '%s%L' | plus: 0
+  assign scheduled = settings.nightly.scheduled_for
+  if scheduled != blank
+    assign sched_ms = scheduled | to_time | strftime: '%s%L' | plus: 0
+    if sched_ms > now_ms
+      return scheduled
+    endif
+  endif
+
+  assign tz = settings.timezone | default: 'UTC'
+  assign today = 'now' | to_time: tz | strftime: '%Y-%m-%d'
+  assign run_at = today | append: ' 02:00' | to_time: tz
+  assign run_ms = run_at | strftime: '%s%L' | plus: 0
+  if run_ms <= now_ms
+    assign run_at = run_at | add_to_time: 1, 'd'
+    assign run_ms = run_at | strftime: '%s%L' | plus: 0
+  endif
+  assign delay_min = run_ms | minus: now_ms | divided_by: 60000.0
+  assign run_iso = run_at | to_time: 'UTC' | strftime: '%Y-%m-%dT%H:%M:%SZ'
+  background _job = 'modules/cx_feedback/commands/stats/nightly', scheduled_for: run_iso, delay: delay_min, priority: 'low', max_attempts: 1
+  assign n = { "scheduled_for": null }
+  assign n.scheduled_for = run_iso
+  function _ = 'modules/cx_feedback/commands/settings/set', key: 'nightly', value: n
+  return run_iso
+%}

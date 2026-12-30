@@ -1,0 +1,83 @@
+{% doc %}
+  Ticket rule evaluation (CX-59, Technical PRD §3.4): first enabled matching
+  rule wins, disabled rules are skipped, one ticket per review (by rule or
+  by hand), old reviews and reviews analysed before the rule was saved are
+  skipped, and after a failed analysis topic conditions don't match while
+  score conditions do. Runs inline (sync: true) so the fake Support answers.
+  @param {object} contract - The test contract object
+{% enddoc %}
+{% liquid
+  function sv = 'cx_test/tickets_setup', support: true
+  function topics = 'modules/cx_feedback/queries/topics/all_active'
+
+  # rules: 1 disabled (score 1), 2 topic 0 negative, 3 score 1–2
+  assign o = { "name": "UT Off", "filter": { "scores": ["1"] } }
+  function r_off = 'modules/cx_feedback/commands/rules/save', survey: sv, object: o
+  assign o = { "name": "UT Topic", "enabled": "1", "priority": "p0", "filter": { "topics": { "match": "any", "rows": [{ "topic_id": null, "sentiment": "negative" }] } } }
+  assign o.filter.topics.rows[0].topic_id = topics[0].id | append: ''
+  function r_topic = 'modules/cx_feedback/commands/rules/save', survey: sv, object: o
+  function contract = 'modules/tests/assertions/valid_object', contract: contract, object: r_topic, field_name: 'topic rule saved'
+  assign o = { "name": "UT Score", "enabled": "1", "priority": "p2", "filter": { "scores": ["1", "2"] } }
+  function r_score = 'modules/cx_feedback/commands/rules/save', survey: sv, object: o
+  function contract = 'modules/tests/assertions/valid_object', contract: contract, object: r_score, field_name: 'score rule saved'
+
+  # reviews created after the rules (analysed after they were saved)
+  assign ms = [{ "i": 0, "sentiment": "negative" }]
+  function a = 'cx_test/tk_review', external_id: 'tkd1', score: 1, mentions: ms
+  function b = 'cx_test/tk_review', external_id: 'tkd2', score: 2
+  function c = 'cx_test/tk_review', external_id: 'tkd3', score: 1, failed: true
+  function d = 'cx_test/tk_review', external_id: 'tkd4', score: 1, failed: true, days_ago: 8
+  assign ms5 = [{ "i": 0, "sentiment": "negative" }]
+  function e = 'cx_test/tk_review', external_id: 'tkd5', score: 5, failed: true
+  function g = 'cx_test/tk_review', external_id: 'tkd6', score: 5, mentions: ms5
+
+  # first match wins: the disabled score rule is skipped, the topic rule (2nd) wins over score (3rd)
+  function ev = 'modules/cx_feedback/commands/tickets/evaluate_rules', review_id: a.id, sync: true
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: ev.rule_name, expected: 'UT Topic', field_name: 'first enabled match wins'
+  function contract = 'modules/tests/assertions/valid_object', contract: contract, object: ev.result, field_name: 'rule ticket created'
+  assign last = context.exports.cx_test_support.last
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: last.priority, expected: 'p0', field_name: 'rule priority sent'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: last.rule.name, expected: 'UT Topic', field_name: 'rule sent to Support'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: last.actor.type, expected: 'system', field_name: 'rule actor system'
+  function la = 'modules/cx_feedback/queries/review_tickets/find', review_id: a.id
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: la.rule_name, expected: 'UT Topic', field_name: 'link keeps the rule name'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: la.created_by, expected: 'rule', field_name: 'link created by rule'
+
+  # one per review: evaluating again does nothing; by hand returns the existing ticket
+  function ev = 'modules/cx_feedback/commands/tickets/evaluate_rules', review_id: a.id, sync: true
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: ev.skipped, expected: 'linked', field_name: 'linked review skipped'
+  function hand = 'modules/cx_feedback/commands/tickets/create_for_review', review_id: a.id
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: hand.existing, expected: true, field_name: 'by hand after a rule: existing'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: context.exports.cx_test_support.calls, expected: 1, field_name: 'Support called once'
+
+  # score rule for a review without topics
+  function ev = 'modules/cx_feedback/commands/tickets/evaluate_rules', review_id: b.id, sync: true
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: ev.rule_name, expected: 'UT Score', field_name: 'score rule matches'
+
+  # failed analysis: topic rule does not match, score rule does
+  function ev = 'modules/cx_feedback/commands/tickets/evaluate_rules', review_id: c.id, sync: true
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: ev.rule_name, expected: 'UT Score', field_name: 'failed analysis: score rule'
+  function ev = 'modules/cx_feedback/commands/tickets/evaluate_rules', review_id: e.id, sync: true
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: ev.skipped, expected: 'no_match', field_name: 'failed analysis: topic rule never matches'
+  function ev = 'modules/cx_feedback/commands/tickets/evaluate_rules', review_id: g.id, sync: true
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: ev.rule_name, expected: 'UT Topic', field_name: 'analysed: topic rule matches a 5'
+
+  # older than 7 days: skipped
+  function ev = 'modules/cx_feedback/commands/tickets/evaluate_rules', review_id: d.id, sync: true
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: ev.skipped, expected: 'old', field_name: 'old review skipped'
+
+  # rule saved after the review was analysed: not applied
+  function h = 'cx_test/tk_review', external_id: 'tkd7', score: 3
+  assign o = { "name": "UT Late rule", "enabled": "1", "filter": { "scores": ["3"] } }
+  function r_late = 'modules/cx_feedback/commands/rules/save', survey: sv, object: o
+  function ev = 'modules/cx_feedback/commands/tickets/evaluate_rules', review_id: h.id, sync: true
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: ev.skipped, expected: 'no_match', field_name: 'rule saved after the analysis: skipped'
+
+  # a failing Support: logged, no link
+  function _ = 'cx_test/tickets_support', on: true, fail: true
+  function i = 'cx_test/tk_review', external_id: 'tkd8', score: 2
+  function ev = 'modules/cx_feedback/commands/tickets/evaluate_rules', review_id: i.id, sync: true
+  function contract = 'modules/tests/assertions/not_valid_object', contract: contract, object: ev.result, field_name: 'failure result invalid'
+  function li = 'modules/cx_feedback/queries/review_tickets/find', review_id: i.id
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: li, expected: null, field_name: 'failure: no link'
+%}

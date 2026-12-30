@@ -1,0 +1,142 @@
+{% doc %}
+  Notification payload of one review (CX-29, trigger cx_review_analysed;
+  also the payload helpers/filters/match reads). Null when the review does
+  not exist (removed reviews are deleted). Two queries.
+  Returns { review_id, score, comment, quote (comment cut at 200 chars), day,
+  customer { id, name, email }, agency { id, name }, agency_id, inspector,
+  project, properties { inspection_type, inspector, client_company, quadrant,
+  permit }, topics [{ id, name, sentiment }], negative_topics [names],
+  positive_topics [names], negative_topics_text / positive_topics_text (names
+  joined with ", " for texts: the notification texts only substitute paths),
+  analysis_status (analysed | failed | pending | no_text),
+  url, survey_url, survey { id, key, name } }.
+  CX-48: properties carries every property of the review (the five
+  iteration 2 keys always present, null when missing); survey_url is
+  <base>/cx-feedback/surveys/<survey key>/reviews?review=<id> (absolute when a
+  host is known); url is the same unless `link` is given (iteration 2:
+  link + id; the old /cx-feedback/reviews?review= path redirects to the
+  survey page).
+  @param {string} review_id - cx_review id
+  @param {string} [host] - Host name for the link, e.g. app.example.com (default: the current request's)
+  @param {string} [link] - Path the review id is appended to (iteration 2); url then uses it
+  @param {string} [base] - Path prefix before /cx-feedback, e.g. /app/backoffice (CX-48)
+{% enddoc %}
+{% liquid
+  function review = 'modules/cx_feedback/queries/reviews/find', id: review_id
+  if review == null
+    return null
+  endif
+  assign rid = review.id | append: ''
+  assign ids = []
+  assign ids << rid
+  function by_review = 'modules/cx_feedback/queries/reviews/mentions', review_ids: ids
+  assign mentions = by_review[rid] | default: []
+
+  assign p = { "review_id": null, "score": null, "comment": null, "quote": null, "day": null, "customer": { "id": null, "name": null, "email": null }, "agency": { "id": null, "name": null }, "agency_id": null, "inspector": null, "project": null, "properties": { "inspection_type": null, "inspector": null, "client_company": null, "quadrant": null, "permit": null }, "topics": [], "negative_topics": [], "positive_topics": [], "negative_topics_text": "", "positive_topics_text": "", "analysis_status": null, "url": null, "survey_url": null, "survey": { "id": null, "key": null, "name": null }, "stars_html": "", "topics_html": "" }
+  assign p.review_id = rid
+  function survey = 'modules/cx_feedback/queries/surveys/current', survey_id: review.survey_id
+  if survey
+    assign p.survey.id = survey.id
+    assign p.survey.key = survey.key
+    assign p.survey.name = survey.name
+  endif
+  assign p.score = review.score
+  assign p.comment = review.comment
+  assign p.quote = review.comment | append: '' | truncate: 200, '…'
+  assign p.day = review.review_day
+  assign p.customer.id = review.customer_id
+  assign p.customer.name = review.customer_name
+  assign p.customer.email = review.customer_email
+  assign p.agency.id = review.agency_id
+  assign p.agency.name = review.agency_name
+  assign p.agency_id = review.agency_id
+  assign p.inspector = review.inspector_name
+  assign p.project = review.project_number
+  for kv in review.property_pairs
+    assign parts = kv | split: '='
+    assign k = parts | first
+    assign v = kv | remove_first: k | remove_first: '='
+    assign p.properties[k] = v
+  endfor
+  assign p.analysis_status = review.analysis_status
+  if review.analysis_status == 'analysed'
+    for m in mentions
+      assign t = { "id": null, "name": null, "sentiment": null }
+      assign t.id = m.topic_id
+      assign t.name = m.topic_name
+      assign t.sentiment = m.sentiment
+      assign p.topics << t
+      if m.sentiment == 'negative'
+        unless p.negative_topics contains m.topic_name
+          assign p.negative_topics << m.topic_name
+        endunless
+      elsif m.sentiment == 'positive'
+        unless p.positive_topics contains m.topic_name
+          assign p.positive_topics << m.topic_name
+        endunless
+      endif
+    endfor
+  endif
+
+  # email pieces (html variables): stars and sentiment chips, styled by class
+  # (na-stars, na-chip--negative|positive|neutral) in the notification email layout
+  assign score_int = p.score | plus: 0
+  assign stars_on = ''
+  assign stars_off = ''
+  for i in (1..5)
+    if i <= score_int
+      assign stars_on = stars_on | append: '★'
+    else
+      assign stars_off = stars_off | append: '☆'
+    endif
+  endfor
+  assign p.stars_html = '<span class="na-stars">' | append: stars_on | append: '</span><span class="na-stars-off">' | append: stars_off | append: '</span>'
+  if review.analysis_status == 'analysed'
+    assign groups = 'negative,positive,neutral' | split: ','
+    assign topics_html = ''
+    for g in groups
+      assign chips = ''
+      assign seen = []
+      for t in p.topics
+        if t.sentiment != g or seen contains t.name
+          continue
+        endif
+        assign seen << t.name
+        assign label = t.name | escape
+        assign chips = chips | append: '<span class="na-chip na-chip--' | append: g | append: '">' | append: label | append: '</span> '
+      endfor
+      if chips != ''
+        assign g_label = g | capitalize
+        assign topics_html = topics_html | append: '<p class="na-topics"><span class="na-topics-label">' | append: g_label | append: ':</span> ' | append: chips | append: '</p>'
+      endif
+    endfor
+    if topics_html == ''
+      assign topics_html = '<p class="na-topics na-muted">No topics found in this review.</p>'
+    endif
+  else
+    assign topics_html = '<p class="na-topics"><span class="na-chip na-chip--neutral">Topics not analysed</span></p>'
+  endif
+  assign p.topics_html = topics_html
+
+  assign p.negative_topics_text = p.negative_topics | join: ', '
+  assign p.positive_topics_text = p.positive_topics | join: ', '
+
+  assign skey = p.survey.key | default: 'inspection_reviews'
+  assign survey_path = base | append: '' | append: '/cx-feedback/surveys/' | append: skey | append: '/reviews?review=' | append: rid
+  assign path = survey_path
+  if link != blank
+    assign path = link | append: rid
+  endif
+  assign h = host | default: context.location.host | append: ''
+  assign origin = ''
+  if h != blank
+    if h contains '://'
+      assign origin = h
+    else
+      assign origin = 'https://' | append: h
+    endif
+  endif
+  assign p.url = origin | append: path
+  assign p.survey_url = origin | append: survey_path
+  return p
+%}

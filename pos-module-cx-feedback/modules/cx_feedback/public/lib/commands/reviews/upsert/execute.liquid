@@ -1,0 +1,180 @@
+{% doc %}
+  Creates or updates the review. Skips the write when nothing changed.
+  New review or changed comment → analysis_status pending (no_text when the
+  comment is blank), old mentions dropped, event cx_feedback_review_pending
+  (not in import mode: the backfill picks pending reviews up). Changed
+  filter fields → the review's mention rows get the new denormalised values.
+  Stats are recounted for the old and the new (day, agency).
+  customer_id / customer_email are written only when the host sent them;
+  a changed customer_id is copied onto the mention rows.
+  Surveys (CX-47): the review is found by (survey_id, source, external_id);
+  a review of the same host key without a survey (before the migration) is
+  adopted. Stats keys include the survey. Returns survey_id too.
+  @param {object} object - Output of check
+{% enddoc %}
+{% liquid
+  function settings = 'modules/cx_feedback/helpers/settings'
+  function existing = 'modules/cx_feedback/queries/reviews/find_by_external', source: object.source, external_id: object.external_id, survey_id: object.survey_id
+
+  assign v = { "survey_id": object.survey_id, "source": object.source, "external_id": object.external_id, "score": object.score, "score_max": object.score_max, "comment": object.comment, "comment_hash": object.comment_hash, "customer_name": object.customer_name, "inspector_name": object.inspector_name, "agency_name": object.agency_name, "project_number": object.project_number, "agency_id": object.agency_id, "reviewed_at": object.reviewed_at, "review_day": object.review_day, "properties": object.properties, "property_pairs": object.property_pairs, "search_text": object.search_text }
+  if object.customer_sent
+    assign v.customer_id = object.customer_id
+    assign v.customer_email = object.customer_email
+  endif
+  if object.channel_sent
+    assign v.channel = object.channel
+  elsif existing == nil
+    assign v.channel = 'api'
+  endif
+  if object.context_sent
+    assign v.context = object.context
+  endif
+  if object.answered_by_sent
+    assign v.answered_by_email = object.answered_by_email
+  endif
+
+  assign out = { "valid": true, "errors": {}, "review_id": null, "survey_id": null, "changed": false, "analysis_queued": false }
+  assign out.survey_id = object.survey_id
+  assign comment_changed = true
+  assign filter_changed = false
+
+  if existing
+    assign out.review_id = existing.id
+    assign changes = {}
+    assign old_at = existing.reviewed_at | to_time: 'UTC' | strftime: '%Y-%m-%dT%H:%M:%S.000Z'
+    assign old_pairs = existing.property_pairs | join: '|'
+    assign new_pairs = object.property_pairs | join: '|'
+    for pair in v
+      assign name = pair[0]
+      case name
+        when 'reviewed_at'
+          assign same = false
+          if old_at == pair[1]
+            assign same = true
+          endif
+        when 'properties'
+          # stored as JSON (key order not kept); property_pairs carries the same
+          # values in configured order and is compared instead
+          assign same = false
+          if old_pairs == new_pairs
+            assign same = true
+          endif
+        when 'property_pairs'
+          assign same = false
+          if old_pairs == new_pairs
+            assign same = true
+          endif
+        when 'context'
+          # a hash read back with property_json; key order is not kept
+          assign a = existing.context.ticket_number | append: '|' | append: existing.context.subject
+          assign b = pair[1].ticket_number | append: '|' | append: pair[1].subject
+          assign same = false
+          if a == b
+            assign same = true
+          endif
+        else
+          assign a = existing[name] | append: ''
+          assign b = pair[1] | append: ''
+          assign same = false
+          if a == b
+            assign same = true
+          endif
+      endcase
+      unless same
+        assign changes[name] = pair[1]
+      endunless
+    endfor
+
+    if changes.size == 0
+      return out
+    endif
+    assign comment_changed = false
+    if changes.comment_hash != nil
+      assign comment_changed = true
+    endif
+    assign filter_names = 'survey_id,reviewed_at,review_day,agency_id,score,property_pairs,search_text,customer_id' | split: ','
+    assign changed_names = changes | hash_keys
+    for name in filter_names
+      if changed_names contains name
+        assign filter_changed = true
+      endif
+    endfor
+    assign write = changes
+  else
+    assign write = v
+  endif
+
+  if comment_changed
+    if object.comment == blank
+      assign write.analysis_status = 'no_text'
+    else
+      assign write.analysis_status = 'pending'
+    endif
+    assign write.analysis_error = null
+    assign write.analysis_attempts = 0
+    assign write.topic_ids = []
+    assign write.topic_sentiments = []
+    assign write.sentiments = []
+    assign write.mentions_positive = 0
+    assign write.mentions_neutral = 0
+    assign write.mentions_negative = 0
+  endif
+
+  function props = 'modules/cx_feedback/helpers/props', values: write
+  if existing
+    graphql r = 'modules/cx_feedback/records/update', id: existing.id, properties: props
+  else
+    graphql r = 'modules/cx_feedback/records/create', table: 'modules/cx_feedback/cx_review', properties: props
+    assign out.review_id = r.record.id
+  endif
+  if r.errors
+    log r.errors, type: 'cx_feedback upsert error'
+    assign out.valid = false
+    assign out.errors = { "base": "write failed" }
+    return out
+  endif
+  assign out.changed = true
+
+  if existing and comment_changed
+    function _ = 'modules/cx_feedback/commands/review_topics/delete_for_review', review_id: existing.id
+  elsif existing and filter_changed
+    function _ = 'modules/cx_feedback/commands/review_topics/sync_filter_fields', review_id: existing.id
+  endif
+
+  if comment_changed and write.analysis_status == 'pending'
+    if settings.import_mode != true
+      assign ev = { "review_id": null }
+      assign ev.review_id = out.review_id
+      function _ = 'modules/core/commands/events/publish', type: 'cx_feedback_review_pending', object: ev
+      assign out.analysis_queued = true
+    endif
+  endif
+
+  # stats: the new key always (counts, scores); the old key when it moved.
+  # Import mode skips this: install/import_finished rebuilds all stats and
+  # filter values once.
+  if settings.import_mode == true
+    return out
+  endif
+  # filter values (agencies, property values) offered on the Reviews page
+  if existing == nil or changes.survey_id != nil or changes.agency_id != nil or changes.agency_name != nil or changes.property_pairs != nil
+    assign facet_review = { "survey_id": null, "agency_id": null, "agency_name": null, "properties": null }
+    assign facet_review.survey_id = object.survey_id
+    # "_none" (native survey answers, CX-61) is not an agency to filter by
+    if object.agency_id != '_none'
+      assign facet_review.agency_id = object.agency_id
+    endif
+    assign facet_review.agency_name = object.agency_name
+    assign facet_review.properties = object.filter_properties
+    function _ = 'modules/cx_feedback/commands/facets/ensure', review: facet_review
+  endif
+  function _ = 'modules/cx_feedback/commands/stats/schedule', survey_id: object.survey_id, day: object.review_day, agency_id: object.agency_id
+  if existing
+    assign old_day = existing.review_day | append: ''
+    assign old_agency = existing.agency_id | append: ''
+    if old_day != object.review_day or old_agency != object.agency_id
+      function _ = 'modules/cx_feedback/commands/stats/schedule', survey_id: object.survey_id, day: old_day, agency_id: old_agency
+    endif
+  endif
+  return out
+%}

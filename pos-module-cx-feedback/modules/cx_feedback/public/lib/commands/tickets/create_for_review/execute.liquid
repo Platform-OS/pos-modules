@@ -1,0 +1,81 @@
+{% doc %}
+  Fires cx_feedback_ticket_create ({ review, survey, department_id, priority,
+  category, rule, actor }) and stores the answer as a cx_review_ticket.
+  Support Desk answers { valid, ticket_id, number, status_label,
+  status_category, url, errors } (an existing ticket for the review when
+  there is one). The link is checked again right before it is written, so
+  two users racing end with one link (the second sees existing: true).
+  @param {object} object - Output of tickets/create_for_review/check (valid, no link)
+{% enddoc %}
+{% liquid
+  assign hp = { "review": null, "survey": null, "department_id": null, "priority": null, "category": null, "rule": null, "actor": null }
+  assign hp.review = object.payload
+  assign hp.survey = object.survey
+  assign hp.department_id = object.department_id
+  assign hp.priority = object.priority
+  assign hp.category = object.category | default: nil
+  assign hp.rule = object.rule
+  assign hp.actor = object.actor
+  function results = 'modules/core/commands/hook/fire', hook: 'cx_feedback_ticket_create', params: hp
+  assign answer = null
+  for r in results
+    assign kind = r | type_of
+    if kind contains 'Hash'
+      assign answer = r
+      break
+    endif
+  endfor
+  if answer == null
+    assign object.valid = false
+    assign object.errors = { "base": ["Support Desk did not answer"] }
+    return object
+  endif
+  if answer.valid != true or answer.ticket_id == blank
+    assign object.valid = false
+    assign errs = answer.errors
+    assign ek = errs | type_of
+    unless ek contains 'Hash'
+      assign errs = { "base": ["Support Desk could not create the ticket"] }
+    endunless
+    if errs.size == 0
+      assign errs = { "base": ["Support Desk could not create the ticket"] }
+    endif
+    assign object.errors = errs
+    return object
+  endif
+
+  # re-check right before the write: a parallel request may have stored it
+  function link = 'modules/cx_feedback/queries/review_tickets/find', review_id: object.review_id
+  if link
+    assign object.existing = true
+    assign object.link = link
+    return object
+  endif
+
+  assign v = { "review_id": null, "survey_id": null, "ticket_id": null, "ticket_number": null, "status_label": null, "status_category": null, "rule_id": null, "rule_name": null, "url": null, "created_by": null }
+  assign v.review_id = object.review_id
+  assign v.survey_id = object.survey.id | append: ''
+  assign v.ticket_id = answer.ticket_id | append: ''
+  assign v.ticket_number = answer.number | append: ''
+  assign v.status_label = answer.status_label | append: ''
+  assign v.status_category = answer.status_category | append: '' | downcase
+  assign v.url = answer.url | append: ''
+  if object.rule
+    assign v.rule_id = object.rule.id
+    assign v.rule_name = object.rule.name
+    assign v.created_by = 'rule'
+  else
+    assign v.created_by = object.actor.id | default: object.actor.type | append: ''
+  endif
+  function props = 'modules/cx_feedback/helpers/props', values: v
+  graphql w = 'modules/cx_feedback/records/create', table: 'modules/cx_feedback/cx_review_ticket', properties: props
+  if w.errors
+    log w.errors, type: 'cx_feedback review_ticket create error'
+    assign object.valid = false
+    assign object.errors = { "base": ["The ticket was created but its link could not be saved"] }
+    return object
+  endif
+  function link = 'modules/cx_feedback/queries/review_tickets/find', review_id: object.review_id
+  assign object.link = link
+  return object
+%}

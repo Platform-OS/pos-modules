@@ -1,0 +1,56 @@
+{% doc %}
+  Summary bar numbers for the current filters (Technical PRD §9.2): five
+  score counts and three mention counts (count queries, per_page 1). The
+  mention counts use the same filters on the mention rows, narrowed to the
+  selected topics and sentiments.
+  Returns { reviews, avg_score, scores: { "1": n … "5": n }, mentions: { positive, neutral, negative, total } }.
+  CX-19: when only date/agency/score filters are set, prefer stats/range (D-04).
+  @param {object} filters - Output of helpers/filters_from_params (cursor ignored)
+{% enddoc %}
+{% liquid
+  assign out = { "reviews": 0, "avg_score": null, "scores": {}, "mentions": { "positive": 0, "neutral": 0, "negative": 0, "total": 0 } }
+  assign base = filters | hash_merge: {}
+  assign base.cursor = null
+  assign sum = 0
+  for s in (1..5)
+    assign key = s | append: ''
+    assign n = 0
+    if base.scores.size == 0 or base.scores contains key
+      assign one = base | hash_merge: {}
+      assign one_list = []
+      assign one_list << key
+      assign one.scores = one_list
+      function f = 'modules/cx_feedback/helpers/review_filter', filters: one
+      graphql c = 'modules/cx_feedback/records/count', filter: f
+      assign n = c.records.total_entries
+    endif
+    assign out.scores[key] = n
+    assign out.reviews = out.reviews | plus: n
+    assign add = n | times: s
+    assign sum = sum | plus: add
+  endfor
+  if out.reviews > 0
+    assign out.avg_score = sum | times: 1.0 | divided_by: out.reviews | round: 2
+  endif
+
+  assign sentiments = 'positive,neutral,negative' | split: ','
+  for s in sentiments
+    assign n = 0
+    if base.sentiments.size == 0 or base.sentiments contains s
+      function f = 'modules/cx_feedback/helpers/review_filter', filters: base, table: 'mention'
+      assign c1 = { "name": "sentiment", "value": null }
+      assign c1.value = s
+      assign f.properties << c1
+      if base.topics.size > 0
+        assign c2 = { "name": "topic_id", "value_in": null }
+        assign c2.value_in = base.topics
+        assign f.properties << c2
+      endif
+      graphql c = 'modules/cx_feedback/records/count', filter: f
+      assign n = c.records.total_entries
+    endif
+    assign out.mentions[s] = n
+    assign out.mentions.total = out.mentions.total | plus: n
+  endfor
+  return out
+%}

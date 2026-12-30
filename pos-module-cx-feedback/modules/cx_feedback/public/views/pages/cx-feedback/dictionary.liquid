@@ -1,0 +1,21 @@
+---
+slug: cx-feedback/dictionary
+layout: ''
+metadata:
+  permission: cx_feedback.dictionary.manage
+---
+{% doc %}
+  Pre-iteration-3 Dictionary URL (CX-49): 301 to /cx-feedback/dictionaries,
+  keeping the query string (embed=1, saved=, retry=).
+{% enddoc %}
+{% liquid
+  # platformos-check-disable ConvertIncludeToRender, UnreachableCode
+  include 'modules/cx_feedback/helpers/require_access', permission: 'cx_feedback.dictionary.manage'
+  # platformos-check-enable ConvertIncludeToRender, UnreachableCode
+  function qs = 'modules/cx_feedback/helpers/request_query', params: context.params
+  assign target = '/cx-feedback/dictionaries'
+  if qs != blank
+    assign target = target | append: '?' | append: qs
+  endif
+  redirect_to target, status: 301
+%}

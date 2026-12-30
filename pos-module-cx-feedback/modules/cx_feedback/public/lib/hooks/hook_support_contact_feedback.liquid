@@ -1,0 +1,16 @@
+{% doc %}
+  Hook support_contact_feedback (Technical PRD §2.1), fired by Support Desk
+  for the requester panel of a ticket: the customer's CX score across every
+  survey, { average, count, last_at }, from the reviews whose customer_email
+  is the address. Only for a user CX lets in (hook cx_feedback_can_access);
+  nil (no result) otherwise, for a blank address, or when there are none.
+  @param {object} params - { email }
+{% enddoc %}
+{% liquid
+  function allowed = 'modules/cx_feedback/can/access', user: context.current_user, permission: 'cx_feedback.reviews.view'
+  unless allowed
+    return nil
+  endunless
+  function feedback = 'modules/cx_feedback/queries/contacts/feedback', email: params.email
+  return feedback
+%}

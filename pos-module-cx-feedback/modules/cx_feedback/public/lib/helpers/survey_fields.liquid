@@ -1,0 +1,27 @@
+{% doc %}
+  The fields of a survey (CX-48): survey.fields ([{ key, label, filter }]),
+  else the global settings.property_keys (read-only fallback for one release,
+  every key a filter). Blank survey = the default survey.
+  @param {object} [survey] - A survey (queries/surveys/find); null = the default survey
+{% enddoc %}
+{% liquid
+  assign s = survey
+  if s == blank
+    function settings = 'modules/cx_feedback/helpers/settings'
+    if settings.default_survey_id != blank
+      function s = 'modules/cx_feedback/queries/surveys/find', id: settings.default_survey_id
+    endif
+  endif
+  if s != blank and s.fields != blank and s.fields.size > 0
+    return s.fields
+  endif
+  function settings = 'modules/cx_feedback/helpers/settings'
+  assign out = []
+  for pk in settings.property_keys
+    assign fld = { "key": null, "label": null, "filter": true }
+    assign fld.key = pk.key
+    assign fld.label = pk.label | default: pk.key
+    assign out << fld
+  endfor
+  return out
+%}

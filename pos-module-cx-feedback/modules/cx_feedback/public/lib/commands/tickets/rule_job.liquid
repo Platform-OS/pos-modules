@@ -1,0 +1,28 @@
+{% doc %}
+  Background job of a matched ticket rule (CX-59): commands/tickets/create_for_review
+  with the rule ({ id, name }) and the system actor. It checks again that the
+  review has no ticket. A failure is logged as `cx_feedback rule_ticket_failed`
+  with the errors (never the review text) and not retried.
+  @param {string} review_id - cx_review id
+  @param {string} rule_id - cx_ticket_rule id
+  @param {string} rule_name - Rule name
+  @param {string} department_id - Support department
+  @param {string} ticket_priority - p0..p3
+  @param {string} [category] - Category key
+{% enddoc %}
+{% liquid
+  assign rule = { "id": null, "name": null }
+  assign rule.id = rule_id
+  assign rule.name = rule_name
+  assign actor = { "type": "system", "id": null, "name": null }
+  assign actor.name = 'CX ticket rule ' | append: rule_name
+  function r = 'modules/cx_feedback/commands/tickets/create_for_review', review_id: review_id, department_id: department_id, priority: ticket_priority, category: category, rule: rule, actor: actor
+  unless r.valid
+    assign entry = { "review_id": null, "rule_id": null, "errors": null }
+    assign entry.review_id = review_id
+    assign entry.rule_id = rule_id
+    assign entry.errors = r.errors
+    log entry, type: 'cx_feedback rule_ticket_failed'
+  endunless
+  return r
+%}

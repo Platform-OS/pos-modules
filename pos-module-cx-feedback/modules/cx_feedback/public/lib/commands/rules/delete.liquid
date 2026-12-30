@@ -1,0 +1,18 @@
+{% doc %}
+  Deletes a ticket rule of a survey (CX-59). Review links it created keep
+  their rule name. Returns { valid, errors, id }.
+  @param {string} id - cx_ticket_rule id
+  @param {string} survey_id - The survey it must belong to
+{% enddoc %}
+{% liquid
+  assign out = { "valid": false, "errors": {}, "id": null }
+  function rule = 'modules/cx_feedback/queries/rules/find', id: id, survey_id: survey_id
+  if rule == null
+    assign out.errors.base = ["The rule does not exist"]
+    return out
+  endif
+  graphql d = 'modules/cx_feedback/records/delete', table: 'modules/cx_feedback/cx_ticket_rule', id: rule.id
+  assign out.valid = true
+  assign out.id = rule.id
+  return out
+%}

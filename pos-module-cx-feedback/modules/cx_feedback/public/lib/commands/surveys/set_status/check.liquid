@@ -1,0 +1,17 @@
+{% doc %}
+  The survey must exist; status must be draft, live or closed.
+  @param {object} object - Output of set_status/build
+{% enddoc %}
+{% liquid
+  assign c = { "errors": {}, "valid": true }
+  if object.survey == null
+    function c = 'modules/core/helpers/register_error', contract: c, field_name: 'id', message: 'not found'
+  endif
+  assign statuses = 'draft,live,closed' | split: ','
+  unless statuses contains object.status
+    function c = 'modules/core/helpers/register_error', contract: c, field_name: 'status', message: 'must be draft, live or closed'
+  endunless
+  assign object.valid = c.valid
+  assign object.errors = c.errors
+  return object
+%}

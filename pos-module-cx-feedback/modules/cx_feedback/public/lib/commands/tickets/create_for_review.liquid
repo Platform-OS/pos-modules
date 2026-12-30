@@ -1,0 +1,33 @@
+{% doc %}
+  Creates a Support Desk ticket from a review (CX-57, Technical PRD §3.4),
+  by hand (the Create ticket dialog: rule null, actor the user) or by a
+  ticket rule (background job, actor system). Build/Check/Execute:
+  checks again that the review has no ticket, fires the hook
+  cx_feedback_ticket_create and stores the cx_review_ticket link.
+  A review never gets two links: an existing link is returned with
+  existing: true (valid) and nothing is sent to Support Desk.
+  Returns { valid, errors, existing, link, object }: link is the stored
+  cx_review_ticket ({ review_id, ticket_id, ticket_number, status_label,
+  status_category, rule_id, rule_name, url, created_by, solved }).
+  @param {string} review_id - cx_review id
+  @param {string} [department_id] - Support department (default: the options' default_department_id)
+  @param {string} [priority] - p0..p3 (default p1)
+  @param {string} [category] - Category key (optional)
+  @param {object} [rule] - { id, name } when a rule creates it, else null
+  @param {object} [actor] - { type, id, name } (default: system)
+  @param {string} [host] - Origin for the review link (default: setting app_url, else the request host)
+{% enddoc %}
+{% liquid
+  function object = 'modules/cx_feedback/commands/tickets/create_for_review/build', review_id: review_id, department_id: department_id, priority: priority, category: category, rule: rule, actor: actor, host: host
+  function object = 'modules/cx_feedback/commands/tickets/create_for_review/check', object: object
+  if object.valid and object.existing != true
+    function object = 'modules/cx_feedback/commands/tickets/create_for_review/execute', object: object
+  endif
+  assign out = { "valid": false, "errors": null, "existing": false, "link": null, "object": null }
+  assign out.valid = object.valid
+  assign out.errors = object.errors
+  assign out.existing = object.existing
+  assign out.link = object.link
+  assign out.object = object
+  return out
+%}

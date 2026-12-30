@@ -1,0 +1,42 @@
+{% doc %}
+  Reads a Messages API response body (a hash): refusal, max_tokens or a
+  non-JSON text block are errors; otherwise output = the parsed JSON object
+  of the first text block. Shared by the live client and batch results.
+  Returns { ok, error_type, output }.
+  @param {object} body - Parsed response body
+{% enddoc %}
+{% liquid
+  assign out = { "ok": false, "error_type": null, "output": null }
+  if body == null
+    assign out.error_type = 'invalid_output'
+    return out
+  endif
+  if body.stop_reason == 'refusal'
+    assign out.error_type = 'refusal'
+    return out
+  endif
+  if body.stop_reason == 'max_tokens'
+    assign out.error_type = 'invalid_output'
+    return out
+  endif
+  assign text = null
+  for block in body.content
+    if block.type == 'text'
+      assign text = block.text
+      break
+    endif
+  endfor
+  try
+    assign output = text | parse_json
+  catch e
+    assign output = null
+  endtry
+  assign kind = output | type_of
+  if kind != 'Hash'
+    assign out.error_type = 'invalid_output'
+    return out
+  endif
+  assign out.output = output
+  assign out.ok = true
+  return out
+%}

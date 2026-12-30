@@ -1,0 +1,33 @@
+{% doc %}
+  A filter list value → array of distinct, trimmed, non-blank strings.
+  Accepts an array, an indexed hash from form params ({ "0": "a" }), or one
+  string / number. Anything else is an empty list.
+  @param {object} value - The raw value
+{% enddoc %}
+{% liquid
+  assign out = []
+  assign kind = value | type_of
+  assign raw = []
+  if kind contains 'Array'
+    assign raw = value
+  elsif kind contains 'Hash'
+    for pair in value
+      assign raw << pair[1]
+    endfor
+  elsif kind == 'String' or kind == 'Integer'
+    assign raw << value
+  endif
+  for v in raw
+    assign vk = v | type_of
+    if vk != 'String' and vk != 'Integer'
+      continue
+    endif
+    assign s = v | append: '' | strip
+    if s != blank
+      unless out contains s
+        assign out << s
+      endunless
+    endif
+  endfor
+  return out
+%}

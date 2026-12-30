@@ -1,0 +1,22 @@
+{% doc %}
+  Mention rows (topic chips with quotes) of the given reviews, grouped by
+  review id: { "<review id>": [{ topic_id, topic_name, sentiment, quote }] }.
+  One query for a page of cards.
+  @param {object} review_ids - Ids of the reviews on the page (≤ 100)
+{% enddoc %}
+{% liquid
+  assign out = {}
+  if review_ids == blank or review_ids.size == 0
+    return out
+  endif
+  assign f = { "table": { "value": "modules/cx_feedback/cx_review_topic" }, "properties": [{ "name": "review_id", "value_in": null }] }
+  assign f.properties[0].value_in = review_ids
+  assign sort = [{ "id": { "order": "ASC" } }]
+  graphql r = 'modules/cx_feedback/review_topics/search', filter: f, per_page: 2000, sort: sort
+  for m in r.records.results
+    assign list = out[m.review_id] | default: []
+    assign list << m
+    assign out[m.review_id] = list
+  endfor
+  return out
+%}

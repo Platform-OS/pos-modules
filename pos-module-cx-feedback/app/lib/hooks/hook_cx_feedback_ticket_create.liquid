@@ -1,0 +1,38 @@
+{% doc %}
+  Example app only (not shipped): a stand-in for Support Desk's
+  cx_feedback_ticket_create (CX-55, CX-57). Same switch as the options
+  stand-in. The "ticket" is derived from the review id (ticket_id fake-<id>,
+  number 9<id>), so a second call for the same review answers the same
+  ticket, as Support Desk does. Unit tests read the calls and the last params
+  in context.exports.cx_test_support (calls, last) and can make it fail with
+  cx_test_support.fail = true.
+  @param {object} params - { review, survey, department_id, priority, category, rule, actor }
+{% enddoc %}
+{% liquid
+  assign st = context.exports.cx_test_support | default: {}
+  assign on = false
+  if st.on == true
+    assign on = true
+  endif
+  if context.cookies.cx_fake_support == '1'
+    assign on = true
+  endif
+  unless on
+    return nil
+  endunless
+  assign calls = st.calls | default: 0 | plus: 1
+  assign last = params
+  assign fail = st.fail
+  assign on = st.on
+  export on, fail, calls, last, namespace: 'cx_test_support'
+  if fail == true
+    assign bad = { "valid": false, "errors": { "base": ["fake failure"] } }
+    return bad
+  endif
+  assign rid = params.review.id | append: ''
+  assign out = { "valid": true, "ticket_id": null, "number": null, "status_label": "New", "status_category": "new", "url": null, "errors": {} }
+  assign out.ticket_id = 'fake-' | append: rid
+  assign out.number = '9' | append: rid
+  assign out.url = 'https://support.example.com/support-desk/tickets/fake-' | append: rid
+  return out
+%}

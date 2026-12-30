@@ -1,0 +1,42 @@
+{% doc %}
+  A customer's CX score (CX-55, hook support_contact_feedback): average
+  score, number of reviews and the newest review time (ISO 8601, UTC) of
+  every review whose customer_email is the address (any survey, lower case
+  compared). Null for a blank or invalid address or when there are none.
+  Reads at most 5,000 reviews (newest first); count is exact.
+  @param {string} email - Customer email
+{% enddoc %}
+{% liquid
+  assign e = email | append: '' | strip | downcase
+  if e == blank
+    return null
+  endif
+  assign ok = e | is_email_valid
+  unless ok
+    return null
+  endunless
+  assign f = { "table": { "value": "modules/cx_feedback/cx_review" }, "properties": [{ "name": "customer_email", "value": null }] }
+  assign f.properties[0].value = e
+  assign sort = [{ "properties": { "name": "reviewed_at", "order": "DESC" } }, { "id": { "order": "DESC" } }]
+  graphql r = 'modules/cx_feedback/reviews/search', filter: f, per_page: 5000, sort: sort
+  assign rows = r.records.results
+  if rows.size == 0
+    return null
+  endif
+  assign sum = 0
+  assign n = 0
+  for row in rows
+    if row.score != blank
+      assign sum = sum | plus: row.score
+      assign n = n | plus: 1
+    endif
+  endfor
+  if n == 0
+    return null
+  endif
+  assign out = { "average": null, "count": null, "last_at": null }
+  assign out.average = sum | times: 1.0 | divided_by: n | round: 1
+  assign out.count = r.records.total_entries
+  assign out.last_at = rows.first.reviewed_at | to_time: 'UTC' | strftime: '%Y-%m-%dT%H:%M:%SZ'
+  return out
+%}

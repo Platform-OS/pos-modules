@@ -1,0 +1,44 @@
+{% doc %}
+  Survey settings rules (CX-52): name required (≤ 120); description ≤ 500;
+  field labels required (≤ 80); status draft | live | closed; native surveys
+  need a rating question to be live or closed; texts ≤ 300.
+  @param {object} object - Output of surveys/settings/build
+{% enddoc %}
+{% liquid
+  assign c = { "errors": {}, "valid": true }
+  assign u = object.update
+  if u.name == blank
+    function c = 'modules/core/helpers/register_error', contract: c, field_name: 'name', message: 'is required'
+  elsif u.name.size > 120
+    function c = 'modules/core/helpers/register_error', contract: c, field_name: 'name', message: 'must be at most 120 characters'
+  endif
+  if u.description.size > 500
+    function c = 'modules/core/helpers/register_error', contract: c, field_name: 'description', message: 'must be at most 500 characters'
+  endif
+  assign texts = 'question,label_low,label_high,comment_question,thanks_text' | split: ','
+  for n in texts
+    if u[n].size > 300
+      function c = 'modules/core/helpers/register_error', contract: c, field_name: n, message: 'must be at most 300 characters'
+    endif
+  endfor
+  if object.origin == 'native' and object.status != 'draft' and u.question == blank
+    function c = 'modules/core/helpers/register_error', contract: c, field_name: 'question', message: 'is required before the survey goes live'
+  endif
+  for fld in u.fields
+    if fld.label == blank
+      function c = 'modules/core/helpers/register_error', contract: c, field_name: 'fields', message: 'every field needs a label'
+      break
+    endif
+    if fld.label.size > 80
+      function c = 'modules/core/helpers/register_error', contract: c, field_name: 'fields', message: 'labels must be at most 80 characters'
+      break
+    endif
+  endfor
+  assign statuses = 'draft,live,closed' | split: ','
+  unless statuses contains object.status
+    function c = 'modules/core/helpers/register_error', contract: c, field_name: 'status', message: 'must be draft, live or closed'
+  endunless
+  assign object.valid = c.valid
+  assign object.errors = c.errors
+  return object
+%}

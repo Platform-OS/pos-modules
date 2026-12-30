@@ -1,0 +1,17 @@
+{% doc %}
+  Deletes every mention row of one review (one call). Refuses a blank id.
+  @param {string} review_id - cx_review id
+{% enddoc %}
+{% liquid
+  assign keys = []
+  assign keys << review_id
+  function ok = 'modules/cx_feedback/helpers/require_filter', values: keys
+  unless ok
+    return 0
+  endunless
+  assign rid = review_id | append: ''
+  assign f = { "table": { "value": "modules/cx_feedback/cx_review_topic" }, "properties": [{ "name": "review_id", "value": null }] }
+  assign f.properties[0].value = rid
+  graphql r = 'modules/cx_feedback/records/delete_all', table: 'modules/cx_feedback/cx_review_topic', filter: f
+  return r.deleted.count
+%}

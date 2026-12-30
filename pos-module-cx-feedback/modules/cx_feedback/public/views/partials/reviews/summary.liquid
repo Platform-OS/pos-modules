@@ -1,0 +1,27 @@
+{% doc %}
+  Summary bar (REV-03): reviews, average score, share of positive, neutral
+  and negative mentions (whole %; "–" without mentions).
+  @param {object} summary - queries/reviews/summary
+{% enddoc %}
+{% liquid
+  assign total = summary.mentions.total
+  assign pos = '–'
+  assign neu = '–'
+  assign neg = '–'
+  if total > 0
+    assign pos = summary.mentions.positive | times: 100.0 | divided_by: total | round | append: '%'
+    assign neu = summary.mentions.neutral | times: 100.0 | divided_by: total | round | append: '%'
+    assign neg = summary.mentions.negative | times: 100.0 | divided_by: total | round | append: '%'
+  endif
+  assign avg = '–'
+  if summary.avg_score != blank
+    assign avg = summary.avg_score | round: 1 | append: ' ★'
+  endif
+%}
+<dl class="pos-cx-card pos-cx-kpis" aria-label="Summary">
+  <div class="pos-cx-kpi"><dt>Reviews</dt><dd data-cx-kpi="reviews">{{ summary.reviews | raw_escape_string }}</dd></div>
+  <div class="pos-cx-kpi"><dt>Average score</dt><dd data-cx-kpi="avg">{{ avg | raw_escape_string }}</dd></div>
+  <div class="pos-cx-kpi"><dt>Positive mentions</dt><dd class="pos-cx-pos" data-cx-kpi="positive">{{ pos | raw_escape_string }}</dd></div>
+  <div class="pos-cx-kpi"><dt>Neutral mentions</dt><dd class="pos-cx-neu" data-cx-kpi="neutral">{{ neu | raw_escape_string }}</dd></div>
+  <div class="pos-cx-kpi"><dt>Negative mentions</dt><dd class="pos-cx-neg" data-cx-kpi="negative">{{ neg | raw_escape_string }}</dd></div>
+</dl>

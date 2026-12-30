@@ -1,0 +1,62 @@
+{% doc %}
+  Survey page header (CX-49, CX-51; prototype S2–S4, S7–S9): breadcrumb
+  Surveys › name, the survey name, origin label, totals line (all-time count,
+  average, scale), the "Survey settings" gear button, the configuration banner
+  and the tabs Reviews / Analytics / Drivers. The tab links keep the shared
+  filters (date, agency, survey fields) and embed=1.
+  @param {object} survey - cx_survey
+  @param {string} tab - reviews | analytics | drivers | settings
+  @param {object} [totals] - queries/surveys/totals
+  @param {string} [query] - Shared filter query string (no "?")
+  @param {boolean} [embed] - Embedded in the host shell
+  @param {string} [banner] - helpers/config_status
+{% enddoc %}
+{% liquid
+  assign base = '/cx-feedback/surveys/' | append: survey.key
+  assign suffix = ''
+  if query != blank
+    assign suffix = '?' | append: query
+  endif
+  assign list_url = '/cx-feedback/surveys'
+  assign settings_url = base | append: '/settings'
+  if embed
+    assign list_url = list_url | append: '?embed=1'
+    assign settings_url = settings_url | append: '?embed=1'
+  endif
+  assign noun = 'reviews'
+  if survey.origin == 'native'
+    assign noun = 'responses'
+  endif
+  assign meta = ''
+  if totals and survey.status != 'draft'
+    assign n = totals.reviews | default: 0 | format_number: precision: 0, delimiter: ','
+    assign meta = n | append: ' ' | append: noun
+    if totals.avg_score != blank
+      assign a = totals.avg_score | round: 1
+      assign meta = meta | append: ' · average ' | append: a
+    endif
+    assign meta = meta | append: ' · '
+  endif
+  assign scale = survey.scale_min | default: 1 | append: '–' | append: survey.scale_max
+  assign meta = meta | append: 'scale ' | append: scale
+  assign tabs = 'reviews|Reviews,analytics|Analytics,drivers|Drivers' | split: ','
+%}
+<nav class="pos-cx-crumb" aria-label="Breadcrumb"><a href="{{ list_url | raw_escape_string }}">Surveys</a> <span aria-hidden="true">›</span> {% if tab == 'settings' %}<a href="{{ base | append: '/reviews' | raw_escape_string }}">{{ survey.name | raw_escape_string }}</a> <span aria-hidden="true">›</span> <span aria-current="page">Survey settings</span>{% else %}<span aria-current="page">{{ survey.name | raw_escape_string }}</span>{% endif %}</nav>
+<div class="pos-cx-headrow">
+  <div>
+    <h1 class="pos-cx-title pos-cx-title--survey">{% if tab == 'settings' %}Survey settings{% else %}{{ survey.name | raw_escape_string }}{% endif %}</h1>
+    <p class="pos-cx-lead pos-cx-survey-meta">{% render 'modules/cx_feedback/surveys/origin', survey: survey %} <span data-cx-survey-meta>{{ meta | raw_escape_string }}</span></p>
+  </div>
+  {% unless tab == 'settings' %}<a class="pos-cx-btn pos-cx-btn--small" href="{{ settings_url | raw_escape_string }}" aria-label="Survey settings"><span aria-hidden="true">⚙</span> Survey settings</a>{% endunless %}
+</div>
+{% render 'modules/cx_feedback/ui/banner', banner: banner %}
+{% unless tab == 'settings' %}
+<div id="pos-cx-tabs" data-cx-swap>
+  <nav class="pos-cx-tabs" aria-label="Survey views">
+    {% for t in tabs %}
+      {% assign tp = t | split: '|' %}
+      <a href="{{ base | append: '/' | append: tp[0] | append: suffix | raw_escape_string }}"{% if tab == tp[0] %} aria-current="page"{% endif %}>{{ tp[1] | raw_escape_string }}</a>
+    {% endfor %}
+  </nav>
+</div>
+{% endunless %}

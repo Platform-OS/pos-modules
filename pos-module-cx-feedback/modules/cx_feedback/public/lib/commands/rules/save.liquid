@@ -1,0 +1,19 @@
+{% doc %}
+  Creates or updates a ticket rule (CX-59, Product PRD §6.7).
+  Build/Check/Execute. The filter is the shared review filter
+  (commands/filters/check), always of the rule's survey; filter_sentence is
+  its "Reads as" text (helpers/filters/sentence). A new rule goes last.
+  Returns { valid, errors, rule, object }.
+  @param {object} survey - The survey (queries/surveys/find)
+  @param {object} object - { name, enabled, department_id, priority, category_key, filter } (form params rule[...])
+  @param {string} [id] - Rule id to update (blank: create)
+  @param {string} [user_id] - Who saves it
+{% enddoc %}
+{% liquid
+  function object = 'modules/cx_feedback/commands/rules/save/build', survey: survey, object: object, id: id, user_id: user_id
+  function object = 'modules/cx_feedback/commands/rules/save/check', object: object
+  if object.valid
+    function object = 'modules/cx_feedback/commands/rules/save/execute', object: object
+  endif
+  return object
+%}

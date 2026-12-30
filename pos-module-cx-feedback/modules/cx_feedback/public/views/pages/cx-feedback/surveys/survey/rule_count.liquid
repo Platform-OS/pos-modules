@@ -1,0 +1,36 @@
+---
+slug: cx-feedback/surveys/:survey_key/rule-count
+layout: ''
+metadata:
+  permission: cx_feedback.surveys.manage
+---
+{% doc %}
+  Live match count of the ticket rule editor (CX-59): the shared filter in
+  rule[filter][...] (GET), always of this survey → { count } reviews in the
+  last 30 days. 404 for an unknown survey.
+{% enddoc %}
+{% liquid
+  # platformos-check-disable ConvertIncludeToRender, UnreachableCode
+  include 'modules/cx_feedback/helpers/require_access', permission: 'cx_feedback.surveys.manage'
+  # platformos-check-enable ConvertIncludeToRender, UnreachableCode
+
+  function survey = 'modules/cx_feedback/queries/surveys/from_params', params: context.params
+  response_headers '{"Content-Type": "application/json"}'
+  unless survey
+    response_status 404
+    assign nf = { "count": null }
+    echo nf | json | html_safe
+    break
+  endunless
+  assign raw = context.params.rule.filter
+  assign kind = raw | type_of
+  unless kind contains 'Hash'
+    assign raw = {}
+  endunless
+  assign raw = raw | hash_merge: {}
+  assign raw.survey_id = survey.id
+  function count = 'modules/cx_feedback/queries/rules/match_count', filter: raw, days: 30
+  assign out = { "count": 0 }
+  assign out.count = count
+  echo out | json | html_safe
+%}

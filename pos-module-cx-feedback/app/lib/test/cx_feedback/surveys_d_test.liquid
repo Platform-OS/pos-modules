@@ -1,0 +1,113 @@
+{% doc %}
+  Surveys list (CX-50): surveys/all with totals from the stat rows; card
+  numbers equal the survey's Reviews totals (range all); 30-day change; last
+  answer; Draft card without numbers; the default survey's card equals its
+  Reviews page on the live data.
+  @param {object} contract - The test contract object
+{% enddoc %}
+{% liquid
+  function _ = 'cx_test/reset'
+  function sid = 'cx_test/survey_id'
+  assign so = { "key": "ut-list", "name": "UT List", "status": "live" }
+  function rs = 'modules/cx_feedback/commands/surveys/create', object: so
+  assign lid = rs.survey.id
+  assign dro = { "key": "ut-draft", "name": "UT Draft", "status": "draft" }
+  function rd = 'modules/cx_feedback/commands/surveys/create', object: dro
+
+  # four answers: two in the last 30 days (5, 4), two in the 30 days before (2, 3)
+  assign now = 'now' | to_time: 'UTC'
+  assign t0 = now | add_to_time: -1, 'hours' | strftime: '%Y-%m-%dT%H:%M:%SZ'
+  assign t5 = now | add_to_time: -5, 'days' | strftime: '%Y-%m-%dT12:00:00Z'
+  assign t40 = now | add_to_time: -40, 'days' | strftime: '%Y-%m-%dT12:00:00Z'
+  assign t45 = now | add_to_time: -45, 'days' | strftime: '%Y-%m-%dT12:00:00Z'
+  assign rows = '5|' | append: t0 | append: ',4|' | append: t5 | append: ',2|' | append: t40 | append: ',3|' | append: t45 | split: ','
+  for row in rows
+    assign parts = row | split: '|'
+    assign o = { "survey_key": "ut-list", "comment": "", "agency_id": "ut1" }
+    assign o.score = parts[0] | plus: 0
+    assign o.reviewed_at = parts[1]
+    assign ext = 'ul' | append: forloop.index
+    function o = 'cx_test/review', external_id: ext, overrides: o
+    function _ = 'modules/cx_feedback/commands/reviews/upsert', object: o
+  endfor
+  assign from = now | add_to_time: -61, 'days' | strftime: '%Y-%m-%d'
+  assign to = now | add_to_time: 1, 'days' | strftime: '%Y-%m-%d'
+  function _ = 'modules/cx_feedback/commands/stats/recount_range', day_from: from, day_to: to, survey_id: lid
+
+  function list = 'modules/cx_feedback/queries/surveys/all', totals: true
+  assign card = null
+  assign draft = null
+  for s in list
+    if s.id == lid
+      assign card = s
+    elsif s.key == 'ut-draft'
+      assign draft = s
+    endif
+  endfor
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: card.totals.reviews, expected: 4, field_name: 'card reviews'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: card.totals.avg_score, expected: 3.5, field_name: 'card average'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: card.totals.change_30d, expected: 2.0, field_name: 'change vs previous 30 days'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: card.totals.rules_count, expected: 0, field_name: 'rules count hook point'
+  assign last_given = card.totals.last_answer_at | to_time | strftime: '%Y-%m-%dT%H:%M'
+  assign last_expected = t0 | to_time | strftime: '%Y-%m-%dT%H:%M'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: last_given, expected: last_expected, field_name: 'last answer'
+
+  # card numbers = the survey's Reviews totals (range all)
+  assign p = { "range": "all" }
+  function f = 'modules/cx_feedback/helpers/filters_from_params', params: p, survey_id: lid
+  function sum = 'modules/cx_feedback/queries/reviews/summary', filters: f
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: card.totals.reviews, expected: sum.reviews, field_name: 'card count = Reviews count'
+  assign a1 = card.totals.avg_score | round: 1
+  assign a2 = sum.avg_score | round: 1
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: a1, expected: a2, field_name: 'card average = Reviews average'
+
+  # the default survey on the live data
+  function ds = 'modules/cx_feedback/queries/surveys/find', id: sid
+  function dt = 'modules/cx_feedback/queries/surveys/totals', survey: ds
+  function df = 'modules/cx_feedback/helpers/filters_from_params', params: p, survey_id: sid
+  function dsum = 'modules/cx_feedback/queries/reviews/summary', filters: df
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: dt.reviews, expected: dsum.reviews, field_name: 'default survey card count = Reviews count'
+  assign b1 = dt.avg_score | round: 1
+  assign b2 = dsum.avg_score | round: 1
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: b1, expected: b2, field_name: 'default survey card average = Reviews average'
+
+  # rendered cards
+  capture html
+    render 'modules/cx_feedback/surveys/card', survey: card, tz: 'UTC'
+  endcapture
+  assign has = false
+  if html contains 'data-cx-card-kpi="reviews">4<'
+    assign has = true
+  endif
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: has, expected: true, field_name: 'card shows the count'
+  assign has = false
+  if html contains '>+2.0<'
+    assign has = true
+  endif
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: has, expected: true, field_name: 'card shows the change'
+  assign has = false
+  if html contains 'href="/cx-feedback/surveys/ut-list/reviews"'
+    assign has = true
+  endif
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: has, expected: true, field_name: 'card links to the survey reviews'
+  assign has = false
+  if html contains 'Last response today'
+    assign has = true
+  endif
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: has, expected: true, field_name: 'card last answer'
+  capture dhtml
+    render 'modules/cx_feedback/surveys/card', survey: draft, tz: 'UTC'
+  endcapture
+  assign has = false
+  if dhtml contains 'Draft'
+    assign has = true
+  endif
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: has, expected: true, field_name: 'draft label'
+  assign has = false
+  if dhtml contains 'data-cx-card-kpi'
+    assign has = true
+  endif
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: has, expected: false, field_name: 'draft shows no numbers'
+
+  function _ = 'cx_test/reset'
+%}

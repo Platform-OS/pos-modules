@@ -1,0 +1,24 @@
+{% doc %}
+  Deletes a topic for future analyses (CX-16): status becomes "deleted" and
+  dictionary_version is bumped. The record and old mentions stay, so past
+  reviews and analytics keep showing it.
+  Returns { valid, errors, id }.
+  @param {string} id - cx_topic id
+{% enddoc %}
+{% liquid
+  assign object = { "valid": false, "errors": {}, "id": null }
+  function existing = 'modules/cx_feedback/queries/topics/find', id: id
+  if existing == null or existing.status != 'active'
+    assign object.errors = { "base": ["topic not found"] }
+    return object
+  endif
+  assign props = [{ "name": "status", "value": "deleted" }]
+  graphql r = 'modules/cx_feedback/records/update', id: existing.id, properties: props
+  assign active = nil
+  export active, namespace: 'cx_feedback_topics'
+  function _ = 'modules/cx_feedback/commands/topics/bump_version'
+  assign object.valid = true
+  assign object.id = existing.id
+  assign object.name = existing.name
+  return object
+%}

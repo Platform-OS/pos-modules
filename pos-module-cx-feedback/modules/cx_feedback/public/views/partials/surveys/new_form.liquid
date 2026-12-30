@@ -1,0 +1,67 @@
+{% doc %}
+  New survey form (CX-53, prototype S10): name, description, rating question,
+  scale 1–5 (fixed), low/high labels, optional comment question, thank-you
+  message, the fields the sender attaches (Support Desk defaults: department,
+  agent, category, priority, sla_met, all filters) and a live email preview.
+  Buttons: Publish survey (intent publish → live), Save draft (intent draft).
+  @param {object} values - { name, description, question, label_low, label_high, comment_question, thanks_text, fields: [{ key, label, filter }] }
+  @param {string} action - Form URL (POST)
+  @param {string} csrf - context.authenticity_token
+  @param {object} [errors] - { field: [messages] }
+  @param {boolean} [embed] - Keep embed=1
+{% enddoc %}
+{% liquid
+  assign q_default = 'How did we do on your request?'
+  assign low_default = 'Very poor'
+  assign high_default = 'Excellent'
+%}
+{% if errors.size > 0 %}<p class="pos-cx-banner" role="alert">{{ 'modules/cx_feedback/survey_new.not_saved' | t | raw_escape_string }}</p>{% endif %}
+<div class="pos-cx-side2">
+  <form class="pos-cx-card pos-cx-sec pos-cx-form" method="post" action="{{ action | raw_escape_string }}" novalidate aria-labelledby="cx-new-h">
+    <h2 id="cx-new-h" class="pos-cx-sr">Survey</h2>
+    <input type="hidden" name="authenticity_token" value="{{ csrf | raw_escape_string }}">
+    {% if embed %}<input type="hidden" name="embed" value="1">{% endif %}
+    {% render 'modules/cx_feedback/ui/text_field', id: 'cx-n-name', name: 'survey[name]', label: 'Name', value: values.name, errors: errors.name, required: true, maxlength: 120, help: 'Shown in the Surveys list and in Support Desk’s survey picker.' %}
+    {% render 'modules/cx_feedback/ui/text_field', id: 'cx-n-description', name: 'survey[description]', label: 'Description', value: values.description, errors: errors.description, maxlength: 300 %}
+    {% render 'modules/cx_feedback/ui/text_field', id: 'cx-n-question', name: 'survey[question]', label: 'Rating question', value: values.question, errors: errors.question, required: true, maxlength: 300, preview: 'question' %}
+    <div class="pos-cx-field">
+      <label for="cx-n-scale">Scale</label>
+      <select class="pos-cx-input" id="cx-n-scale" disabled aria-describedby="cx-n-scale-help"><option>1–5</option></select>
+      <span class="pos-cx-fhelp" id="cx-n-scale-help">Fixed at 1–5 in this release.</span>
+    </div>
+    {% render 'modules/cx_feedback/ui/text_field', id: 'cx-n-label_low', name: 'survey[label_low]', label: 'Low label (1)', value: values.label_low, errors: errors.label_low, maxlength: 300, preview: 'label_low' %}
+    {% render 'modules/cx_feedback/ui/text_field', id: 'cx-n-label_high', name: 'survey[label_high]', label: 'High label (5)', value: values.label_high, errors: errors.label_high, maxlength: 300, preview: 'label_high' %}
+    {% render 'modules/cx_feedback/ui/text_field', id: 'cx-n-comment_question', name: 'survey[comment_question]', label: 'Comment question (optional)', value: values.comment_question, errors: errors.comment_question, maxlength: 300 %}
+    {% render 'modules/cx_feedback/ui/text_field', id: 'cx-n-thanks_text', name: 'survey[thanks_text]', label: 'Thank-you message', value: values.thanks_text, errors: errors.thanks_text, maxlength: 300 %}
+    <fieldset class="pos-cx-radios">
+      <legend><b>Fields</b></legend>
+      <p class="pos-cx-fhelp">Properties the sender attaches to each response. Support Desk sends these.</p>
+      {% if errors.fields %}<p class="pos-cx-error">Fields {{ errors.fields | join: '; ' | raw_escape_string }}</p>{% endif %}
+      <table class="pos-cx-table pos-cx-fields-table">
+        <caption class="pos-cx-sr">Fields</caption>
+        <thead><tr><th scope="col">Property</th><th scope="col">Label</th><th scope="col">Use as filter</th></tr></thead>
+        <tbody>
+          {% for fld in values.fields %}
+            {% assign i = forloop.index0 %}
+            <tr>
+              <th scope="row"><code>{{ fld.key | raw_escape_string }}</code><input type="hidden" name="fields[{{ i }}][key]" value="{{ fld.key | raw_escape_string }}"></th>
+              <td><label class="pos-cx-sr" for="cx-nf-{{ i }}">Label of {{ fld.key | raw_escape_string }}</label><input class="pos-cx-input" type="text" id="cx-nf-{{ i }}" name="fields[{{ i }}][label]" value="{{ fld.label | raw_escape_string }}" maxlength="80"></td>
+              <td><input type="hidden" name="fields[{{ i }}][filter]" value="0"><label><input type="checkbox" name="fields[{{ i }}][filter]" value="1"{% if fld.filter != false %} checked{% endif %}><span class="pos-cx-sr">Use {{ fld.label | default: fld.key | raw_escape_string }} as filter</span></label></td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </fieldset>
+    <p class="pos-cx-actions"><button class="pos-cx-btn pos-cx-btn--primary" type="submit" name="intent" value="publish">Publish survey</button> <button class="pos-cx-btn" type="submit" name="intent" value="draft">Save draft</button></p>
+  </form>
+  <section class="pos-cx-card pos-cx-sec" aria-labelledby="cx-preview-h">
+    <h2 id="cx-preview-h">Preview</h2>
+    <p class="pos-cx-sub">What the customer sees in the email</p>
+    <div class="pos-cx-preview" data-cx-email-preview>
+      <b data-cx-preview-out="question" data-cx-default="{{ q_default }}">{{ values.question | default: q_default | raw_escape_string }}</b>
+      <div class="pos-cx-preview-scale" aria-hidden="true"><span>1</span><span>2</span><span>3</span><span>4</span><span>5</span></div>
+      <div class="pos-cx-preview-labels"><span data-cx-preview-out="label_low" data-cx-default="{{ low_default }}">{{ values.label_low | default: low_default | raw_escape_string }}</span><span data-cx-preview-out="label_high" data-cx-default="{{ high_default }}">{{ values.label_high | default: high_default | raw_escape_string }}</span></div>
+    </div>
+    <p class="pos-cx-sub">Each number is a one-click link: the score is saved, then the answer page opens for the comment.</p>
+  </section>
+</div>

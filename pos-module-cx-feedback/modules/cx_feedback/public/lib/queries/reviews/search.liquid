@@ -1,0 +1,35 @@
+{% doc %}
+  One page of reviews, newest first (keyset paging on reviewed_at desc,
+  id desc; no offset, no cap on depth).
+  Returns { results, total_entries, next_cursor }. total_entries counts the
+  rows matching the filters at and after the cursor: read it from the first
+  page (no cursor) for the "N reviews" total.
+  @param {object} filters - Output of helpers/filters_from_params
+  @param {number} [per_page] - Default 20, max 100
+{% enddoc %}
+{% liquid
+  assign per_page = per_page | default: 20 | at_most: 100 | at_least: 1
+  function f = 'modules/cx_feedback/helpers/review_filter', filters: filters
+  if filters.cursor != blank
+    assign parts = filters.cursor | split: '|'
+    assign older = { "properties": [{ "name": "reviewed_at", "range": { "lt": null } }] }
+    assign older.properties[0].range.lt = parts[0]
+    assign same = { "properties": [{ "name": "reviewed_at", "value": null }], "id": { "range": { "lt": null } } }
+    assign same.properties[0].value = parts[0]
+    assign same.id.range.lt = parts[1]
+    assign f.or = []
+    assign f.or << older
+    assign f.or << same
+  endif
+  assign sort = [{ "properties": { "name": "reviewed_at", "order": "DESC" } }, { "id": { "order": "DESC" } }]
+  graphql r = 'modules/cx_feedback/reviews/search', filter: f, per_page: per_page, sort: sort
+  assign out = { "results": null, "total_entries": 0, "next_cursor": null }
+  assign out.results = r.records.results
+  assign out.total_entries = r.records.total_entries
+  if r.records.results.size == per_page and r.records.total_entries > per_page
+    assign last = r.records.results.last
+    assign at = last.reviewed_at | to_time: 'UTC' | strftime: '%Y-%m-%dT%H:%M:%S.%LZ'
+    assign out.next_cursor = at | append: '|' | append: last.id
+  endif
+  return out
+%}

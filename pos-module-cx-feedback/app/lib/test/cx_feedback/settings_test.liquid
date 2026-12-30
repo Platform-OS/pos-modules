@@ -1,0 +1,16 @@
+{% doc %}
+  @param {object} contract - The test contract object
+{% enddoc %}
+{% liquid
+  assign marker = 8 | random_string
+  function _ = 'modules/cx_feedback/commands/settings/set', key: 'ut_marker', value: marker
+  function settings = 'modules/cx_feedback/helpers/settings'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: settings.ut_marker, expected: marker, field_name: 'memo cleared after set'
+  function v = 'modules/cx_feedback/queries/settings/get', key: 'model'
+  function contract = 'modules/tests/assertions/presence', contract: contract, object: settings, field_name: 'model'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: settings.confidence_min, expected: 0.5, field_name: 'default confidence_min'
+  assign list = []
+  function _ = 'modules/cx_feedback/commands/settings/set', key: 'ut_marker', value: list
+  function settings = 'modules/cx_feedback/helpers/settings'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: settings.ut_marker.size, expected: 0, field_name: 'json values round trip'
+%}

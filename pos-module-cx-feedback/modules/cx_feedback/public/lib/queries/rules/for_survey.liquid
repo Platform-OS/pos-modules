@@ -1,0 +1,42 @@
+{% doc %}
+  Ticket rules of one survey in list order (position, then id) (CX-59).
+  Each rule is the stored row plus filter_hash (the parsed filter,
+  helpers/filters/normalise) and label (P1 · department name · category
+  label, from the Support options when given). At most 200 rules.
+  @param {string} survey_id - cx_survey id
+  @param {boolean} [enabled_only] - Only enabled rules (rule evaluation)
+  @param {object} [options] - helpers/integrations/support (names for the target line)
+{% enddoc %}
+{% liquid
+  assign sid = survey_id | append: '' | strip
+  if sid == blank
+    return []
+  endif
+  assign f = { "table": { "value": "modules/cx_feedback/cx_ticket_rule" }, "properties": [{ "name": "survey_id", "value": null }] }
+  assign f.properties[0].value = sid
+  if enabled_only
+    assign c = { "name": "enabled", "value_boolean": true }
+    assign f.properties << c
+  endif
+  graphql r = 'modules/cx_feedback/rules/search', filter: f, per_page: 200
+  assign deps = {}
+  assign cats = {}
+  for d in options.departments
+    assign k = d.id | append: ''
+    assign deps[k] = d.name
+  endfor
+  for c in options.categories
+    assign k = c.key | append: ''
+    assign cats[k] = c.label
+  endfor
+  assign out = []
+  for row in r.records.results
+    assign rule = row | hash_merge: {}
+    function n = 'modules/cx_feedback/helpers/filters/normalise', filter: row.filter
+    assign rule.filter_hash = n.filter
+    assign rule.department_name = deps[row.department_id] | default: row.department_id
+    assign rule.category_label = cats[row.category_key] | default: row.category_key
+    assign out << rule
+  endfor
+  return out
+%}

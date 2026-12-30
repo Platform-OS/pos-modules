@@ -1,0 +1,102 @@
+---
+metadata:
+  group: cx_feedback
+  label: Review analysed
+  when: "Sent when a review has been analysed, about 2 seconds after the client saves it, so score, topic and every other filter apply. If the AI analysis still fails after its retries, it is sent anyway: score, agency and other filters apply, topic filters don't match."
+  params:
+    review_id: required
+    host: optional
+    link: optional
+    base: optional
+  variables:
+    url: required
+    survey_url: optional
+    survey.id: optional
+    survey.key: optional
+    survey.name: optional
+    review_id: required
+    score: required
+    comment: optional
+    quote: optional
+    day: optional
+    customer.id: optional
+    customer.name: optional
+    customer.email: optional
+    agency.id: optional
+    agency.name: optional
+    inspector: optional
+    project: optional
+    properties.inspection_type: optional
+    properties.inspector: optional
+    properties.client_company: optional
+    properties.quadrant: optional
+    properties.permit: optional
+    negative_topics: optional
+    positive_topics: optional
+    negative_topics_text: optional
+    positive_topics_text: optional
+    analysis_status: required
+    stars_html: optional html
+    topics_html: optional html
+  sample:
+    review_id: '906'
+    url: https://example.com/app/backoffice/cx-feedback/surveys/inspection_reviews/reviews?review=906
+    survey_url: https://example.com/app/backoffice/cx-feedback/surveys/inspection_reviews/reviews?review=906
+    survey:
+      id: '1'
+      key: inspection_reviews
+      name: Inspection reviews
+    score: 1
+    comment: Inspector arrived 40 minutes late and did not call ahead. The report came a week later than promised.
+    quote: Inspector arrived 40 minutes late and did not call ahead. The report came a week later than promised.
+    day: '2026-12-08'
+    customer:
+      id: '1'
+      name: Rafael Kaplan
+      email: rafael.kaplan@example.com
+    agency:
+      id: '1'
+      name: Rock Creek Code Consultants
+    inspector: Marcus Brennan
+    project: '906'
+    properties:
+      inspection_type: Building Framing
+      inspector: Marcus Brennan
+      client_company: Shaw Row Homes
+      quadrant: NW
+      permit: B2610097
+    negative_topics:
+    - Punctuality
+    - Report turnaround
+    positive_topics: []
+    negative_topics_text: Punctuality, Report turnaround
+    positive_topics_text: ''
+    analysis_status: analysed
+    stars_html: '<span class="na-stars">★</span><span class="na-stars-off">☆☆☆☆</span>'
+    topics_html: '<p class="na-topics"><span class="na-topics-label">Negative:</span> <span class="na-chip na-chip--negative">Punctuality</span> <span class="na-chip na-chip--negative">Report turnaround</span> </p><p class="na-topics"><span class="na-topics-label">Positive:</span> <span class="na-chip na-chip--positive">Technical knowledge</span> </p>'
+  filter_provider: cx_reviews
+  recipients:
+  - dob_admins
+  - cx_agency_managers
+  record_type: cx_review
+  default_rules:
+    in_app: []
+    email: []
+    push: []
+    sms: []
+---
+{% doc %}
+  Notification trigger `cx_review_analysed` (CX-29). The host fires it once
+  per review — from its consumers of cx_feedback_review_analysed and
+  cx_feedback_review_analysis_failed, after
+  modules/cx_feedback/commands/reviews/mark_notified returned first: true.
+  Nothing is sent until an admin adds a notification (empty default_rules).
+  The payload is modules/cx_feedback/queries/reviews/payload; null (skip)
+  when the review does not exist (removed).
+
+  @param {object} params - See metadata.params
+{% enddoc %}
+{% liquid
+  function payload = 'modules/cx_feedback/queries/reviews/payload', review_id: params.review_id, host: params.host, link: params.link, base: params.base
+  return payload
+%}

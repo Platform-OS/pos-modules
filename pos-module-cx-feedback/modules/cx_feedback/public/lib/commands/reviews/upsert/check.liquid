@@ -1,0 +1,101 @@
+{% doc %}
+  Required: source, external_id, agency_id (imported surveys; native
+  survey answers default to "_none"), reviewed_at (ISO 8601). score: integer
+  within 1..score_max; score_max: integer 1..10. Converts score, score_max
+  and reviewed_at / review_day when valid. customer_email, when given, must be
+  an email address; customer_id at most 100 characters.
+  Survey (CX-47): survey_id, else survey_key, else the imported survey whose
+  source is the review's source, else the default survey (created by
+  surveys/ensure_default when missing). A given survey_id / survey_key that
+  does not exist is an error. channel: api | email_link; answered_by_email:
+  an email address; context: a hash { ticket_number, subject }.
+  @param {object} object - Output of build
+{% enddoc %}
+{% liquid
+  assign c = { "errors": {}, "valid": true }
+  function c = 'modules/core/validations/presence', c: c, object: object, field_name: 'source'
+  function c = 'modules/core/validations/presence', c: c, object: object, field_name: 'external_id'
+  # part of every stat key (D-07); native survey answers get "_none" in build (CX-61)
+  function c = 'modules/core/validations/presence', c: c, object: object, field_name: 'agency_id'
+
+  assign max_s = object.raw_score_max | append: ''
+  assign max_ok = max_s | matches: '\A[0-9]{1,2}\z'
+  if max_ok
+    assign score_max = max_s | plus: 0
+    if score_max < 1 or score_max > 10
+      assign max_ok = false
+    endif
+  endif
+  if max_ok
+    assign object.score_max = score_max
+  else
+    function c = 'modules/core/helpers/register_error', contract: c, field_name: 'score_max', message: 'must be an integer from 1 to 10'
+  endif
+
+  assign score_s = object.raw_score | append: ''
+  assign score_ok = score_s | matches: '\A[0-9]{1,2}\z'
+  if score_ok and max_ok
+    assign score = score_s | plus: 0
+    if score < 1 or score > score_max
+      assign score_ok = false
+    endif
+  endif
+  if score_ok and max_ok
+    assign object.score = score
+  else
+    function c = 'modules/core/helpers/register_error', contract: c, field_name: 'score', message: 'must be an integer from 1 to score_max'
+  endif
+
+  assign at_s = object.raw_reviewed_at | append: ''
+  assign at_ok = at_s | matches: '\A\d{4}-\d{2}-\d{2}([T ]([01]\d|2[0-3]):[0-5]\d(:[0-5]\d(\.\d+)?)?(Z|[+-]([01]\d|2[0-3]):?[0-5]\d)?)?\z'
+  assign at_day = at_s | slice: 0, 10
+  function day_ok = 'modules/cx_feedback/helpers/valid_day', day: at_day
+  if at_ok and day_ok
+    function settings = 'modules/cx_feedback/helpers/settings'
+    assign utc = at_s | to_time
+    assign object.reviewed_at = utc | to_time: 'UTC' | strftime: '%Y-%m-%dT%H:%M:%S.000Z'
+    assign object.review_day = utc | to_time: settings.timezone | strftime: '%Y-%m-%d'
+  else
+    function c = 'modules/core/helpers/register_error', contract: c, field_name: 'reviewed_at', message: 'must be an ISO 8601 date-time'
+  endif
+
+  if object.customer_email != blank
+    assign email_ok = object.customer_email | matches: '\A[^@\s]+@[^@\s]+\.[^@\s]+\z'
+    unless email_ok
+      function c = 'modules/core/helpers/register_error', contract: c, field_name: 'customer_email', message: 'must be an email address'
+    endunless
+  endif
+  assign cid_len = object.customer_id | append: '' | size
+  if cid_len > 100
+    function c = 'modules/core/helpers/register_error', contract: c, field_name: 'customer_id', message: 'must be at most 100 characters'
+  endif
+
+  # survey (resolved by build)
+  if object.survey == null
+    if object.survey_explicit
+      function c = 'modules/core/helpers/register_error', contract: c, field_name: 'survey', message: 'not found'
+    else
+      function c = 'modules/core/helpers/register_error', contract: c, field_name: 'survey', message: 'is required'
+    endif
+  endif
+
+  if object.channel_sent
+    assign channels = 'api,email_link' | split: ','
+    unless channels contains object.channel
+      function c = 'modules/core/helpers/register_error', contract: c, field_name: 'channel', message: 'must be api or email_link'
+    endunless
+  endif
+  if object.answered_by_email != blank
+    assign abe_ok = object.answered_by_email | matches: '\A[^@\s]+@[^@\s]+\.[^@\s]+\z'
+    unless abe_ok
+      function c = 'modules/core/helpers/register_error', contract: c, field_name: 'answered_by_email', message: 'must be an email address'
+    endunless
+  endif
+  if object.context_ok == false
+    function c = 'modules/core/helpers/register_error', contract: c, field_name: 'context', message: 'must be a hash { ticket_number, subject }'
+  endif
+
+  assign object.valid = c.valid
+  assign object.errors = c.errors
+  return object
+%}

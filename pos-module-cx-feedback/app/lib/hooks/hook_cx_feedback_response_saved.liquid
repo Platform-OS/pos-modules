@@ -1,0 +1,12 @@
+{% doc %}
+  Example host implementation of cx_feedback_response_saved (not shipped;
+  Support Desk implements it): keeps the params of each call in
+  context.exports.cx_test_response_saved.calls so unit tests can assert them.
+  @param {object} params - { survey_id, survey_name, external_id, score, comment, topics, url, answered_at }
+{% enddoc %}
+{% liquid
+  assign calls = context.exports.cx_test_response_saved.calls | default: []
+  assign calls << params
+  export calls, namespace: 'cx_test_response_saved'
+  return nil
+%}

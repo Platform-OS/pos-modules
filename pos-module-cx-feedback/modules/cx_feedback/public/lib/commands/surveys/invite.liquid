@@ -1,0 +1,22 @@
+{% doc %}
+  Survey invite (CX-60, Technical PRD §3.5; hook support_survey_invite):
+  stores the invite (recipient, properties, context, brand) and returns five
+  signed one-click links and the email HTML and text.
+  Only live native surveys can be sent.
+  Returns { valid, links: [{ score, url }], html, text, expires_at, errors }.
+  @param {object} object - { survey_id, external_id, recipient: { email, name },
+    properties: { department, agent, category, priority, sla_met },
+    context: { ticket_number, subject }, brand: { name }, host (optional,
+    default: the current request's host), days (optional lifetime, default 30) }
+{% enddoc %}
+{% liquid
+  function object = 'modules/cx_feedback/commands/surveys/invite/build', object: object
+  function object = 'modules/cx_feedback/commands/surveys/invite/check', object: object
+  if object.valid
+    function out = 'modules/cx_feedback/commands/surveys/invite/execute', object: object
+    return out
+  endif
+  assign out = { "valid": false, "links": [], "html": null, "text": null, "expires_at": null }
+  assign out.errors = object.errors
+  return out
+%}

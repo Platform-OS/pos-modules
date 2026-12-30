@@ -1,0 +1,13 @@
+{% doc %}
+  Writes the edited fields and bumps dictionary_version.
+  @param {object} object - Output of update/check (has id)
+{% enddoc %}
+{% liquid
+  assign v = { "name": object.name, "name_key": object.name_key, "description": object.description, "examples": object.examples }
+  function props = 'modules/cx_feedback/helpers/props', values: v
+  graphql r = 'modules/cx_feedback/records/update', id: object.id, properties: props
+  assign active = nil
+  export active, namespace: 'cx_feedback_topics'
+  function _ = 'modules/cx_feedback/commands/topics/bump_version'
+  return object
+%}

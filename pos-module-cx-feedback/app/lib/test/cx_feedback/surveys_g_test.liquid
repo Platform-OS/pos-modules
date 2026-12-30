@@ -1,0 +1,56 @@
+{% doc %}
+  New survey (CX-53): commands/surveys/new validates name and question,
+  derives a unique key from the name, publishes (live) or saves a draft with
+  the posted fields; hook support_survey_options lists live and closed native
+  surveys (closed flagged), never drafts or imported ones.
+  @param {object} contract - The test contract object
+{% enddoc %}
+{% liquid
+  function _ = 'cx_test/reset'
+
+  # validation
+  assign p = { "survey": { "name": "", "question": "" }, "intent": "publish" }
+  function r = 'modules/cx_feedback/commands/surveys/new', params: p, created_by: 'ut'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: r.valid, expected: false, field_name: 'blank form invalid'
+  function contract = 'modules/tests/assertions/presence', contract: contract, object: r.errors, field_name: 'name'
+  function contract = 'modules/tests/assertions/presence', contract: contract, object: r.errors, field_name: 'question'
+
+  # publish
+  assign p = { "survey": { "name": "UT New Survey", "description": "D", "question": "How did we do?", "label_low": "Bad", "label_high": "Great", "comment_question": "Why?", "thanks_text": "Thanks" }, "intent": "publish", "fields": { "0": { "key": "department", "label": "Department", "filter": "1" }, "1": { "key": "agent", "label": "Agent", "filter": "1" }, "2": { "key": "sla_met", "label": "SLA met", "filter": "0" }, "3": { "key": "", "label": "dropped" } } }
+  function r = 'modules/cx_feedback/commands/surveys/new', params: p, created_by: 'ut'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: r.valid, expected: true, field_name: 'published'
+  function s = 'modules/cx_feedback/queries/surveys/find', key: 'ut-new-survey'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: s.status, expected: 'live', field_name: 'live'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: s.origin, expected: 'native', field_name: 'native'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: s.question, expected: 'How did we do?', field_name: 'question'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: s.scale_max, expected: 5, field_name: 'scale 1-5'
+  assign fk = s.fields | map: 'key' | join: ','
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: fk, expected: 'department,agent,sla_met', field_name: 'fields'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: s.fields[2].filter, expected: false, field_name: 'filter flag'
+
+  # same name again: unique key; draft
+  assign p.intent = 'draft'
+  function r2 = 'modules/cx_feedback/commands/surveys/new', params: p, created_by: 'ut'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: r2.survey.key, expected: 'ut-new-survey-2', field_name: 'unique key'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: r2.survey.status, expected: 'draft', field_name: 'draft'
+  function k = 'modules/cx_feedback/helpers/survey_key', name: '  2026 Feedback!! '
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: k, expected: 's-2026-feedback', field_name: 'key starts with a letter'
+
+  # closed survey and the options hook
+  assign cp = { "survey": { "name": "UT Closed One", "question": "Q" }, "intent": "publish" }
+  function rc = 'modules/cx_feedback/commands/surveys/new', params: cp, created_by: 'ut'
+  function _ = 'modules/cx_feedback/commands/surveys/set_status', id: rc.survey.id, status: 'closed'
+  function opts = 'modules/core/commands/hook/fire', hook: 'support_survey_options'
+  assign by = {}
+  for o in opts
+    assign by[o.id] = o
+  endfor
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: by[s.id].name, expected: 'UT New Survey', field_name: 'hook lists the live survey'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: by[s.id].closed, expected: false, field_name: 'live not flagged'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: by[rc.survey.id].closed, expected: true, field_name: 'closed flagged'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: by[r2.survey.id], expected: nil, field_name: 'draft not listed'
+  function sid = 'cx_test/survey_id'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: by[sid], expected: nil, field_name: 'imported survey not listed'
+
+  function _ = 'cx_test/reset'
+%}

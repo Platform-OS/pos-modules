@@ -1,0 +1,20 @@
+{% doc %}
+  Number of mention rows for the filters, optionally one sentiment / topics.
+  @param {object} filters - Output of helpers/filters_from_params
+  @param {string} [sentiment] - positive | neutral | negative
+{% enddoc %}
+{% liquid
+  function f = 'modules/cx_feedback/helpers/review_filter', filters: filters, table: 'mention'
+  if sentiment != blank
+    assign c1 = { "name": "sentiment", "value": null }
+    assign c1.value = sentiment | append: ''
+    assign f.properties << c1
+  endif
+  if filters.topics.size > 0
+    assign c2 = { "name": "topic_id", "value_in": null }
+    assign c2.value_in = filters.topics
+    assign f.properties << c2
+  endif
+  graphql c = 'modules/cx_feedback/records/count', filter: f
+  return c.records.total_entries
+%}

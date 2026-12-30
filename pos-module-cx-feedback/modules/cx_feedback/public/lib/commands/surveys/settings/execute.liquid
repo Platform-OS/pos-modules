@@ -1,0 +1,25 @@
+{% doc %}
+  Writes the survey settings through surveys/update, then surveys/set_status
+  when the status changed. Errors of either are returned as the form errors.
+  @param {object} object - Output of surveys/settings/check (valid)
+{% enddoc %}
+{% liquid
+  function r = 'modules/cx_feedback/commands/surveys/update', id: object.id, object: object.update
+  unless r.valid
+    assign object.valid = false
+    assign object.errors = r.errors
+    return object
+  endunless
+  assign object.survey = r.survey
+  if object.status != object.old_status
+    function s = 'modules/cx_feedback/commands/surveys/set_status', id: object.id, status: object.status, updated_by: object.update.updated_by
+    unless s.valid
+      assign object.valid = false
+      assign object.errors = s.errors
+      return object
+    endunless
+    assign object.survey = s.survey
+  endif
+  assign object.valid = true
+  return object
+%}

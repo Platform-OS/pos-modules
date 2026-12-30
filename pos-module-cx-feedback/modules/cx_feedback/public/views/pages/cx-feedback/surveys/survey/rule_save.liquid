@@ -1,0 +1,81 @@
+---
+slug: cx-feedback/surveys/:survey_key/rules/:rule_id
+method: post
+layout: modules/cx_feedback/cx
+metadata:
+  permission: cx_feedback.surveys.manage
+---
+{% doc %}
+  Ticket rule actions (CX-59); CSRF. op = save (rules/save; rule_id "new"
+  creates) | delete (rules/delete) | enable | disable (rules/set_enabled) |
+  up | down (rules/reorder). Success redirects to Survey settings
+  (rule=saved|deleted); a failed save renders the editor again (422).
+{% enddoc %}
+{% liquid
+  # platformos-check-disable ConvertIncludeToRender, UnreachableCode
+  include 'modules/cx_feedback/helpers/require_access', permission: 'cx_feedback.surveys.manage'
+  include 'modules/cx_feedback/helpers/require_csrf'
+  # platformos-check-enable ConvertIncludeToRender, UnreachableCode
+
+  function survey = 'modules/cx_feedback/queries/surveys/from_params', params: context.params
+  function support = 'modules/cx_feedback/helpers/integrations/support'
+  unless survey and support
+    response_status 404
+    render 'modules/cx_feedback/not_found'
+    break
+  endunless
+  function rule_id = 'modules/cx_feedback/helpers/param_string', value: context.params.rule_id
+  function op = 'modules/cx_feedback/helpers/param_string', value: context.params.op
+  assign embed = false
+  if context.params.embed == '1'
+    assign embed = true
+  endif
+  assign uid = context.current_user.id | append: ''
+  assign target = '/cx-feedback/surveys/' | append: survey.key | append: '/settings'
+  assign suffix = ''
+  if embed
+    assign suffix = '&embed=1'
+  endif
+
+  case op
+    when 'delete'
+      function r = 'modules/cx_feedback/commands/rules/delete', id: rule_id, survey_id: survey.id
+      assign target = target | append: '?rule=deleted' | append: suffix | append: '#cx-rules-h'
+      redirect_to target
+      break
+    when 'enable', 'disable'
+      assign en = false
+      if op == 'enable'
+        assign en = true
+      endif
+      function r = 'modules/cx_feedback/commands/rules/set_enabled', id: rule_id, survey_id: survey.id, enabled: en, user_id: uid
+      assign target = target | append: '?rule=saved' | append: suffix | append: '#cx-rules-h'
+      redirect_to target
+      break
+    when 'up', 'down'
+      function r = 'modules/cx_feedback/commands/rules/reorder', survey_id: survey.id, id: rule_id, direction: op
+      assign target = target | append: '?rule=saved' | append: suffix | append: '#cx-rules-h'
+      redirect_to target
+      break
+  endcase
+
+  assign save_id = rule_id
+  if rule_id == 'new'
+    assign save_id = null
+  endif
+  function r = 'modules/cx_feedback/commands/rules/save', survey: survey, object: context.params.rule, id: save_id, user_id: uid
+  if r.valid
+    assign target = target | append: '?rule=saved' | append: suffix | append: '#cx-rules-h'
+    redirect_to target
+    break
+  endif
+  function ed = 'modules/cx_feedback/queries/rules/editor', survey: survey, rule_id: rule_id, posted: r, embed: embed
+  unless ed.found
+    response_status 404
+    render 'modules/cx_feedback/not_found'
+    break
+  endunless
+  response_status 422
+%}
+{% content_for 'cx_title' %}{{ survey.name | raw_escape_string }} · Ticket rule{% endcontent_for %}
+{% render 'modules/cx_feedback/tickets/rule_form', survey: survey, rule: ed.rule, options: ed.options, filter_options: ed.filter_options, count: ed.count, action: ed.action, count_url: ed.count_url, settings_url: ed.settings_url, csrf: context.authenticity_token, errors: r.errors, embed: embed %}

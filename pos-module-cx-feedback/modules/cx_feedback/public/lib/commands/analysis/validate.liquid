@@ -1,0 +1,66 @@
+{% doc %}
+  Validates the model output (§8.5): drops items whose topic_id is not an
+  active topic, whose sentiment is unknown, whose confidence is below the
+  threshold or not within 0..1, or whose quote is not a substring of the
+  comment (case-insensitive, whitespace-normalised). Merges duplicates of a
+  topic (sentiment priority negative > positive > neutral, first quote kept).
+  Returns a list of { topic_id, topic_name, sentiment, quote }.
+  @param {object} output - Parsed structured output ({ topics: [...] })
+  @param {string} comment - The comment that was analysed
+  @param {object} topics - Active topics
+  @param {number} confidence_min - Minimum confidence (0..1)
+{% enddoc %}
+{% liquid
+  assign names = {}
+  for t in topics
+    assign names[t.id] = t.name
+  endfor
+  assign hay = comment | downcase | replace_regex: '\s+', ' ' | strip
+  assign rank = { "negative": 3, "positive": 2, "neutral": 1 }
+  assign by_topic = {}
+  assign order = []
+  for item in output.topics
+    assign tid = item.topic_id | append: ''
+    if names[tid] == nil
+      continue
+    endif
+    if rank[item.sentiment] == nil
+      continue
+    endif
+    assign conf_kind = item.confidence | type_of
+    if conf_kind != 'Float' and conf_kind != 'Integer'
+      continue
+    endif
+    if item.confidence < confidence_min or item.confidence > 1
+      continue
+    endif
+    assign quote = item.quote | append: '' | replace_regex: '\s+', ' ' | strip
+    if quote == blank
+      continue
+    endif
+    assign needle = quote | downcase
+    unless hay contains needle
+      continue
+    endunless
+    assign prev = by_topic[tid]
+    if prev == nil
+      assign m = { "topic_id": null, "topic_name": null, "sentiment": null, "quote": null }
+      assign m.topic_id = tid
+      assign m.topic_name = names[tid]
+      assign m.sentiment = item.sentiment
+      assign m.quote = quote | slice: 0, 500
+      assign by_topic[tid] = m
+      assign order << tid
+    else
+      if rank[item.sentiment] > rank[prev.sentiment]
+        assign prev.sentiment = item.sentiment
+        assign by_topic[tid] = prev
+      endif
+    endif
+  endfor
+  assign out = []
+  for tid in order
+    assign out << by_topic[tid]
+  endfor
+  return out
+%}

@@ -1,0 +1,18 @@
+{% doc %}
+  Test helper (example app, not shipped): deletes the invites and the
+  support_desk answers of one survey.
+  @param {string} survey_id - cx_survey id
+{% enddoc %}
+{% liquid
+  if survey_id == blank
+    return false
+  endif
+  assign sid = survey_id | append: ''
+  assign f = { "table": { "value": "modules/cx_feedback/cx_survey_invite" }, "properties": [{ "name": "survey_id", "value": null }] }
+  assign f.properties[0].value = sid
+  graphql _ = 'modules/cx_feedback/records/delete_all', table: 'modules/cx_feedback/cx_survey_invite', filter: f
+  assign f = { "table": { "value": "modules/cx_feedback/cx_review" }, "properties": [{ "name": "survey_id", "value": null }, { "name": "source", "value": "support_desk" }] }
+  assign f.properties[0].value = sid
+  graphql _ = 'modules/cx_feedback/records/delete_all', table: 'modules/cx_feedback/cx_review', filter: f
+  return true
+%}

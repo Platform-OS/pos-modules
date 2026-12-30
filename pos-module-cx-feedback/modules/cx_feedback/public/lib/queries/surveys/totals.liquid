@@ -1,0 +1,68 @@
+{% doc %}
+  Totals of one survey for the Surveys list card (CX-50), from the stat rows
+  (cx_stat_day "_all" rows; the same numbers as the survey's Reviews page with
+  range "all"): review count, average score, 30-day change (average of the
+  last 30 days minus the 30 days before, one decimal; null when either period
+  has no reviews) and the newest review time.
+  Returns { reviews, avg_score, change_30d, last_30_reviews, last_answer_at,
+  rules_count, departments }.
+  rules_count: the survey's ticket rules (CX-59; 0 without Support Desk).
+  departments (Support departments using the survey, CX-62) is a hook point: [] until filled.
+  @param {object} survey - cx_survey (queries/surveys/find)
+{% enddoc %}
+{% liquid
+  assign out = { "reviews": 0, "avg_score": null, "change_30d": null, "last_30_reviews": 0, "last_answer_at": null, "rules_count": 0, "departments": [] }
+  if survey == blank or survey.id == blank
+    return out
+  endif
+  function settings = 'modules/cx_feedback/helpers/settings'
+  assign tz = settings.timezone | default: 'UTC'
+  assign today = 'now' | to_time: tz | strftime: '%Y-%m-%d'
+  assign d29 = today | to_time: tz | add_to_time: -29, 'days' | strftime: '%Y-%m-%d'
+  assign d59 = today | to_time: tz | add_to_time: -59, 'days' | strftime: '%Y-%m-%d'
+
+  # one read of the survey's day rows (CX-19): the topic rows are not needed here
+  assign sf = { "table": { "value": "modules/cx_feedback/cx_stat_day" }, "properties": [{ "name": "day", "range": { "gte": "2000-01-01", "lte": null } }, { "name": "agency_id", "value": "_all" }, { "name": "topic_id", "value": "_all" }, { "name": "survey_id", "value": null }] }
+  assign sf.properties[0].range.lte = today
+  assign sf.properties[3].value = survey.id | append: ''
+  function rows = 'modules/cx_feedback/helpers/fetch_all', query: 'modules/cx_feedback/stats/day_totals', filter: sf, per_page: 2000
+  assign n = 0
+  assign sum = 0
+  assign last_n = 0
+  assign last_sum = 0
+  assign prev_n = 0
+  assign prev_sum = 0
+  for row in rows
+    assign n = n | plus: row.reviews
+    assign sum = sum | plus: row.score_sum
+    if row.day >= d29
+      assign last_n = last_n | plus: row.reviews
+      assign last_sum = last_sum | plus: row.score_sum
+    elsif row.day >= d59
+      assign prev_n = prev_n | plus: row.reviews
+      assign prev_sum = prev_sum | plus: row.score_sum
+    endif
+  endfor
+  assign out.reviews = n
+  assign out.last_30_reviews = last_n
+  if n > 0
+    assign out.avg_score = sum | times: 1.0 | divided_by: n | round: 2
+  endif
+  if last_n > 0 and prev_n > 0
+    assign last_avg = last_sum | times: 1.0 | divided_by: last_n | round: 2 | round: 1
+    assign prev_avg = prev_sum | times: 1.0 | divided_by: prev_n | round: 2 | round: 1
+    assign out.change_30d = last_avg | minus: prev_avg | round: 1
+  endif
+  if out.reviews > 0
+    assign f = { "range": "all", "scores": [], "agencies": [], "topics": [], "sentiments": [], "props": {}, "q": "", "survey_id": null }
+    assign f.survey_id = survey.id
+    function one = 'modules/cx_feedback/queries/reviews/search', filters: f, per_page: 1
+    assign out.last_answer_at = one.results.first.reviewed_at
+  endif
+  function support = 'modules/cx_feedback/helpers/integrations/support'
+  if support
+    function rc = 'modules/cx_feedback/queries/rules/count', survey_id: survey.id
+    assign out.rules_count = rc
+  endif
+  return out
+%}

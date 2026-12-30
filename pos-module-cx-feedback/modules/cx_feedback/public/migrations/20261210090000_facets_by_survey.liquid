@@ -1,0 +1,13 @@
+{% comment %}
+  CX-48: filter values (cx_facet) are kept per survey. When every review
+  already has a survey, rebuilds them now (background job; old rows without
+  a survey are deleted); otherwise the last migrations/surveys_v1 batch does
+  it. Idempotent.
+{% endcomment %}
+{% liquid
+  function settings = 'modules/cx_feedback/helpers/settings'
+  if settings.surveys_v1.status == 'done'
+    background _job = 'modules/cx_feedback/commands/facets/rebuild', priority: 'low', max_attempts: 3
+  endif
+  log settings.surveys_v1.status, type: 'cx_feedback migration facets_by_survey'
+%}

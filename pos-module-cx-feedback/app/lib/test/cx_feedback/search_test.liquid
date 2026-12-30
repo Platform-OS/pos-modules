@@ -1,0 +1,120 @@
+{% doc %}
+  Reviews queries for the UI (CX-02 contract): URL params → filters,
+  combined filters, keyset paging, summary counts.
+  @param {object} contract - The test contract object
+{% enddoc %}
+{% liquid
+  function _ = 'cx_test/reset'
+  function topics = 'modules/cx_feedback/queries/topics/all_active'
+  assign ta = topics[0].id
+  assign tb = topics[1].id
+  # 5 reviews on 2001-05-01..05, scores 1..5, ward 1 for odd, 2 for even
+  for i in (1..5)
+    assign ext = 'q' | append: i
+    assign at = '2001-05-0' | append: i | append: 'T12:00:00Z'
+    assign ward = '2'
+    assign odd = i | modulo: 2
+    if odd == 1
+      assign ward = '1'
+    endif
+    assign ov = { "score": null, "reviewed_at": null, "comment": null, "properties": { "ward": null, "project_type": "New building" } }
+    assign ov.score = i
+    assign ov.reviewed_at = at
+    assign ov.properties.ward = ward
+    assign ov.comment = 'Café visit number ' | append: i
+    function o = 'cx_test/review', external_id: ext, overrides: ov
+    function up = 'modules/cx_feedback/commands/reviews/upsert', object: o
+    function rv = 'modules/cx_feedback/queries/reviews/find', id: up.review_id
+    assign ms = []
+    assign m = { "topic_id": null, "topic_name": "a", "sentiment": "negative", "quote": "visit" }
+    assign m.topic_id = ta
+    if i > 3
+      assign m.sentiment = 'positive'
+    endif
+    assign ms << m
+    if i == 5
+      assign m2 = { "topic_id": null, "topic_name": "b", "sentiment": "neutral", "quote": "visit" }
+      assign m2.topic_id = tb
+      assign ms << m2
+    endif
+    function _ = 'modules/cx_feedback/commands/analysis/store', review: rv, mentions: ms, model: 'stub', dictionary_version: 1
+  endfor
+
+  # params parsing
+  assign params = { "from": "2001-05-05", "to": "2001-05-01", "score": ["4", "5", "9x", ["1"]], "sentiment": ["negative", "evil"], "q": ["x"], "prop": { "ward": ["1"], "unknown": ["z"] }, "cursor": "garbage" }
+  function fl = 'modules/cx_feedback/helpers/filters_from_params', params: params
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: fl.from, expected: '2001-05-01', field_name: 'from/to swapped into order'
+  assign sc = fl.scores | join: ','
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: sc, expected: '4,5', field_name: 'invalid scores dropped'
+  assign se = fl.sentiments | join: ','
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: se, expected: 'negative', field_name: 'unknown sentiment dropped'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: fl.q, expected: '', field_name: 'array q ignored'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: fl.props.unknown, expected: nil, field_name: 'unconfigured property key ignored'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: fl.cursor, expected: nil, field_name: 'bad cursor ignored'
+  assign bad = { "range": ["x"] }
+  function fl2 = 'modules/cx_feedback/helpers/filters_from_params', params: bad
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: fl2.range, expected: '30d', field_name: 'default range'
+
+  assign base = { "from": "2001-05-01", "to": "2001-05-05" }
+  function fl = 'modules/cx_feedback/helpers/filters_from_params', params: base
+  function page = 'modules/cx_feedback/queries/reviews/search', filters: fl, per_page: 2
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: page.total_entries, expected: 5, field_name: 'date range total'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: page.results[0].score, expected: 5, field_name: 'newest first'
+  assign next = base | hash_merge: {}
+  assign next.cursor = page.next_cursor
+  function fl = 'modules/cx_feedback/helpers/filters_from_params', params: next
+  function page2 = 'modules/cx_feedback/queries/reviews/search', filters: fl, per_page: 2
+  assign next.cursor = page2.next_cursor
+  function fl = 'modules/cx_feedback/helpers/filters_from_params', params: next
+  function page3 = 'modules/cx_feedback/queries/reviews/search', filters: fl, per_page: 2
+  assign s2 = page2.results | map: 'score' | join: ','
+  assign s3 = page3.results | map: 'score' | join: ','
+  assign all_seen = page.results | map: 'score' | join: ',' | append: '|' | append: s2 | append: '|' | append: s3
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: all_seen, expected: '5,4|3,2|1', field_name: 'cursor pages walk every review once'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: page3.next_cursor, expected: nil, field_name: 'last page has no cursor'
+
+  # combined filters: OR within, AND between
+  assign p = { "from": "2001-05-01", "to": "2001-05-05", "score": ["1", "2", "5"], "prop": { "ward": ["1"] } }
+  function fl = 'modules/cx_feedback/helpers/filters_from_params', params: p
+  function r = 'modules/cx_feedback/queries/reviews/search', filters: fl
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: r.total_entries, expected: 2, field_name: 'scores (1|2|5) AND ward 1 → reviews 1 and 5'
+  assign p = { "from": "2001-05-01", "to": "2001-05-05", "topic": null, "sentiment": ["positive"] }
+  assign tl = []
+  assign tl << ta
+  assign p.topic = tl
+  function fl = 'modules/cx_feedback/helpers/filters_from_params', params: p
+  function r = 'modules/cx_feedback/queries/reviews/search', filters: fl
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: r.total_entries, expected: 2, field_name: 'topic + sentiment combined'
+  assign p = { "from": "2001-05-01", "to": "2001-05-05", "sentiment": ["neutral"] }
+  function fl = 'modules/cx_feedback/helpers/filters_from_params', params: p
+  function r = 'modules/cx_feedback/queries/reviews/search', filters: fl
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: r.total_entries, expected: 1, field_name: 'sentiment only'
+  assign p = { "from": "2001-05-01", "to": "2001-05-05", "q": "CAFE  number 3" }
+  function fl = 'modules/cx_feedback/helpers/filters_from_params', params: p
+  function r = 'modules/cx_feedback/queries/reviews/search', filters: fl
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: r.total_entries, expected: 1, field_name: 'search: accents folded, every word'
+  assign p = { "from": "2001-05-01", "to": "2001-05-05", "q": "zoe" }
+  function fl = 'modules/cx_feedback/helpers/filters_from_params', params: p
+  function r = 'modules/cx_feedback/queries/reviews/search', filters: fl
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: r.total_entries, expected: 5, field_name: 'search covers the customer name'
+
+  # summary
+  assign p = { "from": "2001-05-01", "to": "2001-05-05" }
+  function fl = 'modules/cx_feedback/helpers/filters_from_params', params: p
+  function sm = 'modules/cx_feedback/queries/reviews/summary', filters: fl
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: sm.reviews, expected: 5, field_name: 'summary reviews'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: sm.avg_score, expected: 3.0, field_name: 'summary average'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: sm.mentions.negative, expected: 3, field_name: 'summary negative mentions'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: sm.mentions.total, expected: 6, field_name: 'summary mentions'
+  assign p = { "from": "2001-05-01", "to": "2001-05-05", "topic": null }
+  assign p.topic = tl
+  function fl = 'modules/cx_feedback/helpers/filters_from_params', params: p
+  function sm = 'modules/cx_feedback/queries/reviews/summary', filters: fl
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: sm.mentions.total, expected: 5, field_name: 'summary mentions narrowed to selected topics'
+
+  function ids = 'modules/cx_feedback/queries/reviews/search', filters: fl
+  assign rid = ids.results | map: 'id'
+  function chips = 'modules/cx_feedback/queries/reviews/mentions', review_ids: rid
+  assign first_id = rid[0]
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: chips[first_id].size, expected: 2, field_name: 'mentions grouped by review'
+%}

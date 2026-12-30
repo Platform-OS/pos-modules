@@ -1,0 +1,72 @@
+{% doc %}
+  Survey settings (CX-52): commands/surveys/settings validates and saves the
+  details, question texts (native only), field labels and "Use as filter",
+  and the status; keys, origin and scale never change; a renamed label and a
+  filter turned off show in the filter options, filter blocks, card meta and
+  Analytics labels.
+  @param {object} contract - The test contract object
+{% enddoc %}
+{% liquid
+  function _ = 'cx_test/reset'
+  assign so = { "key": "ut-set", "name": "UT Set", "origin": "native", "status": "draft", "fields": [{ "key": "department", "label": "Department" }, { "key": "agent", "label": "Agent" }, { "key": "category", "label": "Category" }] }
+  function rs = 'modules/cx_feedback/commands/surveys/create', object: so
+  assign sv = rs.survey
+
+  # going live without a question is refused; a blank label too
+  assign p = { "survey": { "name": "UT Set 2", "description": "Desc", "status": "live", "question": "" }, "fields": { "0": { "key": "department", "label": "Department", "filter": "0" }, "1": { "key": "agent", "label": "", "filter": "1" } } }
+  function r = 'modules/cx_feedback/commands/surveys/settings', survey: sv, params: p, updated_by: 'ut'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: r.valid, expected: false, field_name: 'invalid without question'
+  function contract = 'modules/tests/assertions/presence', contract: contract, object: r.errors, field_name: 'question'
+  function contract = 'modules/tests/assertions/presence', contract: contract, object: r.errors, field_name: 'fields'
+  function same = 'modules/cx_feedback/queries/surveys/find', id: sv.id
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: same.name, expected: 'UT Set', field_name: 'nothing saved on error'
+
+  # valid: rename, texts, label, filter off, live; unknown and renamed keys are ignored
+  assign p = { "survey": { "name": "UT Set 2", "description": "Desc", "status": "live", "question": "How did we do?", "label_low": "Bad", "label_high": "Great", "thanks_text": "Thanks" }, "fields": { "0": { "key": "department", "label": "Department", "filter": "0" }, "1": { "key": "agent", "label": "Support agent", "filter": "1" }, "2": { "key": "category", "label": "Category", "filter": "1" }, "3": { "key": "hacked", "label": "X", "filter": "1" } } }
+  function r = 'modules/cx_feedback/commands/surveys/settings', survey: sv, params: p, updated_by: 'ut'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: r.valid, expected: true, field_name: 'settings saved'
+  function s2 = 'modules/cx_feedback/queries/surveys/find', id: sv.id
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: s2.name, expected: 'UT Set 2', field_name: 'name'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: s2.question, expected: 'How did we do?', field_name: 'question'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: s2.status, expected: 'live', field_name: 'status live'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: s2.key, expected: 'ut-set', field_name: 'key unchanged'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: s2.scale_max, expected: 5, field_name: 'scale unchanged'
+  assign keys = s2.fields | map: 'key' | join: ','
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: keys, expected: 'department,agent,category', field_name: 'field keys unchanged'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: s2.fields[1].label, expected: 'Support agent', field_name: 'label renamed'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: s2.fields[0].filter, expected: false, field_name: 'filter off'
+
+  # the label and the filter flag reach the filter options, filter blocks, card meta and Analytics
+  function os = 'modules/cx_feedback/queries/filters/options', survey_id: sv.id
+  assign labels = os.keys | map: 'label' | join: ','
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: labels, expected: 'Support agent,Category', field_name: 'shared filter fields'
+  assign params = { "range": "all" }
+  function fs = 'modules/cx_feedback/helpers/filters_from_params', params: params, survey_id: sv.id
+  function vs = 'modules/cx_feedback/queries/reviews/view', filters: fs, params: params
+  assign bl = vs.prop_blocks | map: 'label' | join: ','
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: bl, expected: 'Support agent,Category', field_name: 'Reviews filter blocks'
+  assign ml = vs.meta_fields | map: 'label' | join: ','
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: ml, expected: 'Support agent,Category', field_name: 'card meta fields'
+  function av = 'modules/cx_feedback/queries/analytics/view', filters: fs, params: params
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: av.agent_field.label, expected: 'Support agent', field_name: 'By agent label'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: av.field_labels.department, expected: 'Department', field_name: 'Analytics labels'
+
+  # closing
+  assign p = { "survey": { "name": "UT Set 2", "status": "closed", "question": "How did we do?" } }
+  function r = 'modules/cx_feedback/commands/surveys/settings', survey: s2, params: p, updated_by: 'ut'
+  function s3 = 'modules/cx_feedback/queries/surveys/find', id: sv.id
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: s3.status, expected: 'closed', field_name: 'status closed'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: s3.fields[1].label, expected: 'Support agent', field_name: 'fields kept when none posted'
+
+  # imported surveys: question texts are not editable here
+  assign io = { "key": "ut-imp", "name": "UT Imp", "origin": "imported", "source": "ut_src", "status": "live", "question": "Q0" }
+  function ri = 'modules/cx_feedback/commands/surveys/create', object: io
+  assign p = { "survey": { "name": "UT Imp 2", "status": "live", "question": "Changed" } }
+  function r = 'modules/cx_feedback/commands/surveys/settings', survey: ri.survey, params: p, updated_by: 'ut'
+  function s4 = 'modules/cx_feedback/queries/surveys/find', id: ri.survey.id
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: s4.name, expected: 'UT Imp 2', field_name: 'imported name editable'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: s4.question, expected: 'Q0', field_name: 'imported question read-only'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: s4.origin, expected: 'imported', field_name: 'origin unchanged'
+
+  function _ = 'cx_test/reset'
+%}

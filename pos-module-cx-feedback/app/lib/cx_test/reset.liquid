@@ -1,0 +1,52 @@
+{% doc %}
+  Test helper (example app, not shipped): deletes unit-test data
+  (source "unit_test", days in 2001, surveys whose key starts with "ut-"), turns import mode on so upserts do not
+  queue live analyses, and makes sure analysis is enabled.
+  @param {boolean} [import_mode] - Import mode after reset (default true)
+{% enddoc %}
+{% liquid
+  assign f = { "table": { "value": "modules/cx_feedback/cx_review" }, "properties": [{ "name": "source", "value": "unit_test" }] }
+  graphql _ = 'modules/cx_feedback/records/delete_all', table: 'modules/cx_feedback/cx_review', filter: f
+  assign f = { "table": { "value": "modules/cx_feedback/cx_review_topic" }, "properties": [{ "name": "review_day", "range": { "gte": "2001-01-01", "lte": "2001-12-31" } }] }
+  graphql _ = 'modules/cx_feedback/records/delete_all', table: 'modules/cx_feedback/cx_review_topic', filter: f
+  assign f = { "table": { "value": "modules/cx_feedback/cx_stat_day" }, "properties": [{ "name": "day", "range": { "gte": "2001-01-01", "lte": "2001-12-31" } }] }
+  graphql _ = 'modules/cx_feedback/records/delete_all', table: 'modules/cx_feedback/cx_stat_day', filter: f
+  assign f = { "table": { "value": "modules/cx_feedback/cx_review_topic" }, "properties": [{ "name": "review_id", "value": "ut-paging" }] }
+  graphql _ = 'modules/cx_feedback/records/delete_all', table: 'modules/cx_feedback/cx_review_topic', filter: f
+  assign f = { "table": { "value": "modules/cx_feedback/cx_facet" }, "properties": [{ "name": "uid", "value_in": ["agency|ut-f", "prop|inspection_type|UT Plumbing", "prop|permit|UT-B26"] }] }
+  graphql _ = 'modules/cx_feedback/records/delete_all', table: 'modules/cx_feedback/cx_facet', filter: f
+  # per-survey facet rows of unit-test values (CX-48)
+  assign f = { "table": { "value": "modules/cx_feedback/cx_facet" }, "properties": [{ "name": "facet_value", "value_in": ["ut-f", "UT Plumbing", "UT-B26", "ut1", "ut2"] }] }
+  graphql _ = 'modules/cx_feedback/records/delete_all', table: 'modules/cx_feedback/cx_facet', filter: f
+  # unit-test surveys and their filter values
+  function surveys = 'modules/cx_feedback/queries/surveys/all'
+  assign ut_ids = []
+  for s in surveys
+    assign head = s.key | slice: 0, 3
+    if head == 'ut-'
+      assign ut_ids << s.id
+    endif
+  endfor
+  if ut_ids.size > 0
+    assign f = { "table": { "value": "modules/cx_feedback/cx_facet" }, "properties": [{ "name": "survey_id", "value_in": null }] }
+    assign f.properties[0].value_in = ut_ids
+    graphql _ = 'modules/cx_feedback/records/delete_all', table: 'modules/cx_feedback/cx_facet', filter: f
+    # stat and mention rows of unit-test surveys (CX-50 writes current days)
+    assign f.table.value = 'modules/cx_feedback/cx_stat_day'
+    graphql _ = 'modules/cx_feedback/records/delete_all', table: 'modules/cx_feedback/cx_stat_day', filter: f
+    assign f.table.value = 'modules/cx_feedback/cx_review_topic'
+    graphql _ = 'modules/cx_feedback/records/delete_all', table: 'modules/cx_feedback/cx_review_topic', filter: f
+    assign f = { "table": { "value": "modules/cx_feedback/cx_survey" }, "id": { "value_in": null } }
+    assign f.id.value_in = ut_ids
+    graphql _ = 'modules/cx_feedback/records/delete_all', table: 'modules/cx_feedback/cx_survey', filter: f
+  endif
+  assign f = { "table": { "value": "modules/cx_feedback/cx_review" }, "properties": [{ "name": "source", "value_in": ["ut_src", "ut_legacy"] }] }
+  graphql _ = 'modules/cx_feedback/records/delete_all', table: 'modules/cx_feedback/cx_review', filter: f
+  assign mode = true
+  if import_mode == false
+    assign mode = false
+  endif
+  function _ = 'modules/cx_feedback/commands/settings/set', key: 'import_mode', value: mode
+  function _ = 'modules/cx_feedback/commands/settings/set', key: 'analysis_enabled', value: true
+  return true
+%}

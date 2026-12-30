@@ -1,0 +1,21 @@
+{% doc %}
+  Per-session rate limit of the answer page (CX-61): at most 20 requests a
+  minute in one session, counted in the session like the notifications
+  preview limit. Counts this request. Returns true when it may go on.
+  @param {number} [limit] - Requests a minute (default 20)
+{% enddoc %}
+{% liquid
+  assign max = limit | default: 20 | plus: 0
+  assign minute = 'now' | to_time | to_time: 'UTC' | strftime: '%Y%m%d%H%M'
+  assign count = 0
+  if context.session.cx_answer_minute == minute
+    assign count = context.session.cx_answer_count | plus: 0
+  endif
+  if count >= max
+    return false
+  endif
+  assign count = count | plus: 1
+  session cx_answer_minute = minute
+  session cx_answer_count = count
+  return true
+%}

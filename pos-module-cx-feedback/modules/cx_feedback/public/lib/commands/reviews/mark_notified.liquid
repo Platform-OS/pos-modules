@@ -1,0 +1,41 @@
+{% doc %}
+  Host → module (CX-29): marks a review as notified, once. The host's
+  consumers of cx_feedback_review_analysed / cx_feedback_review_analysis_failed
+  call it and fire the cx_review_analysed trigger only when `first` is true,
+  so a review notifies once, after its first analysis (a re-analysis or a
+  retried failure does not notify again).
+  One conditional bulk update (id = review_id AND notified_at not set), so two
+  concurrent consumers cannot both get first = true.
+  Returns { valid, errors, first }.
+  @param {string} review_id - cx_review id
+{% enddoc %}
+{% liquid
+  assign out = { "valid": false, "errors": {}, "first": false }
+  assign keys = []
+  assign keys << review_id
+  function ok = 'modules/cx_feedback/helpers/require_filter', values: keys
+  unless ok
+    assign out.errors = { "review_id": ["is required"] }
+    return out
+  endunless
+  function review = 'modules/cx_feedback/queries/reviews/find', id: review_id
+  if review == null
+    assign out.errors = { "review_id": ["not found"] }
+    return out
+  endif
+  assign out.valid = true
+  if review.notified_at != blank
+    return out
+  endif
+  assign rid = review.id | append: ''
+  assign f = { "table": { "value": "modules/cx_feedback/cx_review" }, "id": { "value": null }, "properties": [{ "name": "notified_at", "exists": false }] }
+  assign f.id.value = rid
+  assign now = 'now' | to_time | to_time: 'UTC' | strftime: '%Y-%m-%dT%H:%M:%S.%LZ'
+  assign record = { "properties": [{ "name": "notified_at", "value": null }] }
+  assign record.properties[0].value = now
+  graphql u = 'modules/cx_feedback/records/update_all', table: 'modules/cx_feedback/cx_review', filter: f, record: record
+  if u.updated.count == 1
+    assign out.first = true
+  endif
+  return out
+%}

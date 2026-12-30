@@ -1,0 +1,26 @@
+{% doc %}
+  Native surveys that Support Desk may send (CX-53, Technical PRD §2.1
+  support_survey_options): live ones, and closed ones flagged so a department
+  that still uses one can warn. Drafts and imported surveys are left out.
+  Returns [{ id, name, status, closed }].
+{% enddoc %}
+{% liquid
+  function all = 'modules/cx_feedback/queries/surveys/all'
+  assign out = []
+  for s in all
+    if s.origin != 'native'
+      continue
+    endif
+    if s.status == 'live' or s.status == 'closed'
+      assign row = { "id": null, "name": null, "status": null, "closed": false }
+      assign row.id = s.id
+      assign row.name = s.name
+      assign row.status = s.status
+      if s.status == 'closed'
+        assign row.closed = true
+      endif
+      assign out << row
+    endif
+  endfor
+  return out
+%}

@@ -1,0 +1,38 @@
+{% doc %}
+  Signs a survey link token (CX-60). The token is opaque: the payload
+  carries only the invite's random key and the expiry,
+  base64url(JSON { k: invite_key, x: expires (unix seconds) }), followed by
+  "." and the HMAC SHA-256 of that payload (helpers/survey_token/mac).
+  Survey, ticket and email stay in cx_survey_invite. Padding is dropped.
+  Returns { token, expires_at (ISO UTC), expires_unix }, or null when the
+  secret is not set or the key is blank.
+  @param {string} invite_key - cx_survey_invite.invite_key
+  @param {number} [expires_unix] - Expiry, unix seconds (default: now + days)
+  @param {number} [days] - Lifetime in days (default 30)
+{% enddoc %}
+{% liquid
+  assign k = invite_key | append: '' | strip
+  if k == blank
+    return null
+  endif
+  assign x = expires_unix
+  if x == blank
+    assign d = days | default: 30 | plus: 0
+    assign x = 'now' | to_time | add_to_time: d, 'd' | strftime: '%s' | plus: 0
+  else
+    assign x = x | plus: 0
+  endif
+  assign h = { "k": null, "x": null }
+  assign h.k = k
+  assign h.x = x
+  assign payload = h | json | base64_url_safe_encode | remove: '=' | strip
+  function mac = 'modules/cx_feedback/helpers/survey_token/mac', payload: payload
+  if mac == null
+    return null
+  endif
+  assign out = { "token": null, "expires_at": null, "expires_unix": null }
+  assign out.token = payload | append: '.' | append: mac
+  assign out.expires_unix = x
+  assign out.expires_at = x | to_time | to_time: 'UTC' | strftime: '%Y-%m-%dT%H:%M:%S.000Z'
+  return out
+%}

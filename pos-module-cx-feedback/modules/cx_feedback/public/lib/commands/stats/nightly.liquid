@@ -1,0 +1,25 @@
+{% doc %}
+  Nightly job (02:00): rebuilds the stats of the last 400 days in chunks of
+  10 days (stats/recount_range chain, heartbeat at the end), re-queues stale
+  pending analyses (older than 15 minutes), then schedules the next night.
+  A duplicate job (not the one recorded in settings.nightly) exits.
+  @param {string} scheduled_for - ISO time this run was scheduled for
+{% enddoc %}
+{% liquid
+  function settings = 'modules/cx_feedback/helpers/settings'
+  if settings.nightly.scheduled_for != scheduled_for
+    return 'duplicate'
+  endif
+  assign tz = settings.timezone | default: 'UTC'
+  assign stop_day = 'now' | to_time: tz | strftime: '%Y-%m-%d'
+  assign from_day = 'now' | to_time: tz | add_to_time: -399, 'd' | strftime: '%Y-%m-%d'
+  assign to_day = 'now' | to_time: tz | add_to_time: -390, 'd' | strftime: '%Y-%m-%d'
+  background _job = 'modules/cx_feedback/commands/stats/recount_range', day_from: from_day, day_to: to_day, chain: true, stop_day: stop_day, run_id: scheduled_for, priority: 'low', max_attempts: 3
+
+  function _ = 'modules/cx_feedback/commands/analysis/requeue_stale'
+
+  assign n = { "scheduled_for": null }
+  function _ = 'modules/cx_feedback/commands/settings/set', key: 'nightly', value: n
+  function next = 'modules/cx_feedback/commands/stats/ensure_nightly'
+  return next
+%}

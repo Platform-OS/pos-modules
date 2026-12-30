@@ -1,0 +1,85 @@
+{% doc %}
+  @param {object} contract - The test contract object
+{% enddoc %}
+{% liquid
+  # params: arrays and hashes are never strings
+  assign arr = ["a"]
+  function s = 'modules/cx_feedback/helpers/param_string', value: arr
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: s, expected: '', field_name: 'array param is blank'
+  assign h = { "a": "b" }
+  function s = 'modules/cx_feedback/helpers/param_string', value: h
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: s, expected: '', field_name: 'hash param is blank'
+  function s = 'modules/cx_feedback/helpers/param_string', value: 'x'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: s, expected: 'x', field_name: 'string param kept'
+
+  assign posted = ["4", "", "5", "4"]
+  assign nested = ["x"]
+  assign posted << nested
+  function list = 'modules/cx_feedback/helpers/param_list', value: posted
+  assign joined = list | join: ','
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: joined, expected: '4,5', field_name: 'list keeps unique non-blank strings'
+  function list = 'modules/cx_feedback/helpers/param_list', value: h
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: list.size, expected: 0, field_name: 'hash is no list'
+  function list = 'modules/cx_feedback/helpers/param_list', value: 'one'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: list.size, expected: 1, field_name: 'single string is a one-item list'
+
+  # days: only real calendar days (to_time raises on the others)
+  assign days = '2026-01-31,2024-02-29,2000-02-29,1900-01-01,9999-12-31' | split: ','
+  for d in days
+    function ok = 'modules/cx_feedback/helpers/valid_day', day: d
+    function contract = 'modules/tests/assertions/equal', contract: contract, given: ok, expected: true, field_name: d
+  endfor
+  assign nl = '%0A' | url_decode
+  assign days = '9999-99-99,0000-00-00,0000-01-01,1899-12-31,2026-13-01,2026-02-31,2026-02-29,1900-02-29,2026-04-31,2026-1-1' | split: ','
+  assign two_lines = '2026-01-01' | append: nl | append: 'x'
+  assign days << two_lines
+  assign days << ''
+  for d in days
+    function ok = 'modules/cx_feedback/helpers/valid_day', day: d
+    assign label = 'not a day: ' | append: d
+    function contract = 'modules/tests/assertions/equal', contract: contract, given: ok, expected: false, field_name: label
+  endfor
+
+  # filters from the URL: impossible or multi-line values are dropped
+  assign p = { "from": "9999-99-99", "to": "9999-99-99", "agency": ["_all", "a1"], "cursor": null, "review": null }
+  assign p.cursor = '2026-01-01T00:00:00Z|99999999999999999999999'
+  assign p.review = 'x' | append: nl | append: '12'
+  function fp = 'modules/cx_feedback/helpers/filters_from_params', params: p
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: fp.range, expected: '30d', field_name: 'impossible days fall back to the default range'
+  assign joined = fp.agencies | join: ','
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: joined, expected: 'a1', field_name: '_all is not an agency'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: fp.cursor, expected: null, field_name: 'oversized cursor id dropped'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: fp.review_id, expected: null, field_name: 'multi-line review id dropped'
+  assign p.cursor = '2026-13-45T99:99:99Z|5'
+  function fp = 'modules/cx_feedback/helpers/filters_from_params', params: p
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: fp.cursor, expected: null, field_name: 'impossible cursor time dropped'
+  assign p.cursor = '2001-01-01T00:00:00.000Z|5'
+  function fp = 'modules/cx_feedback/helpers/filters_from_params', params: p
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: fp.cursor, expected: '2001-01-01T00:00:00.000Z|5', field_name: 'valid cursor kept'
+
+  # search normalisation
+  function n = 'modules/cx_feedback/helpers/normalise_text', text: '  Zoë   ÉCOLE  Łódź '
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: n, expected: 'zoe ecole lodz', field_name: 'normalised text'
+
+  # blank-id guard
+  assign vals = []
+  assign vals << ''
+  function ok = 'modules/cx_feedback/helpers/require_filter', values: vals
+  function contract = 'modules/tests/assertions/not_true', contract: contract, value: ok, object: null, field_name: 'blank id refused'
+  assign vals = []
+  assign vals << nested
+  function ok = 'modules/cx_feedback/helpers/require_filter', values: vals
+  function contract = 'modules/tests/assertions/not_true', contract: contract, value: ok, object: null, field_name: 'array id refused'
+  assign vals = []
+  assign vals << '12'
+  assign vals << 7
+  function ok = 'modules/cx_feedback/helpers/require_filter', values: vals
+  function contract = 'modules/tests/assertions/true', contract: contract, value: ok, object: null, field_name: 'ids accepted'
+
+  # props: types
+  assign v = { "a": 1, "b": "x", "c": ["y"], "d": true }
+  function props = 'modules/cx_feedback/helpers/props', values: v
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: props[0].value_int, expected: 1, field_name: 'integer prop'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: props[2].value_array[0], expected: 'y', field_name: 'array prop'
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: props[3].value_boolean, expected: true, field_name: 'boolean prop'
+%}

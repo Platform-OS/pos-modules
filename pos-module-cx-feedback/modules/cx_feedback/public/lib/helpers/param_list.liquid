@@ -1,0 +1,33 @@
+{% doc %}
+  A request param expected to be a list of strings (`score[]=4&score[]=5`):
+  keeps only non-blank string items, unique, at most `max` of them; a
+  single string becomes a one-item list; hashes become an empty list.
+  @param {object} value - The raw param
+  @param {number} [max] - Maximum number of items kept (default 200)
+{% enddoc %}
+{% liquid
+  assign max = max | default: 200
+  assign out = []
+  assign kind = value | type_of
+  if kind == 'String'
+    if value != blank
+      assign out << value
+    endif
+    return out
+  endif
+  if kind != 'Array'
+    return out
+  endif
+  for item in value
+    assign k = item | type_of
+    if k == 'String' and item != blank
+      unless out contains item
+        assign out << item
+      endunless
+    endif
+    if out.size >= max
+      break
+    endif
+  endfor
+  return out
+%}
