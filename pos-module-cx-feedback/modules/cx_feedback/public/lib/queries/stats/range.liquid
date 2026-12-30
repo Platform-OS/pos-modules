@@ -18,11 +18,13 @@
   @param {string} to - YYYY-MM-DD (inclusive)
   @param {object} [agencies] - Agency ids; blank = all agencies
   @param {object} [topics] - Topic ids; blank = all topics (only filters the topics/days.topics maps)
+  @param {boolean} [days_only] - Trends (CX-19): only what a per-day series needs is read. No score split;
+  without `topics` only `days` is filled (no topic rows read, no totals)
   @param {object} [props] - { survey field key: [values] } (CX-51): set = computed from the records (stats/live)
 {% enddoc %}
 {% liquid
   if props != blank and props.size > 0
-    function live = 'modules/cx_feedback/queries/stats/live', from: from, to: to, agencies: agencies, props: props, topics: topics, survey_id: survey_id
+    function live = 'modules/cx_feedback/queries/stats/live', from: from, to: to, agencies: agencies, props: props, topics: topics, survey_id: survey_id, days_only: days_only
     return live
   endif
   assign keys = []
@@ -49,11 +51,38 @@
     assign sc.value = survey_id | append: ''
     assign f.properties << sc
   endif
-  function rows = 'modules/cx_feedback/helpers/fetch_all', query: 'modules/cx_feedback/stats/search', filter: f, per_page: 2000
+  assign query = 'modules/cx_feedback/stats/search'
+  if days_only
+    assign query = 'modules/cx_feedback/stats/day_totals'
+    assign tc = { "name": "topic_id", "value_in": ["_all"] }
+    if topics != blank
+      assign tc.value_in = topics | concat: tc.value_in
+    endif
+    assign f.properties << tc
+  endif
+  function rows = 'modules/cx_feedback/helpers/fetch_all', query: query, filter: f, per_page: 2000
   assign out.rows = rows.size
 
   assign score_keys = 'reviews,score_sum,score_1,score_2,score_3,score_4,score_5,positive,neutral,negative' | split: ','
   assign topic_keys = 'reviews,score_sum,positive,neutral,negative' | split: ','
+  if days_only and topics == blank
+    # one row per day and agency: the row is the day (several agencies are added up)
+    for row in rows
+      assign day = out.days[row.day]
+      if day == nil
+        assign out.days[row.day] = row
+      else
+        for k in topic_keys
+          assign day[k] = day[k] | plus: row[k]
+        endfor
+        assign out.days[row.day] = day
+      endif
+    endfor
+    return out
+  endif
+  if days_only
+    assign score_keys = topic_keys
+  endif
   for row in rows
     assign day = out.days[row.day]
     if day == nil

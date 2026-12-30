@@ -6,7 +6,8 @@
 #   4. a page runs GraphQL directly, or a partial calls queries, commands or GraphQL;
 #   5. a partial prints html_safe on anything but JSON built in code;
 #   6. the API key constant is read outside the API templates and the config checks;
-#   7. the survey link secret is read outside helpers/survey_token/secret.
+#   7. the survey link secret is read outside helpers/survey_token/secret;
+#   8. a value is validated with ^...$ (per line) instead of \A...\z.
 set -eu
 
 cd "$(dirname "$0")/.."
@@ -82,6 +83,12 @@ SECRET_READ=$(grep -rlF 'constants.CX_FEEDBACK_SURVEY_SECRET' "$ROOT" 2>/dev/nul
   | grep -vE 'lib/helpers/survey_token/secret\.liquid$' || true)
 if [ -n "$SECRET_READ" ]; then
   echo "ci-static: the survey secret is read outside helpers/survey_token/secret:"; echo "$SECRET_READ"; FAIL=1
+fi
+
+# 8. ^ and $ match per line, so "x<newline>12" passes '^[0-9]+$': whole values use \A and \z (CX-20).
+ANCHORS=$(grep -rnF "matches: '^" "$ROOT" 2>/dev/null || true)
+if [ -n "$ANCHORS" ]; then
+  echo "ci-static: matches with ^...$ (use \\A...\\z):"; echo "$ANCHORS"; FAIL=1
 fi
 
 if [ "$FAIL" -ne 0 ]; then

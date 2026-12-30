@@ -91,6 +91,17 @@ test.describe('survey answer page', () => {
     await expect(box).toHaveAttribute('aria-invalid', 'true');
   });
 
+  test('a hash sent as the comment is never stored as text (CX-20)', async ({ page }) => {
+    await page.goto(`/cx/s/${t.token}`);
+    const csrf = await page.locator('input[name=authenticity_token]').first().inputValue();
+    const res = await page.request.post(`/cx/s/${t.token}`, {
+      form: { authenticity_token: csrf, score: '4', 'comment[a]': 'b', intent: 'send' }, maxRedirects: 0,
+    });
+    expect(res.status()).toBe(303);
+    await page.goto(`/cx/s/${t.token}`);
+    await expect(page.getByLabel(/What could we have done better/)).toHaveValue('');
+  });
+
   test('works at 360 px', async ({ page }) => {
     await page.setViewportSize({ width: 360, height: 740 });
     await page.goto(`/cx/s/${t.token}`);
@@ -128,12 +139,15 @@ test.describe('survey answer page', () => {
   });
 
   test('more than 20 requests a minute get 429', async ({ page }) => {
+    // the limit counts per clock minute, so a run that crosses into a new minute
+    // needs up to 41 requests before one is refused
+    test.setTimeout(120_000);
     const statuses: number[] = [];
-    for (let i = 0; i < 22; i++) {
+    while (statuses.length < 45 && !statuses.includes(429)) {
       const r = await page.request.get(`/cx/s/${t.token}`);
       statuses.push(r.status());
     }
-    expect(statuses).toContain(429);
     expect(statuses[statuses.length - 1]).toBe(429);
+    expect(statuses.slice(0, -1).every((s) => s === 200)).toBe(true);
   });
 });

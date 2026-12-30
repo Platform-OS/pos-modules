@@ -1,6 +1,6 @@
 {% doc %}
   Shared data of the Analytics tabs (CX-14, CX-15): the date range to read
-  (range "all" reads from 2000-01-01), agency filter options, topics, the
+  (range "all" = the survey's first day with reviews to today), agency filter options, topics, the
   filter query kept by the tab links, banner and titles.
   Returns { from, to, embed, app_title, banner, agency, topics, topic_options, tab_query,
   survey, base (/cx-feedback/surveys/<key>), values_url, totals, show_agency, filter_fields,
@@ -49,8 +49,10 @@
   assign out.from = filters.from
   assign out.to = filters.to
   if out.from == blank
-    assign out.from = '2000-01-01'
+    # from the survey's first day: one chart period per day since 2000 made a 2.6 MB page
     assign out.to = 'now' | to_time: tz | strftime: '%Y-%m-%d'
+    function first_day = 'modules/cx_feedback/queries/reviews/first_day', survey_id: survey.id
+    assign out.from = first_day | default: out.to
   endif
 
   function ag = 'modules/cx_feedback/queries/facets/values', kind: 'agency', limit: 300, survey_id: filters.survey_id

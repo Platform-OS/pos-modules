@@ -1,0 +1,114 @@
+{% doc %}
+  Totals of a day range without the per-day series (CX-19): the Reviews
+  filter counts and the Drivers tab. Same numbers as stats/range, but the
+  cost does not grow with the days: a long range (over 62 days) or a survey
+  field filter is answered with count queries on the review and mention
+  records, a short one from its few stat rows.
+  Returns { totals: { reviews, score_1..score_5, mentions },
+  topics: { "<topic_id>": { mentions, positive, neutral, negative } } }
+  (stats/range itself, with more keys, for a short range).
+  @param {string} from - YYYY-MM-DD (inclusive)
+  @param {string} to - YYYY-MM-DD (inclusive)
+  @param {object} topics - Output of queries/topics/all
+  @param {object} [agencies] - Agency ids; blank = all
+  @param {object} [props] - Survey field filter { key: [values] }
+  @param {string} [survey_id] - cx_survey id (default: settings.default_survey_id)
+  @param {boolean} [split] - Also count positive/neutral/negative per topic (Drivers)
+{% enddoc %}
+{% liquid
+  assign long = false
+  if props != blank and props.size > 0
+    assign long = true
+  elsif from != blank and to != blank
+    assign a = from | append: ' 12:00' | to_time: 'UTC' | strftime: '%s' | plus: 0
+    assign b = to | append: ' 12:00' | to_time: 'UTC' | strftime: '%s' | plus: 0
+    assign days = b | minus: a | divided_by: 86400
+    if days > 62
+      assign long = true
+    endif
+  endif
+  unless long
+    function short = 'modules/cx_feedback/queries/stats/range', from: from, to: to, agencies: agencies, props: props, survey_id: survey_id
+    return short
+  endunless
+
+  if survey_id == blank
+    function settings = 'modules/cx_feedback/helpers/settings'
+    assign survey_id = settings.default_survey_id
+  endif
+  assign f = { "range": "custom", "from": null, "to": null, "scores": [], "agencies": [], "topics": [], "sentiments": [], "props": {}, "q": "", "survey_id": null }
+  assign f.from = from
+  assign f.to = to
+  assign f.agencies = agencies | default: []
+  assign f.props = props | default: {}
+  assign f.survey_id = survey_id
+  function rf = 'modules/cx_feedback/helpers/review_filter', filters: f
+  function mf = 'modules/cx_feedback/helpers/review_filter', filters: f, table: 'mention'
+
+  # platformos-check-disable NestedGraphQLQuery
+  assign out = { "totals": { "reviews": 0, "mentions": 0 }, "topics": {} }
+  graphql c = 'modules/cx_feedback/records/count', filter: rf
+  assign out.totals.reviews = c.records.total_entries
+  for i in (1..5)
+    assign sf = rf | hash_merge: {}
+    assign cond = { "name": "score", "value_in": [] }
+    assign key = i | append: ''
+    assign cond.value_in << key
+    assign one = []
+    assign one << cond
+    assign sf.properties = rf.properties | concat: one
+    graphql c = 'modules/cx_feedback/records/count', filter: sf
+    assign sk = 'score_' | append: i
+    assign out.totals[sk] = c.records.total_entries
+  endfor
+
+  assign known = { "name": "sentiment", "value_in": ["positive", "neutral", "negative"] }
+  assign one = []
+  assign one << known
+  assign mf.properties = mf.properties | concat: one
+  graphql c = 'modules/cx_feedback/records/count', filter: mf
+  assign out.totals.mentions = c.records.total_entries
+  assign counted = 0
+  for t in topics
+    if counted >= out.totals.mentions
+      break
+    endif
+    assign cond = { "name": "topic_id", "value": null }
+    assign cond.value = t.id | append: ''
+    assign one = []
+    assign one << cond
+    assign tf = mf | hash_merge: {}
+    assign tf.properties = mf.properties | concat: one
+    graphql c = 'modules/cx_feedback/records/count', filter: tf
+    assign n = c.records.total_entries
+    if n == 0
+      continue
+    endif
+    assign counted = counted | plus: n
+    assign s = { "mentions": 0, "positive": 0, "neutral": 0, "negative": 0 }
+    assign s.mentions = n
+    if split
+      assign names = 'positive,negative' | split: ','
+      for name in names
+        assign cond = { "name": "sentiment", "value": null }
+        assign cond.value = name
+        assign one = []
+        assign one << cond
+        assign pf = tf | hash_merge: {}
+        assign pf.properties = tf.properties | concat: one
+        graphql c = 'modules/cx_feedback/records/count', filter: pf
+        assign s[name] = c.records.total_entries
+      endfor
+      assign s.neutral = n | minus: s.positive | minus: s.negative
+    endif
+    assign out.topics[t.id] = s
+  endfor
+  # platformos-check-enable NestedGraphQLQuery
+
+  # mentions of a topic missing from the dictionary ("Unknown topic" on Drivers)
+  if split and counted < out.totals.mentions
+    function full = 'modules/cx_feedback/queries/stats/range', from: from, to: to, agencies: agencies, props: props, survey_id: survey_id
+    return full
+  endif
+  return out
+%}

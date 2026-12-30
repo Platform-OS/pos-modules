@@ -23,6 +23,20 @@
   assign create_body = '{"id":"msgbatch_ut","processing_status":"in_progress"}'
   assign responses['messages/batches'].body = create_body
   export responses, namespace: 'cx_feedback_anthropic_stub'
+
+  # analysis turned off: a batch or a backfill sends nothing and leaves the reviews pending
+  function _ = 'modules/cx_feedback/commands/settings/set', key: 'analysis_enabled', value: false
+  function off = 'modules/cx_feedback/commands/backfill/create_batch', reviews: rows, topics: topics, model: 'claude-haiku-5-5'
+  function settings = 'modules/cx_feedback/helpers/settings'
+  function off_state = 'modules/cx_feedback/commands/backfill/run', batch_threshold: 0
+  function _ = 'modules/cx_feedback/commands/settings/set', key: 'analysis_enabled', value: true
+  function contract = 'modules/tests/assertions/blank', contract: contract, object: off, field_name: 'id'
+  assign before_json = settings.backfill | json
+  assign after_json = off_state | json
+  function contract = 'modules/tests/assertions/equal', contract: contract, given: after_json, expected: before_json, field_name: 'analysis off: backfill state unchanged'
+  function r0 = 'modules/cx_feedback/queries/reviews/find', id: ids[0]
+  function contract = 'modules/tests/assertions/blank', contract: contract, object: r0, field_name: 'analysis_error'
+
   function batch = 'modules/cx_feedback/commands/backfill/create_batch', reviews: rows, topics: topics, model: 'claude-haiku-5-5'
   function contract = 'modules/tests/assertions/equal', contract: contract, given: batch.id, expected: 'msgbatch_ut', field_name: 'batch created'
   function contract = 'modules/tests/assertions/equal', contract: contract, given: batch.count, expected: 2, field_name: 'blank comment not sent'

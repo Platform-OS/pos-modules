@@ -19,22 +19,40 @@
   assign tz = settings.timezone | default: 'UTC'
   assign today = 'now' | to_time: tz | strftime: '%Y-%m-%d'
   assign d29 = today | to_time: tz | add_to_time: -29, 'days' | strftime: '%Y-%m-%d'
-  assign d30 = today | to_time: tz | add_to_time: -30, 'days' | strftime: '%Y-%m-%d'
   assign d59 = today | to_time: tz | add_to_time: -59, 'days' | strftime: '%Y-%m-%d'
 
-  function all = 'modules/cx_feedback/queries/stats/range', from: '2000-01-01', to: today, survey_id: survey.id
-  assign out.reviews = all.totals.reviews | default: 0
-  assign out.avg_score = all.totals.avg_score
-
-  function last = 'modules/cx_feedback/queries/stats/range', from: d29, to: today, survey_id: survey.id
-  function prev = 'modules/cx_feedback/queries/stats/range', from: d59, to: d30, survey_id: survey.id
-  assign out.last_30_reviews = last.totals.reviews | default: 0
-  if last.totals.avg_score != blank and prev.totals.avg_score != blank
-    assign a = last.totals.avg_score | round: 1
-    assign b = prev.totals.avg_score | round: 1
-    assign out.change_30d = a | minus: b | round: 1
+  # one read of the survey's day rows (CX-19): the topic rows are not needed here
+  assign sf = { "table": { "value": "modules/cx_feedback/cx_stat_day" }, "properties": [{ "name": "day", "range": { "gte": "2000-01-01", "lte": null } }, { "name": "agency_id", "value": "_all" }, { "name": "topic_id", "value": "_all" }, { "name": "survey_id", "value": null }] }
+  assign sf.properties[0].range.lte = today
+  assign sf.properties[3].value = survey.id | append: ''
+  function rows = 'modules/cx_feedback/helpers/fetch_all', query: 'modules/cx_feedback/stats/day_totals', filter: sf, per_page: 2000
+  assign n = 0
+  assign sum = 0
+  assign last_n = 0
+  assign last_sum = 0
+  assign prev_n = 0
+  assign prev_sum = 0
+  for row in rows
+    assign n = n | plus: row.reviews
+    assign sum = sum | plus: row.score_sum
+    if row.day >= d29
+      assign last_n = last_n | plus: row.reviews
+      assign last_sum = last_sum | plus: row.score_sum
+    elsif row.day >= d59
+      assign prev_n = prev_n | plus: row.reviews
+      assign prev_sum = prev_sum | plus: row.score_sum
+    endif
+  endfor
+  assign out.reviews = n
+  assign out.last_30_reviews = last_n
+  if n > 0
+    assign out.avg_score = sum | times: 1.0 | divided_by: n | round: 2
   endif
-
+  if last_n > 0 and prev_n > 0
+    assign last_avg = last_sum | times: 1.0 | divided_by: last_n | round: 2 | round: 1
+    assign prev_avg = prev_sum | times: 1.0 | divided_by: prev_n | round: 2 | round: 1
+    assign out.change_30d = last_avg | minus: prev_avg | round: 1
+  endif
   if out.reviews > 0
     assign f = { "range": "all", "scores": [], "agencies": [], "topics": [], "sentiments": [], "props": {}, "q": "", "survey_id": null }
     assign f.survey_id = survey.id

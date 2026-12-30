@@ -3,7 +3,8 @@
   prompt_version cx-v1: change analysis/store's prompt_version when this
   text changes). The system prompt is byte-stable for a given dictionary so
   prompt caching can apply; the comment goes in the user turn, wrapped as
-  untrusted data. Only the comment text is sent.
+  untrusted data; the word review_comment is removed from it, so a comment
+  cannot close the wrapper. Only the comment text is sent.
   @param {string} comment - The review comment
   @param {object} topics - Active topics (queries/topics/all_active)
   @param {string} model - Model id
@@ -54,7 +55,10 @@
   assign system_list = []
   assign system_list << sys_block
 
-  assign content = open_tag | append: newline | append: comment | append: newline | append: close_tag
+  # the tag name itself goes, not whole tags: removing a tag nested in another one can leave a new tag.
+  # The space keeps the parts around it from joining into the name again.
+  assign safe_comment = comment | append: '' | replace_regex: '(?i)review_comment', ' '
+  assign content = open_tag | append: newline | append: safe_comment | append: newline | append: close_tag
   assign msg = { "role": "user", "content": null }
   assign msg.content = content
   assign messages = []

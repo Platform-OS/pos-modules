@@ -19,7 +19,7 @@
   function c = 'modules/core/validations/presence', c: c, object: object, field_name: 'agency_id'
 
   assign max_s = object.raw_score_max | append: ''
-  assign max_ok = max_s | matches: '^[0-9]{1,2}$'
+  assign max_ok = max_s | matches: '\A[0-9]{1,2}\z'
   if max_ok
     assign score_max = max_s | plus: 0
     if score_max < 1 or score_max > 10
@@ -33,7 +33,7 @@
   endif
 
   assign score_s = object.raw_score | append: ''
-  assign score_ok = score_s | matches: '^[0-9]{1,2}$'
+  assign score_ok = score_s | matches: '\A[0-9]{1,2}\z'
   if score_ok and max_ok
     assign score = score_s | plus: 0
     if score < 1 or score > score_max
@@ -47,8 +47,10 @@
   endif
 
   assign at_s = object.raw_reviewed_at | append: ''
-  assign at_ok = at_s | matches: '^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?)?$'
-  if at_ok
+  assign at_ok = at_s | matches: '\A\d{4}-\d{2}-\d{2}([T ]([01]\d|2[0-3]):[0-5]\d(:[0-5]\d(\.\d+)?)?(Z|[+-]([01]\d|2[0-3]):?[0-5]\d)?)?\z'
+  assign at_day = at_s | slice: 0, 10
+  function day_ok = 'modules/cx_feedback/helpers/valid_day', day: at_day
+  if at_ok and day_ok
     function settings = 'modules/cx_feedback/helpers/settings'
     assign utc = at_s | to_time
     assign object.reviewed_at = utc | to_time: 'UTC' | strftime: '%Y-%m-%dT%H:%M:%S.000Z'
@@ -58,7 +60,7 @@
   endif
 
   if object.customer_email != blank
-    assign email_ok = object.customer_email | matches: '^[^@\s]+@[^@\s]+\.[^@\s]+$'
+    assign email_ok = object.customer_email | matches: '\A[^@\s]+@[^@\s]+\.[^@\s]+\z'
     unless email_ok
       function c = 'modules/core/helpers/register_error', contract: c, field_name: 'customer_email', message: 'must be an email address'
     endunless
@@ -84,7 +86,7 @@
     endunless
   endif
   if object.answered_by_email != blank
-    assign abe_ok = object.answered_by_email | matches: '^[^@\s]+@[^@\s]+\.[^@\s]+$'
+    assign abe_ok = object.answered_by_email | matches: '\A[^@\s]+@[^@\s]+\.[^@\s]+\z'
     unless abe_ok
       function c = 'modules/core/helpers/register_error', contract: c, field_name: 'answered_by_email', message: 'must be an email address'
     endunless

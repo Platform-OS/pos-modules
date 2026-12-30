@@ -1,14 +1,16 @@
 {% doc %}
   True only when a host implementation of hook_cx_feedback_can_access
   returns true for this user. Any other answer, or no implementation, is false.
-  Memoised per request (and user).
+  Memoised per request, user and permission: a host may answer differently
+  per permission.
   @param {object} user - context.current_user
   @param {string} [permission] - What is being accessed (passed to the hook)
 {% enddoc %}
 {% liquid
   assign memo = context.exports.cx_feedback_access
   assign user_key = user.id | append: ''
-  if memo.decided == true and memo.user_key == user_key
+  assign permission_key = permission | append: ''
+  if memo.decided == true and memo.user_key == user_key and memo.permission_key == permission_key
     return memo.allowed
   endif
 
@@ -26,6 +28,6 @@
     endif
   endif
   assign decided = true
-  export decided, allowed, user_key, namespace: 'cx_feedback_access'
+  export decided, allowed, user_key, permission_key, namespace: 'cx_feedback_access'
   return allowed
 %}

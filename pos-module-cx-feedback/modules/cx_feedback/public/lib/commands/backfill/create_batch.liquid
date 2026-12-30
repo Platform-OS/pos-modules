@@ -2,11 +2,17 @@
   Sends one Message Batch for the given reviews (blank comments are set to
   no_text instead) and marks the sent reviews analysis_error = batched.
   Returns { id, count, status: in_progress, offset: 0 } or null on error.
+  Sends nothing and returns null while analysis_enabled is false (checked per
+  batch: the setting can change while a long backfill runs).
   @param {object} reviews - Rows from reviews/for_analysis
   @param {object} topics - Active topics
   @param {string} model - Model id
 {% enddoc %}
 {% liquid
+  function settings = 'modules/cx_feedback/helpers/settings'
+  if settings.analysis_enabled == false
+    return null
+  endif
   assign requests = []
   assign ids = []
   for r in reviews

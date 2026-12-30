@@ -30,6 +30,19 @@
   function ok = 'modules/cx_feedback/can/access', user: null
   function contract = 'modules/tests/assertions/not_true', contract: contract, value: ok, object: null, field_name: 'anonymous denied even when the hook allows'
 
+  # the answer is kept per permission: a "yes" for one never answers another
+  assign mode = 'allow'
+  export mode, namespace: 'cx_test_access'
+  export decided, namespace: 'cx_feedback_access'
+  function ok = 'modules/cx_feedback/can/access', user: user, permission: 'cx_feedback.reviews.view'
+  function contract = 'modules/tests/assertions/true', contract: contract, value: ok, object: null, field_name: 'first permission allowed'
+  assign mode = 'deny'
+  export mode, namespace: 'cx_test_access'
+  function ok = 'modules/cx_feedback/can/access', user: user, permission: 'cx_feedback.reviews.view'
+  function contract = 'modules/tests/assertions/true', contract: contract, value: ok, object: null, field_name: 'same permission: remembered'
+  function ok = 'modules/cx_feedback/can/access', user: user, permission: 'cx_feedback.settings.manage'
+  function contract = 'modules/tests/assertions/not_true', contract: contract, value: ok, object: null, field_name: 'another permission asks the hook again'
+
   assign mode = null
   export mode, namespace: 'cx_test_access'
   export decided, namespace: 'cx_feedback_access'

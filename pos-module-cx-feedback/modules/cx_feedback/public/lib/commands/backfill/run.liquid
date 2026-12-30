@@ -5,6 +5,7 @@
   `batch_size` (1,000), custom_id = review id; the reviews are marked
   analysis_error = batched and backfill/poll runs every 5 minutes.
   Progress is kept in settings.backfill. Returns the backfill state.
+  While analysis_enabled is false nothing is sent and the state is unchanged.
   @param {number} [batch_threshold] - Default 500
   @param {number} [batch_size] - Default 1000
 {% enddoc %}
@@ -12,6 +13,9 @@
   assign batch_threshold = batch_threshold | default: 500
   assign batch_size = batch_size | default: 1000
   function settings = 'modules/cx_feedback/helpers/settings'
+  if settings.analysis_enabled == false
+    return settings.backfill
+  endif
   assign now = 'now' | to_time | to_time: 'UTC' | strftime: '%Y-%m-%dT%H:%M:%SZ'
 
   assign f = { "table": { "value": "modules/cx_feedback/cx_review" }, "properties": [{ "name": "analysis_status", "value": "pending" }, { "name": "analysis_error", "not_value": "batched" }] }

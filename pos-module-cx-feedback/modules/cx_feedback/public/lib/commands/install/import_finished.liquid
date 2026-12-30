@@ -1,17 +1,19 @@
 {% doc %}
-  Ends import mode: rebuilds the stats of the last 400 days (chained jobs)
-  rebuilds the filter values (CX-13) and starts the backfill of pending
-  reviews (CX-10).
+  Ends import mode: rebuilds the stats of the last 400 days, then of
+  the older days from the oldest review on (chained jobs,
+  queries/stats/import_range; the nightly job keeps only the last 400 days
+  exact), rebuilds the filter values (CX-13) and starts the backfill of
+  pending reviews (CX-10; it sends nothing while analysis_enabled is false).
 {% enddoc %}
 {% liquid
   function _ = 'modules/cx_feedback/commands/settings/set', key: 'import_mode', value: false
-  function settings = 'modules/cx_feedback/helpers/settings'
-  assign tz = settings.timezone | default: 'UTC'
-  assign stop_day = 'now' | to_time: tz | strftime: '%Y-%m-%d'
-  assign from_day = 'now' | to_time: tz | add_to_time: -399, 'd' | strftime: '%Y-%m-%d'
-  assign to_day = 'now' | to_time: tz | add_to_time: -390, 'd' | strftime: '%Y-%m-%d'
-  assign run_id = 'import-' | append: stop_day
-  background _job = 'modules/cx_feedback/commands/stats/recount_range', day_from: from_day, day_to: to_day, chain: true, stop_day: stop_day, run_id: run_id, priority: 'low', max_attempts: 3
+  function range = 'modules/cx_feedback/queries/stats/import_range'
+  assign run_id = 'import-' | append: range.stop_day
+  background _job = 'modules/cx_feedback/commands/stats/recount_range', day_from: range.day_from, day_to: range.day_to, chain: true, stop_day: range.stop_day, run_id: run_id, priority: 'low', max_attempts: 3
+  if range.older != null
+    assign run_id = 'import-older-' | append: range.stop_day
+    background _older = 'modules/cx_feedback/commands/stats/recount_range', day_from: range.older.day_from, day_to: range.older.day_to, chain: true, stop_day: range.older.stop_day, run_id: run_id, priority: 'low', max_attempts: 3
+  endif
   background _facets = 'modules/cx_feedback/commands/facets/rebuild', priority: 'low', max_attempts: 3
   function _ = 'modules/cx_feedback/commands/backfill/start'
   return true

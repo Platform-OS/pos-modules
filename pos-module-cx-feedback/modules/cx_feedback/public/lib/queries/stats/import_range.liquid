@@ -1,0 +1,29 @@
+{% doc %}
+  First chunks of the stats rebuild after an import (install/import_finished),
+  10 days per chunk (stats/recount_range). The last 400 days come first, so
+  recent charts are right soon; `older` covers the days before them, from the
+  oldest review of any survey (queries/reviews/first_day), or is null.
+  Returns { day_from, day_to, stop_day, older: { day_from, day_to, stop_day } }
+  (YYYY-MM-DD, settings time zone).
+{% enddoc %}
+{% liquid
+  function settings = 'modules/cx_feedback/helpers/settings'
+  assign tz = settings.timezone | default: 'UTC'
+  assign out = { "day_from": null, "day_to": null, "stop_day": null, "older": null }
+  assign out.stop_day = 'now' | to_time: tz | strftime: '%Y-%m-%d'
+  assign out.day_from = out.stop_day | append: ' 12:00' | to_time: 'UTC' | add_to_time: -399, 'd' | strftime: '%Y-%m-%d'
+  assign out.day_to = out.day_from | append: ' 12:00' | to_time: 'UTC' | add_to_time: 9, 'd' | strftime: '%Y-%m-%d'
+
+  function oldest = 'modules/cx_feedback/queries/reviews/first_day'
+  if oldest != blank and oldest < out.day_from
+    assign older = { "day_from": null, "day_to": null, "stop_day": null }
+    assign older.day_from = oldest
+    assign older.stop_day = out.day_from | append: ' 12:00' | to_time: 'UTC' | add_to_time: -1, 'd' | strftime: '%Y-%m-%d'
+    assign older.day_to = oldest | append: ' 12:00' | to_time: 'UTC' | add_to_time: 9, 'd' | strftime: '%Y-%m-%d'
+    if older.day_to > older.stop_day
+      assign older.day_to = older.stop_day
+    endif
+    assign out.older = older
+  endif
+  return out
+%}

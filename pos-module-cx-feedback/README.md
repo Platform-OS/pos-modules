@@ -17,18 +17,104 @@ key**. Only the comment text is sent. Default model: `claude-haiku-5-5` (about $
 
 ## Install
 
+### Before you start
+
+- pos-cli 6 or newer, with the target instance added (`pos-cli env add`).
+- An Anthropic API key from the installer's own account. Without one, reviews are stored and
+  shown, but no topics are found.
+- The host already signs users in: CX has no login of its own.
+- Try it on a staging instance first.
+
+### Steps
+
+1. **Add the module to the host repository.** Once it is in the module registry:
+
+   ```bash
+   pos-cli modules install cx_feedback
+   ```
+
+   `cx_feedback` is **not in the registry yet**. Until it is published, copy the folder
+   `modules/cx_feedback` from this repository into the host's `modules/`, copy `pos-module.json`
+   to `modules/cx_feedback/pos-module.json`, and install the two dependencies in the host:
+
+   ```bash
+   pos-cli modules install common-styling
+   pos-cli modules install core
+   ```
+
+   Check the lock file afterwards: pos-cli can also upgrade other modules. `common-styling` must be
+   1.39.0 or newer and `core` 2.1.11 or newer.
+
+2. **Deploy the host app:** `pos-cli deploy <env>`. A migration creates the first survey
+   ("Inspection reviews").
+
+3. **Run the setup:** `pos-cli generate run modules/cx_feedback/generators/install`. It asks for the
+   API key, model, review property keys with labels and time zone. The key goes through a 0600
+   temporary file and is never printed or put on a command line. The setup also creates the
+   12-topic starter dictionary when there is none, schedules the nightly job and creates the survey
+   link secret. Running it again changes only what differs.
+
+4. **Decide who may open it.** The setup writes
+   `app/lib/hooks/hook_cx_feedback_can_access.liquid`, which refuses everyone. Put your own rule in
+   it ("Access hook" below) and deploy again.
+
+5. **Send reviews.** Call `reviews/upsert` wherever the host creates or changes a review, and
+   `reviews/remove` where it deletes one ("Review sync" below).
+
+6. **Import the existing reviews** ("Importing existing reviews" below). This starts the paid AI
+   analysis. To import without it, first set `analysis_enabled` to `false` (see "Cost and model").
+
+7. **Add a link** to `/cx-feedback/surveys` in the host's navigation. To show CX inside the host's
+   own page, open it in a same-origin iframe with `?embed=1`.
+
+### Check that it works
+
+- `/cx-feedback/surveys` opens for an allowed user, and answers 404 signed out.
+- Create a review with a comment in the host. It appears under Reviews, and its topics follow
+  within seconds. The charts follow after about 30 seconds.
+- Dictionaries shows no warning about a missing key and no failed analyses.
+
+### Cost and model
+
+Each comment is one API call; reviews without a comment cost nothing. With the default
+`claude-haiku-5-5`, expect about $0.07–0.20 per 1,000 reviews. A backfill of more than 500 reviews
+uses the Batches API at half price. Changing the dictionary does not analyse old reviews again.
+
+Change the model or the key by running the setup again. To stop all AI calls, for example for an
+import or while the use of AI is being approved:
+
 ```bash
-pos-cli modules install cx_feedback
-pos-cli deploy <env>
-pos-cli generate run modules/cx_feedback/generators/install
+pos-cli exec liquid <env> "{% liquid function _ = 'modules/cx_feedback/commands/settings/set', key: 'analysis_enabled', value: false %}"
 ```
 
-The generator asks for the API key (sent through a 0600 temporary file, never on a command line,
-never printed), the model, the review property keys with labels, and the time zone. It creates
-the 12-topic starter dictionary when the dictionary is empty, schedules the nightly stats job and
-prints the host wiring steps. Running it again changes only what differs. It also runs the
-surveys migration (below) and creates the survey link secret `CX_FEEDBACK_SURVEY_SECRET` when it is
-missing (`commands/install/apply`; see "Survey invites" below).
+Reviews then wait as pending. When you set it back to `true`, call
+`modules/cx_feedback/commands/backfill/start` the same way: it uses the half-price Batches API for
+more than 500 reviews. If you don't, the nightly job sends them as normal, full-price calls.
+
+### Troubleshooting
+
+| You see | Cause and fix |
+|---|---|
+| 404 on every CX page | The access hook is missing, not deployed, or does not return exactly `true` for this user. |
+| Banner "Topic analysis is not configured" | No API key on this instance. Run the setup again. |
+| Banner "Topic analysis is turned off" | `analysis_enabled` is `false`. |
+| Failed analyses | `transient`: the API was busy or down and three attempts failed. `permanent`: the API refused the request; check the key, its credit and the model name. `refusal` / `invalid_output`: this comment got no usable answer. Fix the cause and use **Retry failed** on Dictionaries. |
+| A review is listed but not in the charts | Charts are counted 30 seconds after a change, and again every night at 02:00 for the last 400 days. `import_finished` counts imported reviews of any age, which can take several minutes. To recount older days by hand, run the recount below. |
+| Every review pending after an import | `import_finished` was not called, so import mode is still on. Call it. |
+| A property does not show on a review | Its key is not among the survey's fields. Add it in the survey's settings. |
+
+Recount charts for a range of days (at most 10 days per call; `chain` continues to `stop_day`):
+
+```bash
+pos-cli exec liquid <env> "{% liquid background j = 'modules/cx_feedback/commands/stats/recount_range', day_from: '2026-01-01', day_to: '2026-01-10', chain: true, stop_day: '2026-03-31', run_id: 'manual-1' %}"
+```
+
+### Update
+
+Replace the module (step 1), read the CHANGELOG and deploy. If reviews were imported with a version
+from before 30 December 2026, call `import_finished` once: older versions counted only 400 days. Migrations run on deploy and are safe to
+run again. Keep the key and secret constants: a new `CX_FEEDBACK_SURVEY_SECRET` makes survey links
+that were already sent invalid.
 
 ## Surveys (iteration 3, CX-47)
 
@@ -168,6 +254,10 @@ function _ = 'modules/cx_feedback/commands/install/import_started'   # no per-re
 # … upsert every existing review (paged) …
 function _ = 'modules/cx_feedback/commands/install/import_finished'  # rebuilds stats, starts the backfill
 ```
+
+`import_finished` rebuilds the statistics of the last 400 days first, then the older days from the
+oldest review on (dates before 2000 are left out of the charts). The nightly job (02:00) rebuilds only the last 400 days: older days
+are recounted when one of their reviews changes, or by calling `import_finished` again.
 
 The backfill sends up to 500 pending reviews as live calls (jobs of 20); more go through the
 Message Batches API (50% price, polled every 5 minutes). Progress: `settings.backfill`.

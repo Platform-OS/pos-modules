@@ -102,6 +102,7 @@
 
   # per-token rate limit (limit lowered to 3 for speed)
   function invite = 'modules/cx_feedback/queries/survey_invites/find', survey_id: survey.id, external_id: 'ut-ticket-9'
+  assign minute_start = 'now' | to_time | to_time: 'UTC' | strftime: '%Y%m%d%H%M'
   assign passed = 0
   for i in (1..4)
     function invite = 'modules/cx_feedback/queries/survey_invites/find', survey_id: survey.id, external_id: 'ut-ticket-9'
@@ -110,7 +111,11 @@
       assign passed = passed | plus: 1
     endif
   endfor
-  function contract = 'modules/tests/assertions/equal', contract: contract, given: passed, expected: 3, field_name: 'rate limit per token'
+  # the limit counts per clock minute: when the loop crosses into a new minute, 4 may pass
+  assign minute_end = 'now' | to_time | to_time: 'UTC' | strftime: '%Y%m%d%H%M'
+  if minute_start == minute_end
+    function contract = 'modules/tests/assertions/equal', contract: contract, given: passed, expected: 3, field_name: 'rate limit per token'
+  endif
   function a = 'modules/cx_feedback/commands/surveys/answer', token: token, score: '5'
   assign limited = false
   if a.status == 'rate_limited' or a.status == 'saved'

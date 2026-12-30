@@ -1,0 +1,38 @@
+{% doc %}
+  True for a real calendar day written YYYY-MM-DD. to_time raises on an
+  impossible month or day (2026-13-01), so days from a request or a host are
+  checked here before they are parsed. \A and \z: ^ and $ match per line.
+  Years before 1900 are refused: they are typing errors, and the database has
+  no year 0000.
+  @param {string} day - The value to check
+{% enddoc %}
+{% liquid
+  assign s = day | append: ''
+  assign ok = s | matches: '\A\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])\z'
+  unless ok
+    return false
+  endunless
+  assign y = s | slice: 0, 4 | plus: 0
+  if y < 1900
+    return false
+  endif
+  assign m = s | slice: 5, 2
+  assign d = s | slice: 8, 2 | plus: 0
+  assign short_months = '04,06,09,11' | split: ','
+  if short_months contains m and d > 30
+    return false
+  endif
+  if m == '02'
+    assign max = 28
+    assign by4 = y | modulo: 4
+    assign by100 = y | modulo: 100
+    assign by400 = y | modulo: 400
+    if by4 == 0 and by100 != 0 or by400 == 0
+      assign max = 29
+    endif
+    if d > max
+      return false
+    endif
+  endif
+  return true
+%}

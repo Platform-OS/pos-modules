@@ -4,6 +4,10 @@ description: Work with the platformOS cx_feedback module — sync host reviews, 
 ---
 # Using cx_feedback
 
+Installing, checks after install, stopping AI calls and troubleshooting: README "Install". The module
+is not in the registry yet, so it is copied into `modules/`. Never import thousands of reviews without
+asking the owner: `import_finished` starts paid analysis unless `analysis_enabled` is `false`.
+
 1. Host access: implement `app/lib/hooks/hook_cx_feedback_can_access.liquid` (return true to allow).
 2. Sync reviews: `modules/cx_feedback/commands/reviews/upsert` (object with source, external_id,
    agency_id, score, reviewed_at, comment, …); delete with `commands/reviews/remove`.

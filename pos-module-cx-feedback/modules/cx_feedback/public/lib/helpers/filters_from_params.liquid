@@ -22,15 +22,15 @@
   assign out.survey_id = survey_id | default: settings.default_survey_id
 
   function review_id = 'modules/cx_feedback/helpers/param_string', value: params.review
-  assign review_ok = review_id | matches: '^[0-9]{1,20}$'
+  assign review_ok = review_id | matches: '\A[0-9]{1,20}\z'
   if review_ok
     assign out.review_id = review_id
   endif
 
   function from = 'modules/cx_feedback/helpers/param_string', value: params.from
   function to = 'modules/cx_feedback/helpers/param_string', value: params.to
-  assign from_ok = from | matches: '^\d{4}-\d{2}-\d{2}$'
-  assign to_ok = to | matches: '^\d{4}-\d{2}-\d{2}$'
+  function from_ok = 'modules/cx_feedback/helpers/valid_day', day: from
+  function to_ok = 'modules/cx_feedback/helpers/valid_day', day: to
   if from_ok and to_ok
     if from > to
       assign swap = from
@@ -72,13 +72,18 @@
 
   function list = 'modules/cx_feedback/helpers/param_list', value: params.score, max: 10
   for s in list
-    assign ok = s | matches: '^([1-9]|10)$'
+    assign ok = s | matches: '\A([1-9]|10)\z'
     if ok
       assign out.scores << s
     endif
   endfor
   function list = 'modules/cx_feedback/helpers/param_list', value: params.agency, max: 50
-  assign out.agencies = list
+  # "_all" is the key of the all-agencies stat rows, never an agency
+  for a in list
+    if a != '_all'
+      assign out.agencies << a
+    endif
+  endfor
   function list = 'modules/cx_feedback/helpers/param_list', value: params.topic, max: 200
   assign out.topics = list
   function list = 'modules/cx_feedback/helpers/param_list', value: params.sentiment, max: 3
@@ -121,8 +126,10 @@
   endif
 
   function cursor = 'modules/cx_feedback/helpers/param_string', value: params.cursor
-  assign c_ok = cursor | matches: '^\d{4}-\d{2}-\d{2}T[0-9:.]+Z\|\d+$'
-  if c_ok
+  assign c_ok = cursor | matches: '\A\d{4}-\d{2}-\d{2}T([01]\d|2[0-3]):[0-5]\d:[0-5]\d(\.\d{1,6})?Z\|\d{1,18}\z'
+  assign c_day = cursor | slice: 0, 10
+  function c_day_ok = 'modules/cx_feedback/helpers/valid_day', day: c_day
+  if c_ok and c_day_ok
     assign out.cursor = cursor
   endif
   return out

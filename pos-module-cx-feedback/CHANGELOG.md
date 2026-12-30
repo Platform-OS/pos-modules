@@ -1,6 +1,15 @@
 # Changelog
 
 ## Unreleased
+- Performance (CX-19): with 10,000 reviews, Reviews, Analytics and Drivers answer in under 2 s (p95),
+  except Analytics by day over several years (2.6-2.9 s); `range=all` starts at the first review day.
+  Fix: `import_finished` rebuilds the last 400 days first, then older days from the oldest review on.
+- Fix: `analysis_enabled = false` also stops the Batches API backfill; it was only checked for live calls.
+- Docs (CX-21): README "Install" rewritten as numbered steps, with checks after install, cost and
+  how to stop AI calls, troubleshooting, manual recount and update notes.
+- Security (CX-20): access answers are remembered per permission; bad dates, cursors and multi-line
+  values no longer cause errors or pass checks; a comment cannot close its untrusted-data tag;
+  survey answers ignore array and hash values.
 - Docs (CX-66): README and SKILL list the seven Support Desk hooks with their exact params and
   results as implemented (`support_survey_options` may return nil; `support_survey_invite`
   returns `errors` and takes optional `host` / `days`; `support_contact_feedback` answers only
