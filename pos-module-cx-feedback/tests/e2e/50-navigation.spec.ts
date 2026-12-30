@@ -20,7 +20,8 @@ test.describe('navigation', () => {
     for (const [from, to] of cases) {
       const res = await page.request.get(from, { maxRedirects: 0 });
       expect(res.status(), from).toBe(301);
-      expect(res.headers()['location'], from).toMatch(new RegExp(`${to.replace(/[?[\]]/g, '\\$&')}$`));
+      const location = res.headers()['location'] ?? '';
+      expect(location.endsWith(to), `${from} -> ${location}`).toBe(true);
     }
   });
 

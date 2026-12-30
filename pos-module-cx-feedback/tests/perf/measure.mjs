@@ -59,7 +59,7 @@ await Promise.all([page.waitForNavigation(), page.click('button[type=submit]')])
 
 let failed = 0;
 for (const [name, url] of Object.entries(cases)) {
-  if (only && !new RegExp(only).test(name)) continue;
+  if (only && !name.includes(only)) continue;
   const times = [];
   let body = '', status = 0;
   for (let i = 0; i < runs; i++) {
